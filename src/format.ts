@@ -37,3 +37,6 @@ export const counted = (count: number, noun: string) => `${count} ${noun}${count
 
 export const withoutPort = (address: string) =>
   address.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+
+/** Stands for the user where a program used the proxy without logging in. */
+export const NO_LOGIN = "No login";

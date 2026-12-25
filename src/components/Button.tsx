@@ -1,12 +1,15 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
 
 const SHAPE =
-  "inline-flex min-h-11 flex-none cursor-pointer items-center justify-center gap-2 rounded-new-control border px-4 whitespace-nowrap transition-colors active:translate-y-px aria-disabled:cursor-default aria-disabled:opacity-60";
+  "inline-flex flex-none cursor-pointer items-center justify-center gap-2 rounded-new-control border whitespace-nowrap transition-colors active:translate-y-px aria-disabled:cursor-default aria-disabled:opacity-60";
 
 const LOOKS = {
   accent:
-    "bg-accent border-accent text-accent-ink text-new-body-bold hover:bg-accent-hover hover:border-accent-hover",
-  quiet: "border-border text-text text-new-body hover:bg-surface-2 hover:border-text-muted",
+    "min-h-11 px-4 bg-accent border-accent text-accent-ink text-new-body-bold hover:bg-accent-hover hover:border-accent-hover",
+  quiet:
+    "min-h-11 px-4 border-border text-text text-new-body hover:bg-surface-2 hover:border-text-muted",
+  small:
+    "min-h-9 px-3 border-border text-text text-new-button-small font-normal hover:bg-surface-2 hover:border-text-muted mobile:min-h-11",
 };
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {

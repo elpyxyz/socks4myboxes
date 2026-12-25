@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { ProxyEvent, State } from "./api";
+import type { Connection, ProxyEvent, State } from "./api";
 import { App } from "./App";
 import { webUiAddress } from "./overview/Boxes";
 
@@ -21,6 +21,19 @@ const EVENT: ProxyEvent = {
   received: 900e3,
   seconds: 60,
   time: NOW - 60,
+};
+
+const CONNECTION: Connection = {
+  id: 1,
+  client: "192.168.1.22:52210",
+  user: "phone",
+  host: "example.org",
+  port: 443,
+  ip: "203.0.113.20",
+  started: NOW - 41,
+  sent: 88e3,
+  received: 2.1e6,
+  udp: false,
 };
 
 function answer(status: number, body: object) {
@@ -46,12 +59,18 @@ async function fakeProxy(path: string, options: RequestInit = {}) {
       return loggedIn ? answer(200, state) : answer(401, { error: "Log in first." });
     case "/api/settings":
       return answer(200, { docker: { UI_BIND: "127.0.0.1", UI_PORT: "8088", UI_DOMAIN: "" } });
+    case "/api/connections/close": {
+      const { id } = JSON.parse(String(options.body));
+      state = { ...state, connections: state.connections.filter((c) => c.id !== id) };
+      return answer(200, {});
+    }
     default:
       return answer(404, { error: "No such endpoint." });
   }
 }
 
 beforeEach(() => {
+  location.hash = "";
   loggedIn = false;
   down = false;
   posted = [];
@@ -68,7 +87,11 @@ beforeEach(() => {
       [543e3, 1.2e6],
     ],
     users: ["laptop", "phone"],
-    connections: [{}, {}, {}],
+    connections: [
+      CONNECTION,
+      { ...CONNECTION, id: 2, user: "laptop", host: "example.com", started: NOW - 300 },
+      { ...CONNECTION, id: 3, host: "example.net", received: 5e6, started: NOW - 10 },
+    ],
     events: [EVENT],
     days: [
       { day: "2026-12-01", opened: 1000, sent: 1e9, received: 50e9 },
@@ -199,6 +222,69 @@ test("a proxy that stops leaves its last numbers, marked as old", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+/** The first cells of the rows, as "who" for a user and "who > where" for a connection. */
+const tableRows = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1) // the headings
+    .map((row) =>
+      [...row.querySelectorAll("td")]
+        .slice(0, 2)
+        // Before the text of a connection is a label that only a phone shows.
+        .map((cell) => cell.childNodes[cell.colSpan > 1 ? 0 : 1]?.textContent),
+    )
+    .map(([who, where]) => (where?.startsWith("example") ? `${who} > ${where}` : who));
+
+test("the connections page groups by user, sorts, and folds", async () => {
+  loggedIn = true;
+  location.hash = "#connections";
+  render(<App />);
+  await screen.findByText("3 connections open");
+  const [phone, laptop, address] = ["phone", "laptop", "192.168.1.22"];
+  expect(tableRows()).toEqual([
+    phone,
+    `${address} > example.net`,
+    `${address} > example.org`,
+    laptop,
+    `${address} > example.com`,
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: /^Time/ }));
+  expect(tableRows()).toEqual([
+    laptop,
+    `${address} > example.com`,
+    phone,
+    `${address} > example.org`,
+    `${address} > example.net`,
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Hide the connections of phone" }));
+  expect(tableRows()).toEqual([laptop, `${address} > example.com`, phone]);
+});
+
+test("Disconnect closes that connection only, and says so", async () => {
+  loggedIn = true;
+  location.hash = "#connections";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Details of example.org:443" }));
+  expect(screen.getByText("192.168.1.22:52210")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect example.org:443" }));
+  await screen.findByText("2 connections open");
+  expect(screen.getByText("Disconnected example.org:443")).toBeTruthy();
+  expect(state.connections.map(({ id }) => id)).toEqual([2, 3]);
+  expect(posted).toEqual([{ path: "/api/connections/close", type: "application/json" }]);
+});
+
+test("a disconnect that fails says why", async () => {
+  loggedIn = true;
+  location.hash = "#connections";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Details of example.org:443" }));
+  down = true;
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect example.org:443" }));
+  await screen.findByText("Not answering");
+  expect(screen.queryByText(/^Disconnected/)).toBeNull();
+  expect(screen.getByText("3 connections open")).toBeTruthy();
 });
 
 test("Manage leads to where the web UI listens", () => {
