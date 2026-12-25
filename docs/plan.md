@@ -164,19 +164,26 @@ browsing history of everyone who uses a box, so this is the proposal for handlin
 - **How long.** Single entries for 30 days, which is not decided yet. Older ones are deleted
   automatically every day. Daily totals per user, without sites, for a year, as each box
   already does.
-- **Passwords typed as names.** Someone who types a password in place of their name sends it
-  as the name of a refused login. That name is stored only if it belongs to a user of that
-  box. Otherwise it is stored as "unknown name".
+- **Passwords typed as names.** Someone may type a password in place of their name. With
+  [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), not merged yet, a box
+  sends the name of a refused login only if one of its users has it. The control center checks
+  this again and otherwise stores "unknown name", because older boxes still send it.
 - **Where.** In the control center's database on an encrypted disk, readable only by its own
   system user. Backups are encrypted and leave out the single entries unless you choose
   otherwise. None of it goes into the web server's logs.
 - **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
   Visited sites are on a page of their own, for one user at a time, and every look at it is
   logged.
-- **Deleting.** You can delete the visits of one user, one box or all boxes at any time.
-  Removing a box deletes its visits.
-- **Off per box.** You can set a box to totals only, and the control center then throws away
-  its names and sites on arrival. The box still sends them, as it has no switch of its own yet.
+- **Deleting.** You can delete the details of one user, one box or all boxes at any time. That
+  covers single entries, user names and daily totals per user. Removing a box deletes its
+  details.
+- **Off per box.** Each box gets its own setting for what it sends, in the same pull request.
+  With "totals", no user names, addresses or sites leave the box. The default is to send
+  everything.
+- **After a switch to totals.** Details the control center already has stay there. The box's
+  page then says so and offers to delete them. It does not delete them by itself, because a
+  box that was taken over could otherwise erase its own traces. What you leave is deleted when
+  its time is up.
 - **Not trusted.** A box that was taken over can send anything, so every value is checked and
   shown only as text.
 
