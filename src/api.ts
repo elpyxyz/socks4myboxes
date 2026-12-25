@@ -144,6 +144,20 @@ export interface Details {
   days: Day[];
   /** When you looked last at whose visited sites. The user is null once deleted. */
   looks: { time: number; user: string | null }[];
+  connection: BoxConnection;
+}
+/** How a box reaches the control center. */
+export interface BoxConnection {
+  way: Way;
+  /** Where it finds the control center. */
+  host: string;
+  /** Where its last report came from, or "" if that cannot be told. */
+  address: string;
+  /** The public key for WireGuard, or the fingerprint of the one for SSH. */
+  key: string;
+  /** Of the certificate it used last. */
+  certificate_ends: number | null;
+  added: number;
 }
 export interface BoxUser {
   name: string;

@@ -19,6 +19,7 @@ from .boxes import (
     CODE_SECONDS,
     check_key,
     check_name,
+    fingerprint_of,
     hash_code,
     join_code,
     new_secret,
@@ -252,12 +253,16 @@ class Api:
 
     def _details(self, box: int) -> dict:
         details = self._store.details(box, time.time())
-        if not details:
+        connection = self._store.connection(box)
+        if not details or not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         stored = bool(details["users"])
         if not self._store.second_factor()[0]:
             details = {"users": [], "days": [], "looks": []}
-        return details | {"stored": stored}
+        connection["host"] = self._hosts[connection["way"]]
+        if connection["way"] == "ssh":
+            connection["key"] = fingerprint_of(connection["key"])
+        return details | {"stored": stored, "connection": connection}
 
     def _visits(self, data: dict) -> dict:
         if not self._store.second_factor()[0]:

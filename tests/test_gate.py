@@ -111,6 +111,20 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(home["report"], KEPT)
         self.assertAlmostEqual(home["seen"], time.time(), delta=5)
 
+    async def test_it_knows_how_a_box_connects(self):
+        await self.join(self.box)
+        self.assertIsNone(self.store.connection(1)["certificate_ends"])
+        with mock.patch("center.gate.seen_address", lambda address: f"from {address}"):
+            await self.report(self.box)
+        connection = self.store.connection(1)
+        self.assertEqual(connection["address"], "from 127.0.0.1")
+        month = authority.BOX_DAYS * 24 * 60 * 60
+        self.assertAlmostEqual(
+            connection["certificate_ends"], time.time() + month, delta=60
+        )
+        await self.report(self.box)
+        self.assertEqual(self.store.connection(1)["address"], "")  # says nothing
+
     async def test_details_are_stored_only_with_a_second_factor(self):
         await self.join(self.box)
         now = time.time()

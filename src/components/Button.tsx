@@ -10,6 +10,11 @@ const LOOKS = {
     "min-h-10 px-[1.1rem] touch:min-h-11 border-border text-text text-new-body hover:bg-surface-2 hover:border-text-muted",
   small:
     "min-h-9 px-[0.8rem] touch:min-h-11 bg-accent border-accent text-accent-ink text-new-button-small font-semibold hover:bg-accent-hover hover:border-accent-hover",
+  /** For what cannot be undone. */
+  danger:
+    "min-h-10 px-[1.1rem] touch:min-h-11 bg-bad border-bad text-bad-ink text-new-body-bold hover:bg-bad-hover hover:border-bad-hover",
+  smallDanger:
+    "min-h-9 px-[0.8rem] touch:min-h-11 bg-bad border-bad text-bad-ink text-new-button-small font-semibold hover:bg-bad-hover hover:border-bad-hover",
   smallQuiet:
     "min-h-9 px-[0.8rem] border-border text-text text-new-button-small font-normal hover:bg-surface-2 hover:border-text-muted touch:min-h-11",
 };

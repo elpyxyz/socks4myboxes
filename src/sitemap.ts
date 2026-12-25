@@ -92,9 +92,10 @@ export const CENTER_SITE: SitePage[] = [
   },
   {
     name: "One box",
-    about: "Its users and its traffic. Click a box on the overview to get here.",
+    about: "Its connection, its users and its traffic. Click a box on the overview to get here.",
     holds: [
       "How the box is doing",
+      "How it reaches the control center: the way, the address, the key and the certificate",
       "Each user, their open connections and their traffic",
       "The last 30 days",
       "When you looked last at whose visited sites",

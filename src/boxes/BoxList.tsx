@@ -77,7 +77,7 @@ function Row({ box, now, onNewCode, onRemove }: RowProps) {
             New code
           </Button>
         )}
-        <Button look="small" aria-label={`Remove ${box.name}`} onClick={onRemove}>
+        <Button look="smallDanger" aria-label={`Remove ${box.name}`} onClick={onRemove}>
           Remove
         </Button>
       </div>

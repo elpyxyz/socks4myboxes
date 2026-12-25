@@ -72,6 +72,10 @@ _VERSIONS = (
         opened INTEGER NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
         PRIMARY KEY (box, day, user)
     ) STRICT, WITHOUT ROWID""",
+        # Where its last report came from, or "" if that cannot be told, and when the
+        # certificate that it used runs out.
+        "ALTER TABLE boxes ADD COLUMN address TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE boxes ADD COLUMN certificate_ends REAL",
         # Who the box knew and what was open when it reported last.
         "ALTER TABLE boxes ADD COLUMN users TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE boxes ADD COLUMN connections TEXT NOT NULL DEFAULT '[]'",
@@ -292,6 +296,20 @@ class Store:
             (box,),
         ).fetchone()
         return number
+
+    def save_connection(self, box: int, address: str, certificate_ends: float) -> None:
+        self._db.execute(
+            "UPDATE boxes SET address = ?, certificate_ends = ? WHERE id = ?",
+            (address, certificate_ends, box),
+        )
+
+    def connection(self, box: int) -> dict | None:
+        """How a box reaches the control center. None if there is no box."""
+        row = self._db.execute(
+            "SELECT way, key, address, certificate_ends, added FROM boxes WHERE id = ?",
+            (box,),
+        ).fetchone()
+        return dict(row) if row else None
 
     def save_report(
         self, box: int, now: float, report: dict, details: dict | None = None

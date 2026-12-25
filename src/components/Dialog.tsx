@@ -11,6 +11,8 @@ interface Props {
   onSubmit?: (form: HTMLFormElement) => Promise<void>;
   /** The dialog has closed, whether anything was done or not. */
   onClose: () => void;
+  /** It cannot be undone. */
+  danger?: boolean;
   /** As high as the others of this kind, so that nothing jumps from one to the next. */
   tall?: boolean;
   children: ReactNode;
@@ -21,7 +23,7 @@ export const valueOf = (form: HTMLFormElement, name: string) =>
   (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
 
 /** A question in front of the page. It is open for as long as it is rendered. */
-export function Dialog({ title, action, onSubmit, onClose, tall, children }: Props) {
+export function Dialog({ title, action, onSubmit, onClose, danger, tall, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [error, setError] = useState("");
@@ -74,7 +76,12 @@ export function Dialog({ title, action, onSubmit, onClose, tall, children }: Pro
               Cancel
             </Button>
           )}
-          <Button type="submit" className="mobile:grow" busy={busy}>
+          <Button
+            type="submit"
+            look={danger ? "danger" : "accent"}
+            className="mobile:grow"
+            busy={busy}
+          >
             {action}
           </Button>
         </div>

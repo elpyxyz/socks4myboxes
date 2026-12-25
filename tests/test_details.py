@@ -5,7 +5,7 @@ import unittest
 
 from center.boxes import check_report
 from center.details import check_details, day_before
-from tests.test_center import CenterCase
+from tests.test_center import SSH_KEY, WIREGUARD_KEY, CenterCase
 
 NOW = time.time()
 DAY = 24 * 60 * 60
@@ -134,6 +134,21 @@ class DetailsTest(CenterCase):
         self.assertNotIn("example", str(answer))  # no sites
         self.assertEqual((await self.call("details", {"box": 99}))[0], 404)
 
+    async def test_how_a_box_connects(self):
+        self.store.save_connection(1, "10.77.0.16", NOW)
+        home = (await self.call("details", {"box": 1}))[1]["connection"]
+        self.assertAlmostEqual(home.pop("added"), time.time(), delta=5)
+        self.assertEqual(
+            home,
+            {
+                "way": "wireguard", "host": "10.77.0.1", "address": "10.77.0.16",
+                "key": WIREGUARD_KEY, "certificate_ends": NOW,
+            },
+        )  # fmt: skip
+        await self.add("cabin", "ssh", SSH_KEY)
+        cabin = (await self.call("details", {"box": 3}))[1]["connection"]
+        self.assertRegex(cabin["key"], "^SHA256:[A-Za-z0-9+/]{43}$")
+
     async def test_visited_sites_of_one_user_and_every_look_is_kept(self):
         self.report(
             connections=[connection()],
@@ -163,10 +178,9 @@ class DetailsTest(CenterCase):
         self.report(events=[event(2)], users=["carol"])
         self.cookie = ""
         await self.log_in()
-        self.assertEqual(
-            (await self.call("details", {"box": 1}))[1],
-            {"users": [], "days": [], "looks": [], "stored": True},
-        )
+        answer = (await self.call("details", {"box": 1}))[1]
+        del answer["connection"]
+        self.assertEqual(answer, {"users": [], "days": [], "looks": [], "stored": True})
         look = {"box": 1, "user": "alice", "before": 0}
         self.assertEqual((await self.call("details/visits", look))[0], 403)
         self.assertEqual(self.names(), ["alice", "bob"])

@@ -18,6 +18,7 @@ export function DeleteDialog({ whose, name, onDeleted, onClose }: Props) {
     <Dialog
       title={`Delete details of ${name}?`}
       action="Delete details"
+      danger
       onSubmit={async () => {
         await deleteDetails(whose);
         await onDeleted();
@@ -41,7 +42,7 @@ export function DeleteAllCard({ say }: { say: (text: string) => void }) {
   return (
     <Card title="Stored details" icon="activity">
       <Rules />
-      <Button className="self-start phone:self-stretch" onClick={() => setOpen(true)}>
+      <Button look="danger" className="self-start phone:self-stretch" onClick={() => setOpen(true)}>
         Delete details of all boxes
       </Button>
       {open && (

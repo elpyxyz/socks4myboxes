@@ -125,6 +125,11 @@ def box_of(certificate: dict | None) -> tuple[int, int] | None:
     return None
 
 
+def end_of(certificate: dict) -> float:
+    """When it runs out."""
+    return ssl.cert_time_to_seconds(certificate["notAfter"])
+
+
 def _kind(address: str) -> str:
     try:
         ipaddress.ip_address(address)

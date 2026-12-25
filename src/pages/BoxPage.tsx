@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getDetails, messageOf, type Box, type BoxUser, type Center, type Details } from "../api";
+import { ConnectionCard } from "../boxes/ConnectionCard";
 import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
 import { COLUMNS, statusOf } from "../boxes/status";
 import { Button, ButtonLink } from "../components/Button";
@@ -57,6 +58,11 @@ export function BoxPage({ proxy, center, box }: Props) {
           )}
         </Card>
       </Tray>
+      {details && (
+        <Tray>
+          <ConnectionCard box={box} connection={details.connection} now={now} />
+        </Tray>
+      )}
       <Tray>
         <Card title="Users" icon="users">
           <p className="text-bad empty:hidden" role="alert">
@@ -95,7 +101,11 @@ export function BoxPage({ proxy, center, box }: Props) {
             </div>
           )}
           {details?.stored && (
-            <Button className="self-start phone:self-stretch" onClick={() => setDeleting("all")}>
+            <Button
+              look="danger"
+              className="self-start phone:self-stretch"
+              onClick={() => setDeleting("all")}
+            >
               Delete all details of this box
             </Button>
           )}
@@ -157,7 +167,7 @@ function Row({ box, user, onDelete }: { box: number; user: BoxUser; onDelete: ()
         >
           Visited sites
         </ButtonLink>
-        <Button look="small" aria-label={`Delete details of ${called}`} onClick={onDelete}>
+        <Button look="smallDanger" aria-label={`Delete details of ${called}`} onClick={onDelete}>
           Delete details
         </Button>
       </div>

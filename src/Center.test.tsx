@@ -132,6 +132,14 @@ beforeEach(() => {
       { time: NOW - 5, user: "alice" },
       { time: NOW - 9, user: null },
     ],
+    connection: {
+      way: "wireguard",
+      host: "10.77.0.1",
+      address: "10.77.0.16",
+      key: "BOX-KEY=",
+      certificate_ends: NOW + 20 * 24 * 60 * 60,
+      added: NOW - 9000,
+    },
   };
   center = { now: NOW, started: NOW - 9000, second_factor: false, boxes: [HOME] };
   vi.stubGlobal("fetch", vi.fn(fakeCenter));
@@ -317,6 +325,17 @@ const reporting = (more = {}): Box => ({
   joined: true,
   seen: NOW - 20,
   report: { ...REPORT, detailed: true, ...more },
+});
+
+test("a box shows how it connects", async () => {
+  center = { ...center, boxes: [reporting()] };
+  location.hash = "#box-1";
+  render(<App />);
+  const card = within(await screen.findByRole("region", { name: "Connection" }));
+  for (const text of ["WireGuard, with HTTPS inside", "10.77.0.1:7443", "10.77.0.16", "BOX-KEY="])
+    card.getByText(text);
+  card.getByText("20 s ago");
+  card.getByText(/^Works until .* renews it by itself\.$/);
 });
 
 test("a box shows its users, and deletes the details of one", async () => {

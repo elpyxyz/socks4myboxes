@@ -85,7 +85,7 @@ export function ConnectionRow({ connection, now, onDisconnect }: Props) {
                 <Detail name="Avg. speed up">{rate(speed(sent, seconds))}</Detail>
               </dl>
               <Button
-                look="small"
+                look="smallDanger"
                 busy={busy}
                 aria-label={`Disconnect ${target}`}
                 onClick={disconnect}

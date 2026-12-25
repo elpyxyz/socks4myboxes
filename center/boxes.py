@@ -60,6 +60,12 @@ def check_key(way: str, key: str) -> str:
             )
 
 
+def fingerprint_of(ssh_key: str) -> str:
+    """As ``ssh-keygen -lf`` shows it."""
+    digest = hashlib.sha256(_decoded(ssh_key.split()[1])).digest()
+    return f"SHA256:{base64.b64encode(digest).decode().rstrip('=')}"
+
+
 def _decoded(text: str) -> bytes:
     try:
         return base64.b64decode(text, validate=True)

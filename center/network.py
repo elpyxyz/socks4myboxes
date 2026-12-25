@@ -66,6 +66,31 @@ class Network:
             return {}
 
 
+def seen_address(address: str) -> str:
+    """Where somebody comes from, or "" if this container cannot tell.
+
+    Whatever comes through an SSH login is from this machine to it. Docker shows its own
+    address in place of somebody's who uses IPv6 or a tunnel of yours.
+    """
+    if ipaddress.ip_address(address).is_loopback or address == _gateway():
+        return ""
+    return address
+
+
+def _gateway() -> str:
+    """Docker's address, as Linux writes it: the bytes in hex and in reverse."""
+    try:
+        with open("/proc/net/route") as file:
+            for line in file:
+                _, target, gateway, *_ = line.split()
+                if target == "00000000":
+                    packed = bytes.fromhex(gateway)[::-1]
+                    return str(ipaddress.IPv4Address(packed))
+    except (FileNotFoundError, ValueError):
+        pass  # not on Linux, as when the tests run elsewhere
+    return ""
+
+
 def replace_file(path: str, content: str) -> None:
     """In one step, so that nobody reads half of it."""
     with open(path + ".new", "w") as file:

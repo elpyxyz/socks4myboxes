@@ -35,7 +35,7 @@ export function UserList({ state, onChange, onRemove }: Props) {
             >
               Change password
             </Button>
-            <Button look="small" aria-label={`Remove ${name}`} onClick={() => onRemove(name)}>
+            <Button look="smallDanger" aria-label={`Remove ${name}`} onClick={() => onRemove(name)}>
               Remove
             </Button>
           </div>
