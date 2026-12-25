@@ -41,13 +41,13 @@ export function ConnectionCard({ box: { way, seen, report }, connection, now }: 
       {report?.allows_orders ? (
         <p className="text-text-muted">
           From here you can change its users and end connections, but nothing else. To stop that,
-          set CONTROL_CENTER_ORDERS=refuse in the box’s .env and run ./deploy/run.sh there.
+          choose “Only watch” on the settings page of the box’s own web UI.
         </p>
       ) : (
         <p className="text-text-muted">
-          You cannot change anything on it from here. To change its users and end connections, set
-          CONTROL_CENTER_ORDERS=allow in the box’s .env and run ./deploy/run.sh there. Older
-          versions need an update first.
+          You cannot change anything on it from here. To change its users and end connections,
+          choose “Make changes” on the settings page of the box’s own web UI. Older versions need an
+          update first.
         </p>
       )}
     </Card>

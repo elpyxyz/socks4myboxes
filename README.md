@@ -1,4 +1,4 @@
-# SOCKS4MyBOX control center
+# SOCKS4MyBOXES control center
 
 See all your [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox) proxies on one page: which
 ones run, who uses them, and how much traffic goes through. Each machine with a proxy is a
@@ -89,8 +89,12 @@ A box takes no orders until you allow them **on the box itself**. The control ce
 for you:
 
 1. Turn on the second factor in **Settings**, if you have not yet.
-2. In the folder of the proxy on the box, set `CONTROL_CENTER_ORDERS=allow` in `.env`.
-3. Run `./deploy/run.sh` there. If the box does not know the setting, update it first.
+2. In the box's own web UI, open **Settings**, and under **Control center** set **What it may do**
+   to **Make changes**. If that is not there, update the box first: run `git pull` and
+   `./deploy/run.sh` in the folder of the proxy.
+
+Without the web UI, set `CONTROL_CENTER_ORDERS=allow` in the box's `.env` and run
+`./deploy/run.sh` there.
 
 Within a minute the box's page has **Add user**, **Change password** and **Remove**, and the visited
 sites have **Disconnect**. Those four are all that a box takes. Its settings stay out of reach.
@@ -103,7 +107,8 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
   box keeps, and forgets both.
 - **Think about who could use this.** Whoever takes over the control center could give themselves a
   login to the proxies on the boxes that allow orders. Leave it off where you do not need it. To
-  turn it off again, set `CONTROL_CENTER_ORDERS=refuse`.
+  turn it off again, choose **Only watch** in the same place. If you allowed it in `.env` instead,
+  setting `CONTROL_CENTER_ORDERS=refuse` there works too.
 
 ## Connectivity and security
 

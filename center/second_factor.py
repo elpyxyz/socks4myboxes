@@ -10,7 +10,7 @@ import hmac
 import secrets
 
 STEP = 30  # seconds for which a code is good
-NAME = "SOCKS4MyBOX"
+NAME = "SOCKS4MyBOXES"
 
 
 def new_secret() -> str:

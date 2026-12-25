@@ -19,7 +19,7 @@ center ${host_key}
 END
 sudo tee /etc/systemd/system/socks4mybox-ssh.service >/dev/null <<'END'
 [Unit]
-Description=SSH login to the SOCKS4MyBOX control center
+Description=SSH login to the SOCKS4MyBOXES control center
 Wants=network-online.target
 After=network-online.target docker.service
 StartLimitIntervalSec=0

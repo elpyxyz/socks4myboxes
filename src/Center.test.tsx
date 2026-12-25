@@ -460,7 +460,7 @@ test("nothing can be changed on a box that does not allow it", async () => {
   center = { ...center, second_factor: true, boxes: [reporting()] };
   render(<App />);
   await screen.findByRole("button", { name: "Delete details of alice" });
-  screen.getByText(/CONTROL_CENTER_ORDERS=allow/);
+  screen.getByText(/choose “Make changes” on the settings page/);
   for (const name of [/^Add user/, /^Change password/, /^Remove/])
     expect(screen.queryByRole("button", { name })).toBeNull();
 });
