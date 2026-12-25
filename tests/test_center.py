@@ -13,8 +13,10 @@ import unittest
 
 from center.api import Api
 from center.boxes import CODE_SECONDS, hash_code
+from center.network import Network
 from center.passwords import hash_password
-from center.store import _VERSIONS, Store
+from center.store import _VERSIONS, Store, Taken
+from center.tunnel import settings
 
 FINGERPRINT = "0f" * 32
 HOSTS = {
@@ -26,6 +28,7 @@ HOSTS = {
 PASSWORD = "control password ž"
 HASHED = hash_password(PASSWORD)  # slow, so only once
 WIREGUARD_KEY = base64.b64encode(bytes(range(32))).decode()
+CENTER_KEY = base64.b64encode(bytes(32)).decode()
 SSH_KEY = "ssh-ed25519 " + (
     base64.b64encode(
         b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
@@ -43,7 +46,9 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.store.close)
         self.store.save_password(HASHED)
         self.store.save_fingerprint(FINGERPRINT)
-        self.api = Api(self.store, dict(HOSTS))
+        self.network = Network(HOSTS["wireguard"], HOSTS["https"], folder.name)
+        self.network.save_public_key(CENTER_KEY)
+        self.api = Api(self.store, dict(HOSTS), self.network)
         await self.api.start(self.socket)
         self.addCleanup(self.api.close)
         self.cookie = ""
@@ -181,6 +186,68 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("CENTER_HOST", answer["error"])
         self.assertEqual(await self.boxes(), [])
 
+    async def test_a_box_gets_a_place_in_the_wireguard_network(self):
+        await self.log_in()
+        self.store.add_device("laptop", other_key(1))
+        way_in = {
+            "address": "10.77.0.16",
+            "center_address": "10.77.0.1",
+            "center_key": CENTER_KEY,
+            "center_endpoint": "control.example.com:51820",
+        }
+        self.assertEqual((await self.add())[1]["tunnel"], way_in)
+        self.assertNotIn("tunnel", (await self.add("office", "https", ""))[1])
+        (home, _) = await self.boxes()
+        _, answer = await self.call("boxes/code", {"id": home["id"]})
+        self.assertEqual(answer["tunnel"], way_in)
+        self.assertEqual(self.network.peers(), {WIREGUARD_KEY: 16, other_key(1): 2})
+        await self.call("boxes/remove", {"id": home["id"]})
+        self.assertEqual(self.network.peers(), {other_key(1): 2})
+        # The place is free again.
+        answer = (await self.add("garage", key=other_key(2)))[1]
+        self.assertEqual(answer["tunnel"]["address"], "10.77.0.16")
+
+    async def test_wireguard_needs_its_key_and_the_servers_name(self):
+        await self.log_in()
+        self.network.server = ""
+        self.assertEqual((await self.add())[0], 409)
+        self.network.server = "2001:db8::1"
+        os.remove(self.network._public_key)
+        self.assertEqual((await self.add())[0], 503)
+        self.assertEqual(await self.boxes(), [])
+        self.network.save_public_key(CENTER_KEY)
+        tunnel = (await self.add())[1]["tunnel"]
+        self.assertEqual(tunnel["center_endpoint"], "[2001:db8::1]:51820")
+
+    async def test_devices_and_boxes_do_not_share_keys_or_run_out_unnoticed(self):
+        await self.log_in()
+        await self.add()
+        with self.assertRaisesRegex(Taken, "home"):
+            self.store.add_device("laptop", WIREGUARD_KEY)
+        for number in range(14):
+            self.store.add_device(f"device {number}", other_key(number))
+        with self.assertRaisesRegex(Taken, "no room"):
+            self.store.add_device("one more", other_key(99))
+        self.assertEqual((await self.add("office", key=other_key(3)))[0], 409)
+        self.assertTrue(self.store.remove_device("Device 5"))
+        self.assertFalse(self.store.remove_device("Device 5"))
+        self.assertEqual(self.store.add_device("one more", other_key(99)), 7)
+        with self.assertRaises(Taken):
+            self.store.add_device("ONE MORE", other_key(5))
+
+    def test_the_tunnel_takes_nothing_but_peers(self):
+        text = settings("secret", {WIREGUARD_KEY: 16}, self.network)
+        self.assertIn(f"PublicKey = {WIREGUARD_KEY}\nAllowedIPs = 10.77.0.16/32", text)
+        for key, host in (
+            (WIREGUARD_KEY, 1), (WIREGUARD_KEY, 255), (WIREGUARD_KEY, "16/0"),
+            (WIREGUARD_KEY + "\nAllowedIPs = 0.0.0.0/0", 16),
+        ):  # fmt: skip
+            with self.assertRaises(ValueError):
+                settings("secret", {key: host}, self.network)
+        for address in ("10.77.0.2", "8.8.8.1", "x"):
+            with self.assertRaises(ValueError):
+                Network(address, "", "")
+
     async def test_a_database_from_the_first_version_is_brought_up_to_date(self):
         path = self.path + ".old"
         with opened(path) as db:
@@ -188,13 +255,16 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
                 db.execute(statement)
             db.execute(
                 "INSERT INTO boxes (name, folded, way, key, added, code_hash, code_expires) "
-                "VALUES ('home', 'home', 'tunnel', '', 1, 'x', 2)"
+                "VALUES ('home', 'home', 'tunnel', '', 1, 'x', 2), "
+                "('a', 'a', 'wireguard', 'k1', 1, 'y', 2), "
+                "('b', 'b', 'wireguard', 'k2', 1, 'z', 2)"
             )
             db.execute("PRAGMA user_version = 1")
             db.commit()
         store = Store(path)
         self.addCleanup(store.close)
-        (box,) = store.boxes()
+        self.assertEqual(store.peers(), {"k1": 16, "k2": 17})
+        box = store.boxes()[-1]
         self.assertEqual(
             (box["name"], box["joined"], box["seen"]), ("home", False, None)
         )
@@ -278,6 +348,10 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
 
 def secret_of(answer):
     return answer["code"].split("-", 2)[2]
+
+
+def other_key(number):
+    return base64.b64encode(bytes([number]) * 32).decode()
 
 
 def opened(path):

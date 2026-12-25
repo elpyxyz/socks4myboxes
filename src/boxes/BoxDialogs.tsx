@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { addBox, newCode, removeBox, type Box, type Invitation, type Way } from "../api";
+import {
+  addBox,
+  newCode,
+  removeBox,
+  type Box,
+  type Invitation,
+  type Tunnel,
+  type Way,
+} from "../api";
 import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
 import { Dialog, valueOf } from "../components/Dialog";
@@ -97,6 +105,34 @@ function Needs({ way }: { way: Way }) {
   );
 }
 
+/** Before the code, for a box that joins through WireGuard. */
+export function TunnelDialog({
+  name,
+  tunnel,
+  onNext,
+  onClose,
+}: Props & { name: string; tunnel: Tunnel; onNext: () => void }) {
+  const command = `sudo ./deploy/wireguard.sh --address ${tunnel.address} --center-address ${tunnel.center_address} --center-key ${tunnel.center_key} --center-endpoint ${tunnel.center_endpoint}`;
+  return (
+    <Dialog
+      title={`Tunnel for ${name}`}
+      action="Next"
+      onSubmit={async () => onNext()}
+      onClose={onClose}
+      tall
+    >
+      <p>
+        First connect the box to the private network. Run this in the proxy’s folder on the box.
+      </p>
+      <ToCopy text={command} />
+      <p className="text-text-muted">
+        Only traffic to the control center goes through the tunnel. The box reaches nothing else
+        there, and no other box.
+      </p>
+    </Dialog>
+  );
+}
+
 /** The only time a code is shown. */
 export function CodeDialog({
   name,
@@ -110,10 +146,7 @@ CONTROL_CENTER_JOIN_CODE=${code}
   return (
     <Dialog title={`Join code for ${name}`} action="Done" onClose={onClose} tall>
       <p>On the box, put these lines into the proxy’s .env file in place of the ones there.</p>
-      <div className="grid justify-items-end gap-3 rounded-new-control bg-surface-2 p-4">
-        <pre className="w-full font-sans whitespace-pre-wrap wrap-anywhere">{settings}</pre>
-        <CopyButton text={settings} />
-      </div>
+      <ToCopy text={settings} />
       <p>Then run ./deploy/run.sh there. The box joins and shows up here within a minute.</p>
       <p className="text-text-muted">
         The code works once, for 15 minutes, and is not shown again. If you lose it, or the time
@@ -155,6 +188,15 @@ export function RemoveDialog({
         you can add it again.
       </p>
     </Dialog>
+  );
+}
+
+function ToCopy({ text }: { text: string }) {
+  return (
+    <div className="grid justify-items-end gap-3 rounded-new-control bg-surface-2 p-4">
+      <pre className="w-full font-sans whitespace-pre-wrap wrap-anywhere">{text}</pre>
+      <CopyButton text={text} />
+    </div>
   );
 }
 

@@ -21,7 +21,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    B2[Your browser] -->|WireGuard, HTTPS, login| C
+    B2[Your browser] -->|WireGuard, login| C
 
     subgraph later [Later: a rented server]
         C[Control center<br>dashboard + API + database]
@@ -42,9 +42,9 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 1 | Login page on the proxy's existing API | done |
 | 2 | Overview, designed in Subframe first | done, for one box: this proxy |
 | 3 | Connections and users of this proxy | done; the proxy's own settings stay in its web UI |
-| 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done; until step 6, the dashboard can be reached only on the server itself |
+| 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done |
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
-| 6 | WireGuard network on the rented server, for your browser and for boxes | next, and after it the SSH service for boxes |
+| 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository; the SSH service for boxes is next |
 | 7 | User names and visited sites in the reports | handled as described below |
 | 8 | Changes from the control center | under the security rules below |
 
@@ -89,8 +89,19 @@ The port for boxes, 7443, handles only joining, reports and renewal, and the das
 on it. It is closed to the internet until you open it. A stranger who reaches it gets no
 further without a join code or a box's certificate. Removing a box ends its access at once.
 
-WireGuard runs on the machine, not in the proxy's container, so the container needs no more
-rights than it has now.
+On a box, WireGuard runs on the machine, not in the proxy's container, so the container needs
+no more rights than it has now.
+
+On the rented server it is the other way round. WireGuard ends in a container, which shares
+its network with the dashboard and the port for boxes but not with the server. Rules in there
+let your devices reach only the dashboard and boxes only their port. Boxes cannot reach each
+other, and the control center cannot open connections to them. So whoever gets a box's key
+gets no further than the certificate check. You still manage the server itself through its own
+SSH.
+
+Your browser opens the dashboard at `http://10.77.0.1:8089`. WireGuard encrypts everything
+from your device to the control center, so there is no certificate of our own that your
+browser would have to trust.
 
 ### Boxes that connect over SSH
 
@@ -111,8 +122,8 @@ strangers, so it is locked down:
   address the agents use, not the dashboard or anything else on the server.
 - **A known server.** The server's SSH fingerprint comes with the join code. If it changes,
   the box stops connecting. The proxy's users can never use this connection.
-- **Apart from your own SSH.** Boxes use a separate SSH service. You manage the server through
-  WireGuard.
+- **Apart from your own SSH.** Boxes use a separate SSH service, not the one you manage the server
+  with.
 - **Off until needed.** The port opens when you add the first SSH box.
 
 This login was tried on a test server with OpenSSH 9.6. The agents' address worked. Another
@@ -139,7 +150,7 @@ Whoever takes over the control center must not be able to take over the boxes:
    scripts.
 2. **The box has the last word.** Opening the proxy to other machines or to the private
    network must first be allowed on the box itself.
-3. **HTTPS always,** also inside a tunnel. A box trusts only the control center's own
+3. **HTTPS always** for boxes, also inside a tunnel. A box trusts only the control center's own
    certificate authority, whose fingerprint is in the join code.
 4. **The tunnel is for agents and your browser only.** The proxy blocks private addresses by
    default, so its users cannot reach the control center through the tunnel. A box that allows
@@ -164,8 +175,8 @@ browsing history of everyone who uses a box, so this is the proposal for handlin
 - **How long.** Single entries for 30 days, which is not decided yet. Older ones are deleted
   automatically every day. Daily totals per user, without sites, for a year, as each box
   already does.
-- **Passwords typed as names.** Someone may type a password in place of their name. With
-  [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), not merged yet, a box
+- **Passwords typed as names.** Someone may type a password in place of their name. Since
+  [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), a box
   sends the name of a refused login only if one of its users has it. The control center checks
   this again and otherwise stores "unknown name", because older boxes still send it.
 - **Where.** In the control center's database on an encrypted disk, readable only by its own
@@ -177,7 +188,7 @@ browsing history of everyone who uses a box, so this is the proposal for handlin
 - **Deleting.** You can delete the details of one user, one box or all boxes at any time. That
   covers single entries, user names and daily totals per user. Removing a box deletes its
   details.
-- **Off per box.** Each box gets its own setting for what it sends, in the same pull request.
+- **Off per box.** Each box has its own setting for what it sends.
   With "totals", no user names, addresses or sites leave the box. The default is to send
   everything.
 - **After a switch to totals.** Details the control center already has stay there. The box's
@@ -196,5 +207,3 @@ country, the law may require it.
   problem, and a break-in exposes one month at most.
 - Will only you log in to the control center, or others too, with fewer rights? So far only
   you can.
-- How does your browser come to trust the control center's own certificate? Without a public
-  domain, no public authority vouches for it.

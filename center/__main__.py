@@ -2,7 +2,12 @@
 
 python -m center             answer the dashboard until stopped
 python -m center gate        let boxes join and report until stopped
+python -m center tunnel      run the WireGuard network until stopped
 python -m center password    ask for a password and set it
+
+python -m center devices                    list what may open the dashboard over WireGuard
+python -m center device add NAME KEY        let one in, by its WireGuard public key
+python -m center device remove NAME         keep it out from now on
 """
 
 import asyncio
@@ -14,21 +19,27 @@ import sys
 
 from .api import Api
 from .authority import Authority
+from .boxes import check_key, check_name
 from .gate import Gate
+from .network import Network
 from .passwords import check_new_password, hash_password
-from .store import Store
+from .store import Store, Taken
+from .tunnel import run as run_tunnel
 
 DATABASE = os.environ.get("CENTER_DATABASE", "/data/center.db")
 SOCKET = os.environ.get("CENTER_SOCKET", "/run/center/api.sock")
 AUTHORITY = os.environ.get("CENTER_AUTHORITY", "/authority")
+TUNNEL = os.environ.get("CENTER_TUNNEL", "/tunnel")
+NETWORK = os.environ.get("CENTER_NETWORK", "/network")
 GATE_PORT = 7443
+DASHBOARD_PORT = 8089  # as in the Caddyfile
 
 # The box's end of an SSH tunnel: where programs in Docker find the machine they run on.
 _TUNNEL = "172.17.0.1"
 # Where boxes find the control center, by how they connect.
 HOSTS = {
     "https": os.environ.get("CENTER_HOST", ""),
-    "wireguard": os.environ.get("CENTER_WIREGUARD_ADDRESS", "10.77.0.1"),
+    "wireguard": os.environ.get("CENTER_WIREGUARD_ADDRESS") or "10.77.0.1",
     "ssh": _TUNNEL,
     "tunnel": _TUNNEL,
 }
@@ -42,8 +53,9 @@ async def stopped() -> None:
     await stop.wait()
 
 
-async def serve(store: Store) -> None:
-    api = Api(store, HOSTS)
+async def serve(store: Store, wireguard: Network) -> None:
+    wireguard.save_peers(store.peers())
+    api = Api(store, HOSTS, wireguard)
     await api.start(SOCKET)
     logging.info("ready")
     if not store.password():
@@ -77,20 +89,65 @@ def set_password(store: Store) -> None:
     print("Password set. All browsers are logged out.")
 
 
+def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
+    name, key = check_name(name), check_key("wireguard", key)
+    if not wireguard.server:
+        raise ValueError("Set CENTER_HOST first, as the README says.")
+    if not wireguard.public_key():
+        raise ValueError("The WireGuard network has not started yet. See its log.")
+    way_in = wireguard.way_in(store.add_device(name, key))
+    wireguard.save_peers(store.peers())
+    print(f"""Add this to the tunnel on {name}, below its PrivateKey:
+
+Address = {way_in["address"]}/32
+
+[Peer]
+PublicKey = {way_in["center_key"]}
+Endpoint = {way_in["center_endpoint"]}
+AllowedIPs = {way_in["center_address"]}/32
+
+Then switch the tunnel on and open http://{wireguard.address}:{DASHBOARD_PORT}""")
+
+
+def remove_device(store: Store, wireguard: Network, name: str) -> None:
+    if not store.remove_device(name):
+        raise ValueError(f"There is no device “{name}”.")
+    wireguard.save_peers(store.peers())
+    print(f"Removed {name}.")
+
+
+def list_devices(store: Store, wireguard: Network) -> None:
+    for device in store.devices():
+        print(wireguard.address_of(device["host"]), device["key"], device["name"])
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    try:
+        wireguard = Network(HOSTS["wireguard"], HOSTS["https"], NETWORK)
+        if sys.argv[1:] == ["tunnel"]:
+            # Without the database, which it cannot see.
+            run_tunnel(wireguard, TUNNEL, DASHBOARD_PORT, GATE_PORT)
+    except ValueError as error:
+        sys.exit(str(error))
     store = Store(DATABASE)
     try:
         match sys.argv[1:]:
             case []:
-                asyncio.run(serve(store))
+                asyncio.run(serve(store, wireguard))
             case ["gate"]:
                 asyncio.run(serve_boxes(store))
             case ["password"]:
                 set_password(store)
+            case ["devices"]:
+                list_devices(store, wireguard)
+            case ["device", "add", name, key]:
+                add_device(store, wireguard, name, key)
+            case ["device", "remove", name]:
+                remove_device(store, wireguard, name)
             case _:
                 sys.exit(__doc__)
-    except (ValueError, EOFError) as error:
+    except (ValueError, EOFError, Taken) as error:
         sys.exit(f"Nothing changed. {error}")
     finally:
         store.close()

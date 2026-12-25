@@ -135,6 +135,15 @@ export interface Invitation {
   code: string;
   /** Where the box finds the control center. */
   host: string;
+  /** How it gets into the WireGuard network, if it uses that. */
+  tunnel?: Tunnel;
+}
+export interface Tunnel {
+  /** The box's own, in the network. */
+  address: string;
+  center_address: string;
+  center_key: string;
+  center_endpoint: string;
 }
 
 export interface Settings {

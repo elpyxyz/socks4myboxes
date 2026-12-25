@@ -25,7 +25,15 @@ To stop it, run `docker compose down`. The proxy keeps running.
 
 ## Start the control center
 
-It needs Docker and no proxy:
+It needs Docker and no proxy, and a Linux kernel from 5.6 on, which has WireGuard. Put the
+server's name or address, as the internet knows it, into a file called `.env` next to
+`compose.center.yaml`:
+
+```sh
+CENTER_HOST=control.example.com
+```
+
+Then:
 
 ```sh
 docker compose -f compose.center.yaml up -d --build
@@ -35,18 +43,57 @@ docker compose -f compose.center.yaml exec center python -m center password
 The second command asks for the password to log in with. There is none before that, so
 nobody can log in. Run it again if you forget the password. That logs out every browser.
 
-Only the server itself can open the page. From your own machine, go through SSH, then open <http://localhost:8090>:
+### Open it from your own machine
+
+The page is not open to the internet. You reach it through WireGuard:
+
+1. Install [WireGuard](https://www.wireguard.com/install/) on your laptop or phone and add
+   an empty tunnel there. The app makes a key pair and shows the public key. The private key
+   never leaves your device.
+2. Let the device in, on the server:
+
+   ```sh
+   docker compose -f compose.center.yaml exec center \
+       python -m center device add laptop '<its public key>'
+   ```
+
+3. Add the lines it prints to the tunnel, switch the tunnel on and open
+   <http://10.77.0.1:8089>. There is no HTTPS on the page, because WireGuard encrypts
+   everything between your device and the control center.
+
+`python -m center devices` lists the devices, and `python -m center device remove laptop`
+keeps one out from then on.
+
+Without WireGuard, go through SSH and open <http://localhost:8090>. `CENTER_PORT` sets
+another port on the server.
 
 ```sh
 ssh -L 8090:127.0.0.1:8090 you@your-server
 ```
 
-For another port on the server, set `CENTER_PORT`.
+### Ports
 
-`docker compose -f compose.center.yaml down` stops it and keeps everything. The boxes and
-the password are in the volume `socks4myboxes-center_data`. The key that signs the boxes'
-certificates is in `socks4myboxes-center_authority`. Whoever has that key can pose as the
-control center or as a box, and without it every box has to join again.
+| Port | For | Open to |
+| --- | --- | --- |
+| 51820, UDP | WireGuard: your devices, and boxes that use it | everyone, but it does not answer strangers |
+| 7443, TCP | boxes that join and report | this server only, until you set `CENTER_BOXES_BIND` |
+| 8090, TCP | the dashboard | this server only |
+
+Docker opens ports past firewalls such as ufw. If your provider has a firewall of its own,
+open UDP port 51820 there.
+
+In the WireGuard network your devices reach the dashboard and boxes reach port 7443. Nobody
+reaches anything else, neither each other nor the server itself.
+
+### Stop it
+
+`docker compose -f compose.center.yaml down` stops it and keeps everything, in these volumes:
+
+- `socks4myboxes-center_data` has the boxes, your devices and the password.
+- `socks4myboxes-center_tunnel` has the private key of the WireGuard network. Without it, every
+  device and box needs the new public key.
+- `socks4myboxes-center_authority` has the key that signs the boxes' certificates. Whoever has
+  it can pose as the control center or as a box, and without it every box has to join again.
 
 ### Let boxes join
 
@@ -55,22 +102,15 @@ Choose **Add box** on the page. It shows three lines for the `.env` file of the
 A box always opens the connection itself, to port 7443 of the control center, and both sides
 show each other a certificate. The dashboard is not on that port. There are three ways to it:
 
-- **HTTPS.** The port has to be open to the internet, which it is not until you say so. Put
-  this into a file called `.env` next to `compose.center.yaml`, with the server's name or
-  address, then run the `up` command again:
-
-  ```sh
-  CENTER_HOST=control.example.com
-  CENTER_BOXES_BIND=0.0.0.0
-  ```
-
-  Docker opens the port past firewalls such as ufw. If your provider has a firewall of its
-  own, open TCP port 7443 there too.
+- **HTTPS.** The port has to be open to the internet, which it is not until you say so. Add
+  `CENTER_BOXES_BIND=0.0.0.0` to `.env`, then run the `up` command again. If your provider
+  has a firewall of its own, open TCP port 7443 there too.
+- **WireGuard.** The port stays closed. The dialog asks for the box's public key and then
+  shows the command that connects the box. If the network's addresses, 10.77.0.*, are in use
+  at your place, set `CENTER_WIREGUARD_ADDRESS`, such as to `10.99.0.1`, before you add
+  anything.
 - **My own SSH tunnel.** The port stays closed. The dialog shows the `-L` option for the ssh
   command that you already run on the box.
-- **WireGuard.** The network is not part of this yet. If you set one up yourself, put this
-  server's address in it into `.env`, both as `CENTER_WIREGUARD_ADDRESS` and as
-  `CENTER_BOXES_BIND`. This has not been tried yet.
 
 A box's certificate lasts 30 days, and the box renews it by itself. One that was off for
 longer needs a new join code. Removing a box ends its access at once.
@@ -88,14 +128,15 @@ npm run dev      # the page, updated as you type
 npm test         # the tests
 npm run build    # checks the types, then builds into dist/
 
-python3 -m unittest    # the tests of the control center's server, which needs Python and openssl
+python3 -m unittest      # the tests of the control center's server, with Python and openssl
+sh tests/wireguard.sh    # real tunnels to a running control center; see the top of the file
 ```
 
 Where things are:
 
 | | |
 | --- | --- |
-| `center/` | the control center's server: login, database, join codes, and the gate where boxes join and report |
+| `center/` | the control center's server: login, database, join codes, the gate where boxes join and report, and the WireGuard network |
 | `src/api.ts` | the calls to the proxy or the control center, and what they answer |
 | `src/useProxy.ts` | asks one of them every second, and keeps the latest answer |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |

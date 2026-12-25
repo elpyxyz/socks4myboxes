@@ -1,0 +1,102 @@
+#!/bin/sh
+# Connects a device and a box to the running control center through real WireGuard tunnels,
+# and tries what each of them must and must not reach. Needs Docker, and the control center
+# started with CENTER_HOST=172.17.0.1, which is this machine for a container.
+set -eu
+cd "$(dirname "$0")/.."
+
+compose() { docker compose -f compose.center.yaml "$@"; }
+client=center-test-client
+inside() { docker exec -i "$client" "$@"; }
+image=$(compose images -q tunnel)
+clean_up() {
+    docker rm -f "$client" >/dev/null 2>&1 || true
+    compose exec -T center python -m center device remove "test laptop" || true
+}
+trap clean_up EXIT
+trap 'exit 1' INT TERM
+fail() {
+    echo "wireguard.sh: $*" >&2
+    exit 1
+}
+
+# connect ADDRESS: as that peer, with the key made below
+connect() {
+    inside ip address flush dev wg0
+    inside ip address add "$1/32" dev wg0
+    inside ip link set wg0 up
+    inside ip route replace 10.77.0.0/24 dev wg0
+}
+# reaches PORT PATH: whether anything answers there
+reaches() {
+    inside python - "$1" "$2" <<'END'
+import ssl, sys, urllib.error, urllib.request
+port, path = sys.argv[1:]
+scheme = "https" if port == "7443" else "http"
+context = ssl._create_unverified_context()  # only whether it answers
+try:
+    urllib.request.urlopen(f"{scheme}://10.77.0.1:{port}{path}", timeout=4, context=context)
+except urllib.error.HTTPError:
+    pass
+except OSError:
+    sys.exit(1)
+END
+}
+
+docker run -d --name "$client" --user root --cap-drop ALL --cap-add NET_ADMIN ${CLIENT_OPTIONS:-} \
+    --entrypoint sleep "$image" 600 >/dev/null
+inside ip link add wg0 type wireguard 2>/dev/null || inside wireguard-go wg0
+key=$(inside wg genkey)
+public=$(echo "$key" | inside wg pubkey)
+
+printed=$(compose exec -T center python -m center device add "test laptop" "$public")
+echo "$printed"
+value() { echo "$printed" | sed -n "s/^$1 = //p"; }
+echo "$key" | inside wg set wg0 private-key /dev/stdin peer "$(value PublicKey)" \
+    endpoint "$(value Endpoint)" allowed-ips 10.77.0.0/24
+address=$(value Address)
+connect "${address%/32}"
+sleep 2
+reaches 8089 / || fail "the device does not reach the dashboard"
+! reaches 7443 /v1/ca || fail "the device reaches the gate"
+# Nobody can take the address of a box.
+connect 10.77.0.200
+! reaches 7443 /v1/ca || fail "a device can pose as a box"
+connect "${address%/32}"
+
+compose exec -T center python -m center device remove "test laptop"
+sleep 2
+! reaches 8089 / || fail "a removed device still reaches the dashboard"
+
+# The same key again, now as a box.
+compose exec -T center python - "$public" <<'END'
+import sys
+from center.__main__ import DATABASE, HOSTS, NETWORK
+from center.network import Network
+from center.store import Store
+store = Store(DATABASE)
+store.add_box("test box", "wireguard", sys.argv[1], 0, "test", 0)
+Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
+END
+host=$(compose exec -T center python - "$public" <<'END'
+import sys
+from center.__main__ import DATABASE
+from center.store import Store
+print(Store(DATABASE).peers()[sys.argv[1]])
+END
+)
+connect "10.77.0.$host"
+sleep 2
+reaches 7443 /v1/ca || fail "the box does not reach the gate"
+! reaches 8089 / || fail "the box reaches the dashboard"
+compose exec -T center python - <<'END'
+from center.__main__ import DATABASE, HOSTS, NETWORK
+from center.network import Network
+from center.store import Store
+store = Store(DATABASE)
+for box in store.boxes():
+    if box["name"] == "test box":
+        store.remove_box(box["id"])
+Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
+END
+echo "Devices reach the dashboard only, and boxes the gate only."
