@@ -1,13 +1,10 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
-/** The frame around one card or several, side by side or `stacked`; on a phone they stand
-    alone. The last one of a stack fills up the rest. */
-export function Tray({ stacked, children }: { stacked?: boolean; children: ReactNode }) {
+/** The frame around one card or several side by side; on a phone they stand alone. */
+export function Tray({ children }: { children: ReactNode }) {
   return (
-    <div
-      className={`flex gap-2 rounded-new-tray bg-surface-2 p-2 mobile:flex-col phone:gap-10 phone:rounded-none phone:bg-transparent phone:p-0 ${stacked ? "min-w-0 flex-col *:flex-none *:last:grow" : ""}`}
-    >
+    <div className="flex gap-2 rounded-new-tray bg-surface-2 p-2 mobile:flex-col phone:gap-10 phone:rounded-none phone:bg-transparent phone:p-0">
       {children}
     </div>
   );

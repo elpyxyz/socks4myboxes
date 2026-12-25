@@ -3,7 +3,8 @@
 One website to see and manage all your proxies. **Decided:** React, TypeScript, Vite and
 Tailwind, in its own repository. Clients connect back
 [through WireGuard](#how-clients-connect-back), with a key per client and then mutual TLS on
-top, and no machine opens a port to the public. **Proposed, not decided:** the details of
+top. The control center runs on a small rented server, the only machine with a port open to
+the public. **Proposed, not decided:** the details of
 that, and the [security rules](#security-rules).
 
 ## From one proxy to many
@@ -21,13 +22,13 @@ flowchart LR
 flowchart LR
     B2[Your browser] -->|HTTPS, login| C
 
-    subgraph later [Later: a server]
+    subgraph later [Later: a rented server]
         C[Control center<br>dashboard + API + database]
     end
 
     A1[Proxy + agent, home] -->|WireGuard, outgoing only| C
     A2[Proxy + agent, office] -->|WireGuard, outgoing only| C
-    A3[Proxy + agent, rented server] -->|WireGuard, outgoing only| C
+    A3[Proxy + agent, elsewhere] -->|WireGuard, outgoing only| C
 ```
 
 The **agent** is a small part of each proxy that reports to the control center and fetches
@@ -40,7 +41,7 @@ and work behind a home router.
 | --- | --- | --- |
 | 1 | Login page on the proxy's existing API | done |
 | 2 | Overview, designed in Subframe first | done, for one client: this proxy |
-| 3 | Pages for one client: connections, users, settings | done; the old web UI still has the help for connecting a program |
+| 3 | Pages for one client: connections and users | done; the proxy's own settings stay in its web UI |
 | 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet |
 | 5 | Agent in the proxy: join through WireGuard, get a key, report, leave | you see every client, and can change nothing |
 | 6 | A certificate per client (mutual TLS) | a stolen key alone lets nobody in |
@@ -55,9 +56,9 @@ sequenceDiagram
     actor You
     participant C as Control center
     participant A as Agent on a client
-    You->>C: Add a client
+    You->>C: Add a client, with its WireGuard public key
     C-->>You: Join code, works once, for 15 minutes
-    You->>A: Connect it to the WireGuard network, and enter the code
+    You->>A: Set up the tunnel to the rented server, and enter the code
     A->>C: Join with the code, over HTTPS inside the tunnel
     C-->>A: A secret key for this client only
     loop While it is connected
@@ -73,7 +74,7 @@ They are added in this order:
 
 | | Good | Bad |
 | --- | --- | --- |
-| **1. A private network** (WireGuard) | no port is open to the public on any machine, the control center included | one more thing to install and run on every client; an outside service, such as Tailscale, to connect the machines |
+| **1. A private network** (WireGuard) | one port is open, only on the rented server, and it does not answer strangers; clients open no port | one more thing to install and run on every client, and rent for the server |
 | **2. A secret key per client** | needs no more packages; easy to run and to revoke | the key itself is sent, though only inside the tunnel and HTTPS |
 | **3. A certificate per client** (mutual TLS) | the private key never leaves the client | certificates to issue, renew and revoke; the agent needs a package or `openssl` |
 
@@ -102,10 +103,6 @@ Whoever takes over the control center could reach every client. These limit that
 
 ## Open questions
 
-- How do the machines find each other without an open port? Tailscale does it, but is run by
-  an outside company that manages which machines are in the network. The key and the
-  certificate on top mean that being in the network is not enough to get in. Otherwise: plain
-  WireGuard, with its port open only on a rented server.
-- Where will the control center run: at home or on a rented server? If its page is open only
-  through WireGuard too, it needs no public domain.
-- Will only you log in to it, or others too, with fewer rights?
+- Will only you log in to the control center, or others too, with fewer rights?
+- Will your browser reach its page only through WireGuard too? That is recommended, and then
+  it needs no public domain. Otherwise: which domain?
