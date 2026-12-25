@@ -31,12 +31,7 @@ export function PasswordField() {
 
   return (
     <div ref={box} className="grid gap-4">
-      <TextField
-        label="Password"
-        name="password"
-        {...LOGIN_FIELD}
-        onChange={() => setCopied("")}
-      />
+      <TextField label="Password" name="password" {...LOGIN_FIELD} onChange={() => setCopied("")} />
       <div className="flex flex-wrap gap-2">
         <Button
           look="small"

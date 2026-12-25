@@ -11,7 +11,7 @@ import type { Proxy } from "../useProxy";
 export function OverviewPage({ proxy, state }: { proxy: Proxy; state: State }) {
   const running = !proxy.problem;
   return (
-    <Page proxy={proxy}>
+    <Page proxy={proxy} page="">
       <Tray>
         <Boxes state={state} running={running} />
       </Tray>

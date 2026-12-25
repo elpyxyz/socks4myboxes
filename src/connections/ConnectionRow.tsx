@@ -36,23 +36,28 @@ export function ConnectionRow({ connection, now, onDisconnect }: Props) {
     <>
       <tr
         role="row"
-        className={`mobile:flex mobile:flex-wrap mobile:items-center mobile:gap-x-6 mobile:gap-y-2 mobile:py-3 ${open ? "" : "border-b border-border"}`}
+        className={`last:border-b-0 mobile:relative mobile:flex mobile:flex-wrap mobile:gap-x-4 mobile:py-3 mobile:pr-30 mobile:pl-[1.1rem] ${open ? "" : "border-b border-border"}`}
       >
-        <td role="cell" className="min-w-36 py-2.5 pr-4 wrap-anywhere mobile:w-full mobile:p-0">
-          <PhoneLabel>From</PhoneLabel>
+        <td
+          role="cell"
+          className="min-w-36 py-2.5 pr-4 pl-[1.1rem] wrap-anywhere mobile:w-full mobile:p-0 mobile:text-new-body-bold"
+        >
           {withoutPort(client)}
           <Below>{user ?? NO_LOGIN}</Below>
         </td>
-        <td role="cell" className="w-2/5 py-2.5 pr-4 wrap-anywhere mobile:w-full mobile:p-0">
+        <td
+          role="cell"
+          className="w-2/5 py-2.5 pr-4 wrap-anywhere mobile:w-full mobile:p-0 mobile:text-text-muted"
+        >
           <PhoneLabel>To</PhoneLabel>
           {host || "Nothing yet"}
           {ip !== host && <Below>{ip}</Below>}
         </td>
-        <Number label="Time">{duration(seconds)}</Number>
-        <Number label="Down">{bytes(received)}</Number>
-        <Number label="Up">{bytes(sent)}</Number>
-        <Number label="Avg. speed">{rate(speed(received + sent, seconds))}</Number>
-        <td role="cell" className="w-24">
+        <NumberCell label="Connection time">{duration(seconds)}</NumberCell>
+        <NumberCell label="Down">{bytes(received)}</NumberCell>
+        <NumberCell label="Up">{bytes(sent)}</NumberCell>
+        <NumberCell label="Avg. speed">{rate(speed(received + sent, seconds))}</NumberCell>
+        <td role="cell" className={BUTTON_CELL}>
           <Button
             look="small"
             className="w-full"
@@ -66,11 +71,12 @@ export function ConnectionRow({ connection, now, onDisconnect }: Props) {
         </td>
       </tr>
       {open && (
-        <tr role="row" id={details} className="border-b border-border mobile:block">
+        <tr role="row" id={details} className="border-b border-border last:border-b-0 mobile:block">
           <td role="cell" colSpan={7} className="pb-3 mobile:block">
             <div className="grid justify-items-start gap-4 rounded-new-control bg-bg p-4">
-              <dl className="grid w-full grid-cols-5 gap-4 mobile:grid-cols-2">
+              <dl className="grid w-full grid-cols-3 gap-x-6 gap-y-3 mobile:grid-cols-1">
                 <Detail name="Program’s address">{client}</Detail>
+                <Detail name="User">{user ?? NO_LOGIN}</Detail>
                 <Detail name="Opened">{clock(started, now)}</Detail>
                 <Detail name="Port and protocol">
                   {port ? `${port}, ${udp ? "UDP" : "TCP"}` : "UDP"}
@@ -95,17 +101,26 @@ export function ConnectionRow({ connection, now, onDisconnect }: Props) {
 }
 
 const Below = ({ children }: { children: ReactNode }) => (
-  <span className="block text-new-small text-text-muted">{children}</span>
+  <span className="block text-new-small font-normal text-text-muted mobile:ml-1.5 mobile:inline">
+    {children}
+  </span>
 );
 
 /** Stands in for the heading of the column on a phone. */
 const PhoneLabel = ({ children }: { children: string }) => (
-  <span className="hidden text-new-small text-text-muted mobile:block">{children}</span>
+  <span className="hidden mobile:inline">{children} </span>
 );
 
-function Number({ label, children }: { label: string; children: string }) {
+/** The button of a row. On a phone it stands beside the lines. */
+export const BUTTON_CELL =
+  "w-24 mobile:absolute mobile:top-1/2 mobile:right-0 mobile:-translate-y-1/2";
+
+export function NumberCell({ label, children }: { label: string; children: string }) {
   return (
-    <td role="cell" className="pr-4 text-right whitespace-nowrap mobile:p-0 mobile:text-left">
+    <td
+      role="cell"
+      className="pr-4 text-right whitespace-nowrap mobile:p-0 mobile:text-left mobile:text-text-muted"
+    >
       <PhoneLabel>{label}</PhoneLabel>
       {children}
     </td>

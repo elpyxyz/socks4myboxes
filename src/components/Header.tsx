@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 interface Props {
   /** Undefined while that is not known yet. */
   running: boolean | undefined;
+  /** More about the state, such as "for 2 h". */
+  more?: string;
   /** Buttons at the right-hand end. */
   children?: ReactNode;
 }
 
-export function Header({ running, children }: Props) {
+export function Header({ running, more = "", children }: Props) {
   const [color, words] =
     running === undefined
       ? ["bg-text-muted", "Connecting"]
@@ -15,13 +17,17 @@ export function Header({ running, children }: Props) {
         ? ["bg-good", "Running"]
         : ["bg-warn", "Not answering"];
   return (
-    <header className="flex items-center gap-5 px-[4vw] pt-9 pb-6 mobile:gap-3 mobile:px-5 mobile:pt-5 mobile:pb-4">
-      <img className="size-12 flex-none max-[359px]:hidden" src="/icon.svg" alt="" />
+    <header className="flex items-center gap-[clamp(0.75rem,2vw,1.25rem)] px-(--edge) pt-[clamp(1rem,3vw,2.5rem)] pb-[clamp(1rem,2.5vw,2rem)]">
+      <img className="w-[clamp(3rem,14vw,4.5rem)] flex-none" src="/icon.svg" alt="" />
       <div className="min-w-0 grow">
-        <h1 className="text-new-title mobile:text-new-title-phone">SOCKS4MyBOX</h1>
-        <p className="flex items-center gap-2 text-new-large text-text-muted" role="status">
-          <span className={`size-2.5 flex-none rounded-full ${color}`} />
-          {words}
+        <h1 className="text-new-title text-[clamp(1rem,9vw-0.75rem,2.25rem)] leading-[1.15]">
+          SOCKS4MyBOX
+        </h1>
+        <p className="text-[clamp(1rem,2.5vw,1.125rem)] leading-[1.35] text-text-muted">
+          <span className={`mr-[0.45em] inline-block size-[0.55em] rounded-full ${color}`} />
+          {/* Without the time, which screen readers would say again and again. */}
+          <span role="status">{words}</span>
+          {more && ` ${more}`}
         </p>
       </div>
       {children}

@@ -82,7 +82,13 @@ function Mark({ className = "", style, children }: MarkProps) {
 }
 
 /** What a color in the cloth stands for. */
-export function Key({ color, children }: { color: "bg-accent" | "bg-accent-hover"; children: ReactNode }) {
+export function Key({
+  color,
+  children,
+}: {
+  color: "bg-accent" | "bg-accent-hover";
+  children: ReactNode;
+}) {
   return (
     <span className="flex items-center gap-2 text-text-muted">
       <span className={`size-2.5 flex-none rounded-[2px] ${color}`} />

@@ -2,13 +2,13 @@ import { Fragment, useState } from "react";
 import { disconnect, messageOf, type Connection, type State } from "../api";
 import { Button } from "../components/Button";
 import { NO_LOGIN, bytes, counted, duration, rate, withoutPort } from "../format";
-import { ConnectionRow, targetOf } from "./ConnectionRow";
+import { BUTTON_CELL, ConnectionRow, NumberCell, targetOf } from "./ConnectionRow";
 import { age, choose, grouped, speed, type Column, type Group, type Order } from "./order";
 
 const COLUMNS: Record<Column, string> = {
   from: "From",
   to: "To",
-  time: "Time",
+  time: "Connection time",
   down: "Down",
   up: "Up",
   speed: "Avg. speed",
@@ -18,14 +18,15 @@ interface Props {
   state: State;
   /** Get the state again now. */
   refresh: () => Promise<void>;
+  /** Tell what came of it. */
+  say: (text: string) => void;
 }
 
 /** The open connections, by user. On a phone the rows are blocks instead of a table; the
     roles keep it a table for screen readers there too. */
-export function ConnectionTable({ state: { connections, now }, refresh }: Props) {
+export function ConnectionTable({ state: { connections, now }, refresh, say }: Props) {
   const [order, setOrder] = useState<Order>({ by: "time", up: true }); // the newest first
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set()); // keys of groups
-  const [result, setResult] = useState({ failed: false, text: "" });
 
   function toggle(key: string) {
     const next = new Set(hidden);
@@ -36,58 +37,53 @@ export function ConnectionTable({ state: { connections, now }, refresh }: Props)
   async function close(connection: Connection) {
     try {
       await disconnect(connection.id);
-      setResult({ failed: false, text: `Disconnected ${targetOf(connection)}` });
+      say(`Disconnected ${targetOf(connection)}`);
     } catch (error) {
-      setResult({ failed: true, text: messageOf(error) });
+      say(messageOf(error));
     }
     await refresh();
   }
 
+  if (connections.length === 0)
+    return (
+      <p className="text-text-muted">
+        Programs that use the proxy show up here while they are connected.
+      </p>
+    );
   return (
     <>
-      <p className={`empty:hidden ${result.failed ? "text-bad" : "text-text-muted"}`} role="status">
-        {result.text}
-      </p>
-      {connections.length === 0 ? (
-        <p className="text-text-muted">
-          Programs that use the proxy show up here while they are connected.
-        </p>
-      ) : (
-        <>
-          <SortBy order={order} onChange={setOrder} />
-          <table role="table" className="w-full mobile:block">
-            <thead role="rowgroup" className="mobile:hidden">
-              <tr role="row" className="border-b border-border text-new-small">
-                {(Object.keys(COLUMNS) as Column[]).map((column) => (
-                  <Heading key={column} column={column} order={order} onChange={setOrder} />
-                ))}
-                <td role="cell" />
-              </tr>
-            </thead>
-            <tbody role="rowgroup" className="mobile:block">
-              {grouped(connections, order, now).map((group) => (
-                <Fragment key={group.key}>
-                  <GroupRow
-                    group={group}
+      <SortBy order={order} onChange={setOrder} />
+      <table role="table" className="w-full mobile:block">
+        <thead role="rowgroup" className="mobile:hidden">
+          <tr role="row" className="border-b border-border text-new-small">
+            {(Object.keys(COLUMNS) as Column[]).map((column) => (
+              <Heading key={column} column={column} order={order} onChange={setOrder} />
+            ))}
+            <td role="cell" />
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="mobile:block mobile:border-t mobile:border-border">
+          {grouped(connections, order, now).map((group) => (
+            <Fragment key={group.key}>
+              <GroupRow
+                group={group}
+                now={now}
+                open={!hidden.has(group.key)}
+                onToggle={() => toggle(group.key)}
+              />
+              {!hidden.has(group.key) &&
+                group.connections.map((connection) => (
+                  <ConnectionRow
+                    key={connection.id}
+                    connection={connection}
                     now={now}
-                    open={!hidden.has(group.key)}
-                    onToggle={() => toggle(group.key)}
+                    onDisconnect={() => close(connection)}
                   />
-                  {!hidden.has(group.key) &&
-                    group.connections.map((connection) => (
-                      <ConnectionRow
-                        key={connection.id}
-                        connection={connection}
-                        now={now}
-                        onDisconnect={() => close(connection)}
-                      />
-                    ))}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+                ))}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
@@ -125,7 +121,7 @@ function SortBy({ order, onChange }: OrderProps) {
       <label className="flex min-w-0 grow items-center gap-2 whitespace-nowrap text-text-muted">
         Sort by
         <select
-          className="min-h-11 w-full min-w-0 rounded-new-control border border-border bg-surface-2 px-3 text-text"
+          className="min-h-10 w-full min-w-0 touch:min-h-11 rounded-new-control border border-border bg-surface-2 px-3 text-text"
           value={order.by}
           onChange={(event) => onChange(choose(order, event.target.value as Column))}
         >
@@ -155,30 +151,30 @@ function GroupRow({ group: { user, connections }, now, open, onToggle }: GroupRo
   const total = (of: "sent" | "received") => connections.reduce((sum, c) => sum + c[of], 0);
   const oldest = Math.max(...connections.map((connection) => age(connection, now)));
   const address = withoutPort(connections[0]!.client);
-  const numbers = [
-    duration(oldest),
-    bytes(total("received")),
-    bytes(total("sent")),
-    rate(speed(total("received") + total("sent"), oldest)),
-  ];
+  const numbers = {
+    time: duration(oldest),
+    down: bytes(total("received")),
+    up: bytes(total("sent")),
+    speed: rate(speed(total("received") + total("sent"), oldest)),
+  };
   return (
     <tr
       role="row"
-      className="border-b border-border text-new-body-bold mobile:flex mobile:items-center"
+      className="border-b border-border text-new-body-bold last:border-b-0 mobile:relative mobile:flex mobile:flex-wrap mobile:gap-x-4 mobile:py-3 mobile:pr-30"
     >
-      <td role="cell" colSpan={2} className="py-2.5 pr-4 wrap-anywhere mobile:grow">
+      <td role="cell" colSpan={2} className="py-2.5 pr-4 wrap-anywhere mobile:w-full mobile:p-0">
         {user ?? NO_LOGIN}
-        <span className="block text-new-small font-normal text-text-muted">
+        <span className="block text-new-small font-normal text-text-muted mobile:ml-1.5 mobile:inline">
           {counted(connections.length, "connection")}
           {user === null && ` from ${address}`}
         </span>
       </td>
-      {numbers.map((number, index) => (
-        <td key={index} role="cell" className="pr-4 text-right whitespace-nowrap mobile:hidden">
+      {Object.entries(numbers).map(([column, number]) => (
+        <NumberCell key={column} label={COLUMNS[column as Column]}>
           {number}
-        </td>
+        </NumberCell>
       ))}
-      <td role="cell" className="w-24">
+      <td role="cell" className={BUTTON_CELL}>
         <Button
           look="small"
           className="w-full"
