@@ -1,51 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isLoggedIn, messageOf } from "./api";
+import { getState, messageOf, type State } from "./api";
 
-const CHECK_EVERY = 5000;
+const ASK_EVERY = 1000;
+const ASK_EVERY_LOGGED_OUT = 5000;
 
-export interface Login {
-  /** Undefined until the proxy has answered for the first time. */
-  loggedIn: boolean | undefined;
+export interface Proxy {
+  /** The latest answer; null when logged out, undefined until the first answer. */
+  state: State | null | undefined;
   /** Why the proxy cannot be used now, or "". */
   problem: string;
   /** Ask the proxy again now, such as after logging in or out. */
   check: () => Promise<void>;
 }
 
-/** Keeps asking the proxy whether it is there and this browser is logged in. */
-export function useLogin(): Login {
-  const [loggedIn, setLoggedIn] = useState<boolean>();
+/** Keeps asking the proxy what it is doing. Stops while the page is not visible. */
+export function useProxy(): Proxy {
+  const [state, setState] = useState<State | null>();
   const [problem, setProblem] = useState("");
   const latest = useRef(0);
+  const loggedOut = !state;
 
   const check = useCallback(async () => {
     const mine = ++latest.current;
-    let answer: boolean | undefined;
+    let answer: State | null | undefined;
     let failed = "";
     try {
-      answer = await isLoggedIn();
+      answer = await getState();
     } catch (error) {
       failed = messageOf(error);
     }
     // A later question, such as after logging out, makes this answer outdated.
     if (mine !== latest.current) return;
-    if (answer !== undefined) setLoggedIn(answer);
+    if (answer !== undefined) setState(answer);
     setProblem(failed);
   }, []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
-    async function keepChecking() {
+    async function keepAsking() {
       if (!document.hidden) await check();
-      if (!stopped) timer = setTimeout(keepChecking, CHECK_EVERY);
+      if (!stopped) timer = setTimeout(keepAsking, loggedOut ? ASK_EVERY_LOGGED_OUT : ASK_EVERY);
     }
-    void keepChecking();
+    void keepAsking();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [check]);
+  }, [check, loggedOut]);
 
-  return { loggedIn, problem, check };
+  return { state, problem, check };
 }

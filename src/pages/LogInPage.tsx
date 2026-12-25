@@ -4,9 +4,9 @@ import { Button } from "../components/Button";
 import { Header } from "../components/Header";
 import { Panel } from "../components/Panel";
 import { TextField } from "../components/TextField";
-import type { Login } from "../useLogin";
+import type { Proxy } from "../useProxy";
 
-export function LogInPage({ login }: { login: Login }) {
+export function LogInPage({ proxy }: { proxy: Proxy }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +19,7 @@ export function LogInPage({ login }: { login: Login }) {
     setError("");
     try {
       await logIn(field.value);
-      await login.check(); // which shows the next page
+      await proxy.check(); // which shows the next page
     } catch (error) {
       setError(messageOf(error));
       field.select();
@@ -30,7 +30,7 @@ export function LogInPage({ login }: { login: Login }) {
 
   return (
     <>
-      <Header running={!login.problem} />
+      <Header running={!proxy.problem} />
       <Panel title="Log in">
         <form className="grid gap-5" onSubmit={submit}>
           <TextField
@@ -42,7 +42,7 @@ export function LogInPage({ login }: { login: Login }) {
             autoFocus
           />
           <p className="text-bad empty:hidden" role="alert">
-            {login.problem || error}
+            {proxy.problem || error}
           </p>
           <Button type="submit" busy={busy}>
             Log in

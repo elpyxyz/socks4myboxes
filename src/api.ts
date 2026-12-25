@@ -1,5 +1,7 @@
 // Calls to the proxy's API, which is socks4mybox/control.py in the socks4mybox repository.
 
+import type { Traffic } from "./cloth";
+
 const TIMEOUT = 10_000;
 
 export class ApiError extends Error {
@@ -14,8 +16,57 @@ export class ApiError extends Error {
 
 const NOT_ANSWERING = "The proxy is not answering. Check that its container is running.";
 
+/** What the proxy is doing now. Times are in seconds since 1970, amounts in bytes. */
+export interface State {
+  now: number;
+  started: number;
+  /** The address others see this machine at, or "" if that is not known. */
+  public_address: string;
+  public_address_failed: boolean;
+  /** Connections and bytes since the start. */
+  opened: number;
+  sent: number;
+  received: number;
+  /** The last seconds, oldest first. */
+  history: Traffic[];
+  users: string[];
+  /** Those open now. Each has more fields, which nothing here needs yet. */
+  connections: object[];
+  /** Newest first. */
+  events: ProxyEvent[];
+  /** The last days that had any traffic, oldest first. */
+  days: Day[];
+}
+
+/** Something that ended: a connection, a request that failed or a refused login. */
+export interface ProxyEvent {
+  kind: "closed" | "failed" | "login";
+  client: string;
+  /** Null if no login was used. */
+  user: string | null;
+  target: string;
+  detail: string;
+  sent: number;
+  received: number;
+  seconds: number;
+  time: number;
+}
+
+export interface Day {
+  /** In UTC, such as "2026-12-24". */
+  day: string;
+  opened: number;
+  sent: number;
+  received: number;
+}
+
+export interface Settings {
+  /** What the proxy was started with in Docker. */
+  docker: { UI_BIND: string; UI_PORT: string; UI_DOMAIN: string };
+}
+
 /** Get `path`, or post `data` to it. Throws nothing but ApiError. */
-async function call(path: string, data?: object): Promise<void> {
+async function call(path: string, data?: object): Promise<unknown> {
   let response: Response;
   let answer: unknown;
   try {
@@ -33,6 +84,7 @@ async function call(path: string, data?: object): Promise<void> {
     throw new ApiError(0, NOT_ANSWERING);
   }
   if (!response.ok) throw new ApiError(response.status, errorIn(answer));
+  return answer;
 }
 
 function errorIn(answer: unknown): string {
@@ -40,18 +92,21 @@ function errorIn(answer: unknown): string {
   return "The proxy gave an answer that makes no sense here.";
 }
 
-/** Whether this browser is logged in. The cookie that says so is hidden from scripts. */
-export async function isLoggedIn(): Promise<boolean> {
+/** What the proxy is doing now, or null if this browser is not logged in. */
+export async function getState(): Promise<State | null> {
   try {
-    await call("settings");
-    return true;
+    return (await call("state")) as State;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return false;
+    if (error instanceof ApiError && error.status === 401) return null;
     throw error;
   }
 }
 
-export const logIn = (password: string) => call("login", { password });
+export const getSettings = async () => (await call("settings")) as Settings;
+
+export async function logIn(password: string): Promise<void> {
+  await call("login", { password });
+}
 
 /** Also fine if the login had ended by itself. */
 export async function logOut(): Promise<void> {
