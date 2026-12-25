@@ -101,9 +101,12 @@ def check_report(data: dict) -> dict:
     """Return the totals in a report, or raise ValueError.
 
     A box that was taken over can send anything, so this is what it claims. Newer boxes
-    also say who connects to what. That is only counted here and not kept.
+    also say who connects to what, unless they are set to send only totals. That is only
+    counted here and not kept.
     """
-    if isinstance(data.get("users"), list):
+    if "user_count" in data:
+        data = data | {"users": data["user_count"]}
+    elif isinstance(data.get("users"), list):
         data = data | {"users": len(data["users"])}
     if isinstance(data.get("connections"), list):
         data = data | {"open": len(data["connections"])}
