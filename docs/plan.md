@@ -1,8 +1,10 @@
 # Plan for the control center
 
 One website to see and manage all your proxies. **Decided:** React, TypeScript, Vite and
-Tailwind, in its own repository. **Proposed, not decided:** everything under
-[How clients connect back](#how-clients-connect-back).
+Tailwind, in its own repository. Clients connect back
+[through WireGuard](#how-clients-connect-back), with a key per client and then mutual TLS on
+top. **Proposed, not decided:** the details of that, and the
+[security rules](#security-rules).
 
 ## From one proxy to many
 
@@ -23,9 +25,9 @@ flowchart LR
         C[Control center<br>dashboard + API + database]
     end
 
-    A1[Proxy + agent, home] -->|HTTPS, outgoing only| C
-    A2[Proxy + agent, office] -->|HTTPS, outgoing only| C
-    A3[Proxy + agent, rented server] -->|HTTPS, outgoing only| C
+    A1[Proxy + agent, home] -->|WireGuard, outgoing only| C
+    A2[Proxy + agent, office] -->|WireGuard, outgoing only| C
+    A3[Proxy + agent, rented server] -->|WireGuard, outgoing only| C
 ```
 
 The **agent** is a small part of each proxy that reports to the control center and fetches
@@ -39,9 +41,10 @@ and work behind a home router.
 | 1 | Login page on the proxy's existing API | done |
 | 2 | Overview, designed in Subframe first | one client: this proxy |
 | 3 | Pages for one client: connections, users, settings | replaces the old web UI on this machine |
-| 4 | Control center server: own login, database, list of clients | runs on its own, with no client yet |
-| 5 | Agent in the proxy: join, report, leave | you see every client, and can change nothing |
-| 6 | Changes from the control center | you manage every client |
+| 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet |
+| 5 | Agent in the proxy: join through WireGuard, get a key, report, leave | you see every client, and can change nothing |
+| 6 | A certificate per client (mutual TLS) | a stolen key alone lets nobody in |
+| 7 | Changes from the control center | you manage every client |
 
 Seeing comes before changing, so that the risky part is last and rests on tested parts.
 
@@ -52,10 +55,11 @@ sequenceDiagram
     actor You
     participant C as Control center
     participant A as Agent on a client
-    You->>C: Add a client
-    C-->>You: Join code, works once, for 15 minutes
-    You->>A: Enter the address and the code
-    A->>C: Join with the code, over HTTPS
+    You->>A: Install WireGuard, which makes its own key pair
+    You->>C: Add a client, with its public key
+    C-->>You: WireGuard settings, and a join code that works once, for 15 minutes
+    You->>A: Enter both
+    A->>C: Join with the code, over HTTPS inside the tunnel
     C-->>A: A secret key for this client only
     loop While it is connected
         A->>C: Status. Any changes for me?
@@ -65,16 +69,17 @@ sequenceDiagram
     end
 ```
 
-There are three ways for a client to prove who it is:
+A client proves who it is in three layers. Each one still holds if the one before it fails.
+They are added in this order:
 
 | | Good | Bad |
 | --- | --- | --- |
-| **A. A secret key per client** (proposed) | needs no more packages; easy to run and to revoke | the key itself is sent, inside HTTPS, so HTTPS must be right |
-| **B. A certificate per client** (mutual TLS) | the private key never leaves the client; strangers cannot even reach the API | certificates to issue, renew and revoke; the agent needs a package or `openssl` |
-| **C. A private network** (WireGuard or similar) | nothing is open to the internet | one more thing to install and run on every client |
+| **1. A private network** (WireGuard) | the control center opens only one UDP port, which does not answer strangers; clients open none | one more thing to install and run on every client |
+| **2. A secret key per client** | needs no more packages; easy to run and to revoke | the key itself is sent, though only inside the tunnel and HTTPS |
+| **3. A certificate per client** (mutual TLS) | the private key never leaves the client | certificates to issue, renew and revoke; the agent needs a package or `openssl` |
 
-A is enough to start with. The agent would talk to the control center in the same way with
-B, so moving there later changes how it logs in and little else.
+WireGuard runs on the machine, not in the proxy's container, so the container needs no more
+rights than it has now.
 
 ## Security rules
 
@@ -84,16 +89,20 @@ Whoever takes over the control center could reach every client. These limit that
    value. There is no way to send a command or a script.
 2. **The client has the last word.** Opening the proxy to other machines, or letting it
    into the private network, has to be allowed on the client itself first.
-3. **HTTPS always.** The agent refuses a control center without a valid certificate.
-4. **Keys are stored as hashes** in the control center, so a stolen database lets nobody
+3. **HTTPS always,** also inside the tunnel. The agent accepts only the control center's own
+   certificate, whose fingerprint comes with the join code.
+4. **The tunnel is for agents only.** Clients cannot reach each other through it. Each proxy
+   always blocks the tunnel's addresses (`BLOCK_NETWORKS`), so the programs using it cannot
+   reach the control center, even where the private network is allowed.
+5. **Keys are stored as hashes** in the control center, so a stolen database lets nobody
    pose as a client. Removing a client ends its access at once.
-5. **A second factor to log in** once the control center is on the internet.
-6. **A log on both sides** of who changed what, and when.
-7. **Off by default.** A proxy has no agent running until you enter a join code, and can
+6. **A second factor to log in** once the control center is on the internet.
+7. **A log on both sides** of who changed what, and when.
+8. **Off by default.** A proxy has no agent running until you enter a join code, and can
    leave without asking the control center.
 
 ## Open questions
 
-- Which of A, B and C?
-- Where will the control center run: at home or on a rented server, and at which domain?
+- Where will the control center run: at home or on a rented server? If its page is open only
+  through WireGuard too, it needs no public domain.
 - Will only you log in to it, or others too, with fewer rights?
