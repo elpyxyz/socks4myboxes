@@ -10,7 +10,9 @@ import stat
 import tempfile
 import time
 import unittest
+from unittest import mock
 
+from center import second_factor
 from center.api import Api
 from center.boxes import CODE_SECONDS, hash_code
 from center.network import Network
@@ -87,7 +89,10 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_but_health_works_without_a_login(self):
         self.assertEqual((await self.call("health"))[0], 200)
         self.assertEqual((await self.call("state"))[0], 401)
-        for path in ("password", "boxes/add", "boxes/code", "boxes/remove", "logout"):
+        for path in (
+            *("password", "boxes/add", "boxes/code", "boxes/remove", "logout"),
+            *("second-factor/new", "second-factor/on", "second-factor/off"),
+        ):
             self.assertEqual((await self.call(path, {}))[0], 401, path)
 
     async def test_login_and_logout(self):
@@ -136,6 +141,100 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         await self.log_in()
         self.store.save_password(hash_password("set on the server"))
         self.assertEqual((await self.call("state"))[0], 401)
+
+    def stop_the_clock(self):
+        """At the start of a step, whose number this returns."""
+        step = int(time.time()) // second_factor.STEP
+        clock = mock.patch("center.api.time.time", lambda: step * second_factor.STEP)
+        clock.start()
+        self.addCleanup(clock.stop)
+        return step
+
+    async def turn_on(self, step):
+        """Return the secret. This uses up the code of the step."""
+        _, offer = await self.call("second-factor/new", {"password": PASSWORD})
+        code = second_factor.code_at(offer["secret"], step)
+        self.assertEqual(await self.call("second-factor/on", {"code": code}), (200, {}))
+        return offer["secret"]
+
+    async def test_the_second_factor_is_asked_for_after_the_password(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        other = self.cookie
+        await self.log_in()
+        secret = await self.turn_on(step - 1)
+        self.assertTrue((await self.call("state"))[1]["second_factor"])
+        mine, self.cookie = self.cookie, other
+        self.assertEqual((await self.call("state"))[0], 401)
+
+        self.cookie = ""
+        self.assertEqual((await self.call("login", {"password": "x"}))[0], 403)
+        self.assertEqual(
+            await self.call("login", {"password": PASSWORD}),
+            (200, {"needs_code": True}),
+        )
+        self.assertEqual(self.cookie, "")
+        code = second_factor.code_at(secret, step)
+        wrong = {"password": "x", "code": code}
+        self.assertEqual((await self.call("login", wrong))[0], 403)
+        used = {"password": PASSWORD, "code": second_factor.code_at(secret, step - 1)}
+        self.assertEqual((await self.call("login", used))[0], 403)
+        right = {"password": PASSWORD, "code": code}
+        self.assertEqual(await self.call("login", right), (200, {}))
+        self.assertEqual((await self.call("state"))[0], 200)
+        # Not a second time, by somebody who saw it.
+        self.assertEqual((await self.call("login", right))[0], 403)
+
+        self.cookie = mine
+        self.assertEqual((await self.call("second-factor/off", {"code": code}))[0], 403)
+        code = second_factor.code_at(secret, step + 1)
+        self.assertEqual(
+            await self.call("second-factor/off", {"code": code}), (200, {})
+        )
+        self.assertFalse((await self.call("state"))[1]["second_factor"])
+        await self.log_in()
+
+    async def test_the_second_factor_needs_the_password_and_a_code_to_start(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        self.assertEqual(
+            (await self.call("second-factor/new", {"password": "x"}))[0], 403
+        )
+        self.assertEqual(
+            (await self.call("second-factor/on", {"code": "123456"}))[0], 409
+        )
+        self.assertEqual(
+            (await self.call("second-factor/off", {"code": "123456"}))[0], 409
+        )
+        status, offer = await self.call("second-factor/new", {"password": PASSWORD})
+        self.assertEqual((status, len(offer["qr"])), (200, 37))
+        old = second_factor.code_at(offer["secret"], step - 5)
+        self.assertEqual((await self.call("second-factor/on", {"code": old}))[0], 403)
+        self.assertFalse((await self.call("state"))[1]["second_factor"])
+        await self.turn_on(step)
+        again = await self.call("second-factor/new", {"password": PASSWORD})
+        self.assertEqual(again[0], 409)
+
+    async def test_wrong_codes_run_out_for_everyone(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        secret = await self.turn_on(step - 1)
+        old = {"password": PASSWORD, "code": second_factor.code_at(secret, step - 5)}
+        for visitor in range(5):
+            status, _ = await self.call("login", old, visitor=f"10.0.0.{visitor}")
+            self.assertEqual(status, 403)
+        right = {"password": PASSWORD, "code": second_factor.code_at(secret, step)}
+        status, _ = await self.call("login", right, visitor="10.0.0.9")
+        self.assertEqual(status, 429)
+
+    async def test_a_lost_phone_is_no_lockout_and_logs_everyone_out(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        await self.turn_on(step)
+        # What `python -m center second-factor off` does.
+        self.store.save_second_factor("", 0)
+        self.assertEqual((await self.call("state"))[0], 401)
+        await self.log_in()
 
     async def test_adding_a_box_gives_a_code_that_is_not_kept(self):
         await self.log_in()

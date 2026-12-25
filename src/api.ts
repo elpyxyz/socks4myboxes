@@ -90,6 +90,8 @@ export interface Day {
 export interface Center {
   now: number;
   started: number;
+  /** Whether logging in also takes a code from a phone. */
+  second_factor: boolean;
   /** By name. */
   boxes: Box[];
 }
@@ -195,8 +197,30 @@ export async function changeOwnPassword(current: string, chosen: string): Promis
   await call("password", { current, new: chosen });
 }
 
-export async function logIn(password: string): Promise<void> {
-  await call("login", { password });
+/** Return whether you are logged in. If not, the password is right, but it also takes a code. */
+export async function logIn(password: string, code?: string): Promise<boolean> {
+  const answer = (await call("login", { password, code })) as { needs_code?: boolean };
+  return !answer.needs_code;
+}
+
+/** What an app on your phone needs to make codes. */
+export interface Offer {
+  secret: string;
+  /** The rows of a QR code, with 1 for a dark square. */
+  qr: string[];
+}
+
+/** Nothing changes until `turnOnSecondFactor`. */
+export const offerSecondFactor = async (password: string) =>
+  (await call("second-factor/new", { password })) as Offer;
+
+/** Also logs out all other browsers, as turning it off does. */
+export async function turnOnSecondFactor(code: string): Promise<void> {
+  await call("second-factor/on", { code });
+}
+
+export async function turnOffSecondFactor(code: string): Promise<void> {
+  await call("second-factor/off", { code });
 }
 
 /** Close an open connection. Also fine if it has ended by itself. */

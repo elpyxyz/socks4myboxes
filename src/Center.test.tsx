@@ -32,12 +32,14 @@ const TUNNEL = {
   center_endpoint: "control.example.com:51820",
 };
 let center: Center;
+let loggedIn: boolean;
 let posted: { path: string; body: unknown }[];
 
 const answer = (status: number, body: object) => new Response(JSON.stringify(body), { status });
 
 async function fakeCenter(path: string, options: RequestInit = {}) {
-  if (path === "/api/state") return answer(200, center);
+  if (path === "/api/state")
+    return loggedIn ? answer(200, center) : answer(401, { error: "Log in first." });
   const body = JSON.parse(String(options.body));
   posted.push({ path, body });
   switch (path) {
@@ -53,6 +55,17 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
         host: "control.example.com",
         tunnel: body.way === "wireguard" ? TUNNEL : undefined,
       });
+    case "/api/login":
+      if (!body.code) return answer(200, { needs_code: true });
+      if (body.code !== "123456") return answer(403, { error: "That code is not right." });
+      loggedIn = true;
+      return answer(200, {});
+    case "/api/second-factor/new":
+      return answer(200, { secret: "ABCDEFGHIJ", qr: ["10", "01"] });
+    case "/api/second-factor/on":
+    case "/api/second-factor/off":
+      center = { ...center, second_factor: path.endsWith("on") };
+      return answer(200, {});
     case "/api/boxes/code":
       return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
@@ -66,7 +79,8 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
 beforeEach(() => {
   location.hash = "";
   posted = [];
-  center = { now: NOW, started: NOW - 9000, boxes: [HOME] };
+  loggedIn = true;
+  center = { now: NOW, started: NOW - 9000, second_factor: false, boxes: [HOME] };
   vi.stubGlobal("fetch", vi.fn(fakeCenter));
 });
 afterEach(() => {
@@ -181,4 +195,49 @@ test("the control center has its own pages and site map", async () => {
   const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
   expect(links).toEqual(["#", "#settings", "#sitemap"]);
   expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
+});
+
+test("the login asks for a code once the password is right", async () => {
+  loggedIn = false;
+  render(<App />);
+  type(await screen.findByLabelText("Password"), "a password");
+  expect(screen.queryByLabelText("Code")).toBeNull();
+  const button = screen.getByRole("button", { name: "Log in" });
+  fireEvent.click(button);
+  const code = await screen.findByLabelText("Code");
+  type(code, "000000");
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.click(button);
+  await screen.findByText("That code is not right.");
+  type(code, "123456");
+  fireEvent.click(button);
+  await screen.findByRole("button", { name: "Add box" });
+  expect(posted.at(-1)!.body).toEqual({ password: "a password", code: "123456" });
+});
+
+test("the second factor is set up with a code, and turned off with one", async () => {
+  location.hash = "#settings";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+  type(screen.getByLabelText("Your password"), "a password");
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByText("ABCD EFGH IJ");
+  const picture = screen.getByRole("img", { name: /QR code/ });
+  expect(picture.querySelector("path")!.getAttribute("d")).toBe("M0 0h1v1h-1zM1 1h1v1h-1z");
+  type(screen.getByLabelText("Code that the app shows"), "123456");
+  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  await screen.findByText(/^On\. /);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Code that the app shows"), "654321");
+  fireEvent.click(dialog.getByRole("button", { name: "Turn off" }));
+  await screen.findByText(/^Off\. /);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posted.map(({ path, body }) => [path, body])).toEqual([
+    ["/api/second-factor/new", { password: "a password" }],
+    ["/api/second-factor/on", { code: "123456" }],
+    ["/api/second-factor/off", { code: "654321" }],
+  ]);
 });

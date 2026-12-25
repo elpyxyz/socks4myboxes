@@ -12,6 +12,20 @@ export const PLAIN = {
   required: true,
 };
 
+/** For the 6 digits of the second factor. Phones offer a keyboard with digits. */
+export function CodeField(props: Props) {
+  return (
+    <TextField
+      name="code"
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      maxLength={20}
+      required
+      {...props}
+    />
+  );
+}
+
 export function TextField({ label, ...rest }: Props) {
   return (
     <label className="grid gap-1.5 text-new-body">

@@ -14,6 +14,7 @@ import time
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
+from . import qr, second_factor
 from .boxes import (
     CODE_SECONDS,
     check_key,
@@ -35,6 +36,9 @@ SESSION_SECONDS = 12 * 60 * 60
 WRONG_PASSWORDS = 10
 # For all visitors together, in case one can pose as many.
 WRONG_PASSWORDS_IN_TOTAL = 100
+# Only somebody who knows the password can try codes, so few are enough for all together.
+WRONG_CODES = 5
+WRONG_CODES_SECONDS = 15 * 60
 
 
 class Api:
@@ -44,12 +48,15 @@ class Api:
         self._hosts = hosts
         self._wireguard = wireguard
         self._started = time.time()
-        # By the hash of the cookie: when the login ends, and the password's hash at
-        # that time. Another password, also one set on the server, ends the login.
-        self._sessions: dict[str, tuple[float, str]] = {}
+        # By the hash of the cookie: when the login ends, and what it took to log in.
+        # If that changes, also on the server, the login ends.
+        self._sessions: dict[str, tuple[float, tuple[str, str]]] = {}
+        # The secrets shown to a browser that has not sent a code for its one yet.
+        self._offered: dict[str, str] = {}
         self._checking = asyncio.Lock()
         self._wrong = Throttle(WRONG_PASSWORDS)
         self._wrong_in_total = Throttle(WRONG_PASSWORDS_IN_TOTAL)
+        self._wrong_codes = Throttle(WRONG_CODES, WRONG_CODES_SECONDS)
         self._server: asyncio.Server | None = None
 
     async def start(self, path: str) -> None:
@@ -74,11 +81,13 @@ class Api:
         data = json_object(headers, body) if method == "POST" else {}
         if (method, path) == ("POST", "/api/login"):
             token = await self._log_in(data, headers)
+            if not token:
+                return {"needs_code": True}, None
             return {}, _cookie(token, SESSION_SECONDS, headers)
 
         session = _hash_token(_read_cookie(headers))
-        ends, password = self._sessions.get(session, (0, ""))
-        if ends < time.time() or password != self._store.password():
+        ends, took = self._sessions.get(session, (0, None))
+        if ends < time.time() or took != self._takes():
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Log in first.")
 
         match method, path:
@@ -89,6 +98,15 @@ class Api:
                 return {}, _cookie("", 0, headers)
             case "POST", "/api/password":
                 await self._change_password(data, headers, session)
+            case "POST", "/api/second-factor/new":
+                return await self._offer_second_factor(data, headers, session), None
+            case "POST", "/api/second-factor/on":
+                self._turn_on_second_factor(data, session)
+            case "POST", "/api/second-factor/off":
+                self._check_code(text(data, "code"))
+                self._store.save_second_factor("", 0)
+                self._keep(session)
+                log.info("second factor turned off")
             case "POST", "/api/boxes/add":
                 return self._add_box(data), None
             case "POST", "/api/boxes/code":
@@ -102,20 +120,83 @@ class Api:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return {}, None
 
+    def _takes(self) -> tuple[str, str]:
+        """What a login takes: the password's hash, and the second factor's secret."""
+        return self._store.password(), self._store.second_factor()[0]
+
+    def _keep(self, session: str) -> None:
+        """After a change to what a login takes, which ends all the others."""
+        self._sessions[session] = (self._sessions[session][0], self._takes())
+
     async def _log_in(self, data: dict, headers: dict[str, str]) -> str:
-        hashed = await self._check_password(text(data, "password"), headers)
-        now = time.time()
+        """Return the cookie's value, or "" if the code is still missing."""
+        await self._check_password(text(data, "password"), headers)
+        if self._store.second_factor()[0]:
+            if "code" not in data:
+                return ""
+            self._check_code(text(data, "code"))
+        now, takes = time.time(), self._takes()
         self._sessions = {
-            token: (ends, password)
-            for token, (ends, password) in self._sessions.items()
-            if ends > now and password == hashed
+            token: (ends, took)
+            for token, (ends, took) in self._sessions.items()
+            if ends > now and took == takes
+        }
+        self._offered = {
+            token: secret
+            for token, secret in self._offered.items()
+            if token in self._sessions
         }
         token = secrets.token_urlsafe(32)
-        self._sessions[_hash_token(token)] = (now + SESSION_SECONDS, hashed)
+        self._sessions[_hash_token(token)] = (now + SESSION_SECONDS, takes)
         return token
 
-    async def _check_password(self, password: str, headers: dict[str, str]) -> str:
-        """Return the hash it matches, or raise HTTPError."""
+    def _check_code(self, code: str) -> None:
+        """Use up a code of the second factor, or raise HTTPError."""
+        secret, used = self._store.second_factor()
+        if not secret:
+            raise HTTPError(HTTPStatus.CONFLICT, "There is no second factor.")
+        step = self._step_of(secret, code, used)
+        self._store.save_second_factor(secret, step)
+
+    def _step_of(self, secret: str, code: str, used: int) -> int:
+        if self._wrong_codes.blocked(""):
+            raise HTTPError(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                "Too many wrong codes. Wait 15 minutes, then try again.",
+            )
+        step = second_factor.find(secret, code, time.time(), used)
+        if step is None:
+            log.warning("wrong code, after the right password")
+            self._wrong_codes.failed("")
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                "That code is not right, or was used already. Wait for the next one.",
+            )
+        return step
+
+    async def _offer_second_factor(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> dict:
+        """Needs the password, so that an unattended browser is not enough."""
+        await self._check_password(text(data, "password"), headers)
+        if self._store.second_factor()[0]:
+            raise HTTPError(HTTPStatus.CONFLICT, "There is a second factor already.")
+        secret = self._offered[session] = second_factor.new_secret()
+        return {"secret": secret, "qr": qr.squares(second_factor.link(secret))}
+
+    def _turn_on_second_factor(self, data: dict, session: str) -> None:
+        """Only with a code, which shows that the app has the secret."""
+        secret = self._offered.get(session)
+        if not secret or self._store.second_factor()[0]:
+            raise HTTPError(HTTPStatus.CONFLICT, "Start again with Set up.")
+        step = self._step_of(secret, text(data, "code"), 0)
+        self._store.save_second_factor(secret, step)
+        del self._offered[session]
+        self._keep(session)
+        log.info("second factor turned on")
+
+    async def _check_password(self, password: str, headers: dict[str, str]) -> None:
+        """Raise HTTPError unless it is the right one."""
         visitor = network(headers.get("x-real-ip", ""))
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
@@ -136,7 +217,6 @@ class Api:
                 self._wrong.failed(visitor)
                 self._wrong_in_total.failed("")
                 raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
-        return hashed
 
     async def _change_password(
         self, data: dict, headers: dict[str, str], session: str
@@ -148,14 +228,14 @@ class Api:
         await self._check_password(text(data, "current"), headers)
         hashed = await asyncio.to_thread(hash_password, new)
         self._store.save_password(hashed)
-        # The others end by themselves, as they were for the old password.
-        self._sessions[session] = (self._sessions[session][0], hashed)
+        self._keep(session)
         log.info("password changed")
 
     def _state(self) -> dict:
         return {
             "now": time.time(),
             "started": self._started,
+            "second_factor": bool(self._store.second_factor()[0]),
             "boxes": self._store.boxes(),
         }
 

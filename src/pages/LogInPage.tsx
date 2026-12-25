@@ -3,26 +3,31 @@ import { logIn, messageOf } from "../api";
 import { Button } from "../components/Button";
 import { Header } from "../components/Header";
 import { Panel } from "../components/Panel";
-import { TextField } from "../components/TextField";
+import { CodeField, TextField } from "../components/TextField";
 import type { Proxy } from "../useProxy";
 
 export function LogInPage({ proxy }: { proxy: Proxy }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  /** The control center asks for a code too, if it has a second factor. */
+  const [needsCode, setNeedsCode] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    // Read from the field when needed, so that the password is not kept anywhere else.
-    const field = event.currentTarget.elements.namedItem("password") as HTMLInputElement;
+    // Read from the fields when needed, so that the password is not kept anywhere else.
+    const fields = event.currentTarget.elements;
+    const password = fields.namedItem("password") as HTMLInputElement;
+    const code = fields.namedItem("code") as HTMLInputElement | null;
     setBusy(true);
     setError("");
     try {
-      await logIn(field.value);
-      await proxy.check(); // which shows the next page
+      if (await logIn(password.value, code?.value))
+        await proxy.check(); // which shows the next page
+      else setNeedsCode(true);
     } catch (error) {
       setError(messageOf(error));
-      field.select();
+      (code ?? password).select();
     } finally {
       setBusy(false);
     }
@@ -41,6 +46,14 @@ export function LogInPage({ proxy }: { proxy: Proxy }) {
             required
             autoFocus
           />
+          {needsCode && (
+            <div className="grid gap-1.5">
+              <CodeField label="Code" autoFocus />
+              <p className="text-new-small text-text-muted">
+                The 6 digits that the app on your phone shows now.
+              </p>
+            </div>
+          )}
           <p className="text-bad empty:hidden" role="alert">
             {proxy.problem || error}
           </p>

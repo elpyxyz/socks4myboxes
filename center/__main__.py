@@ -4,6 +4,7 @@ python -m center             answer the dashboard until stopped
 python -m center gate        let boxes join and report until stopped
 python -m center tunnel      run the WireGuard network until stopped
 python -m center password    ask for a password and set it
+python -m center second-factor off    log in without a code, if you lost your phone
 
 python -m center devices                    list what may open the dashboard over WireGuard
 python -m center device add NAME KEY        let one in, by its WireGuard public key
@@ -139,6 +140,9 @@ def main() -> None:
                 asyncio.run(serve_boxes(store))
             case ["password"]:
                 set_password(store)
+            case ["second-factor", "off"]:
+                store.save_second_factor("", 0)
+                print("Turned off. The password is enough now. Log in again.")
             case ["devices"]:
                 list_devices(store, wireguard)
             case ["device", "add", name, key]:

@@ -45,7 +45,7 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done |
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
 | 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository; the SSH service for boxes is next |
-| 7 | User names and visited sites in the reports | handled as described below |
+| 7 | User names and visited sites in the reports | after the second factor for the login, and handled as described below |
 | 8 | Changes from the control center | under the security rules below |
 
 Seeing comes before changing, so that the riskiest part is last.
@@ -157,7 +157,9 @@ Whoever takes over the control center must not be able to take over the boxes:
    the private network loses this protection.
 5. **Only hashes of join codes are stored** in the control center. A box's private key never
    leaves the box. The key that signs certificates is kept apart from the dashboard.
-6. **A second factor to log in,** because the dashboard would show who visited what.
+6. **A second factor to log in,** because the dashboard would show who visited what. It is a
+   code from an app on your phone (TOTP), which you set up in **Settings**. The control center
+   should store no names or sites until it is on.
 7. **A log on both sides** of who changed what, and when.
 8. **Off by default.** No agent runs until a join code is entered, and a box can leave without
    asking.
@@ -166,14 +168,15 @@ Whoever takes over the control center must not be able to take over the boxes:
 
 The agent sends everything its web UI shows, except passwords and keys. Today the control
 center keeps only the totals and throws the rest away. With all of it, it would hold the
-browsing history of everyone who uses a box, so this is the proposal for handling it:
+browsing history of everyone who uses a box. How long it is kept is decided. The rest of this
+is the proposal for handling it:
 
 - **What is stored.** User names, ended connections, failed requests and refused logins, each
   with the site's name and port, the user's own address, the time and the traffic. Also the
   box's settings. Open connections are shown but not kept as history. The proxy does not see
   the pages inside an HTTPS site.
-- **How long.** Single entries for 30 days, which is not decided yet. Older ones are deleted
-  automatically every day. Daily totals per user, without sites, for a year, as each box
+- **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
+  every day. Daily totals per user, without sites, for a year, as each box
   already does.
 - **Passwords typed as names.** Someone may type a password in place of their name. Since
   [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), a box
@@ -203,7 +206,5 @@ country, the law may require it.
 
 ## Open questions
 
-- How long are visited sites kept? 30 days are recommended: long enough to look into a
-  problem, and a break-in exposes one month at most.
 - Will only you log in to the control center, or others too, with fewer rights? So far only
   you can.
