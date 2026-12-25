@@ -22,7 +22,7 @@ export function UserRow({ name, called = name, about, children }: Props) {
         <h3 className="text-new-large-bold wrap-anywhere">{called}</h3>
         <p className="text-text-muted">{about}</p>
       </div>
-      <div className="flex flex-none gap-2 mobile:w-full">{children}</div>
+      <div className="flex flex-none flex-wrap gap-2 mobile:w-full">{children}</div>
     </li>
   );
 }

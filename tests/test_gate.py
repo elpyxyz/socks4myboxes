@@ -21,7 +21,7 @@ REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
 }  # fmt: skip
-KEPT = REPORT | {"detailed": False}
+KEPT = REPORT | {"detailed": False, "allows_orders": False}
 
 
 class Box:
@@ -169,6 +169,80 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             self.store.boxes()[0]["report"],
             KEPT | {"users": 2, "open": 0, "detailed": True},
         )
+
+    async def allow_orders(self):
+        await self.join(self.box)
+        self.assertEqual(await self.report(self.box, orders="allow"), 200)
+
+    def order(self, seconds_ago=0):
+        values = {"user": "bob"}
+        when = time.time() - seconds_ago
+        return self.store.give_order(1, when, "remove_user", "bob", values)
+
+    async def orders(self):
+        status, body = await self.ask("orders", {}, self.box)
+        self.assertEqual(status, 200)
+        return json.loads(body)["orders"]
+
+    async def test_a_box_waits_for_an_order_and_gets_it_once(self):
+        await self.allow_orders()
+        self.assertTrue(self.store.boxes()[0]["report"]["allows_orders"])
+        self.order(seconds_ago=40)  # you have given up on that one
+        waiting = asyncio.create_task(self.orders())
+        await asyncio.sleep(0.3)
+        self.assertFalse(waiting.done())
+        number = self.order()
+        self.assertEqual(
+            await waiting, [{"id": number, "action": "remove_user", "user": "bob"}]
+        )
+        with mock.patch("center.gate.WAIT_SECONDS", 0):
+            self.assertEqual(await self.orders(), [])
+        self.assertEqual(self.store.order(number, time.time()), ("waiting", ""))
+        done = [
+            {"id": number, "error": "No\nuser."},
+            {"id": "x"},
+            {"id": 1, "error": ""},
+        ]
+        await self.report(self.box, done=done)
+        self.assertEqual(
+            self.store.order(number, time.time()), ("failed", "No\ufffduser.")
+        )
+        self.assertEqual(self.store.order(1, time.time()), ("missed", ""))
+
+    async def test_a_box_cannot_answer_for_another(self):
+        await self.allow_orders()
+        number = self.order()
+        await self.orders()
+        self.add("other", "t" * 43)
+        await self.join(self.other, "t" * 43)
+        await self.report(self.other, done=[{"id": number, "error": ""}])
+        self.assertEqual(self.store.order(number, time.time())[0], "waiting")
+        self.assertEqual(self.store.order(number, time.time() + 90)[0], "unknown")
+
+    async def test_a_box_that_hung_up_leaves_the_orders_and_can_come_back(self):
+        await self.allow_orders()
+        _, writer = await self.connect(self.box)
+        writer.write(
+            b"POST /v1/orders HTTP/1.0\r\nContent-Type: application/json\r\n"
+            b"Content-Length: 2\r\n\r\n{}"
+        )
+        await asyncio.sleep(0.2)
+        writer.close()
+        # Such as the last report before it stops.
+        self.assertEqual(await self.report(self.box), 200)
+        number = self.order()
+        self.assertEqual([order["id"] for order in await self.orders()], [number])
+
+    async def test_only_so_many_boxes_wait(self):
+        await self.allow_orders()
+        with mock.patch("center.gate.MOST_WAITING", 0):
+            self.assertEqual(await self.orders(), [])
+
+    async def test_strangers_get_no_orders(self):
+        self.assertEqual((await self.ask("orders", {}))[0], 401)
+        await self.join(self.box)
+        self.store.remove_box(1)
+        self.assertEqual((await self.ask("orders", {}, self.box))[0], 403)
 
     async def test_strangers_cannot_send_much(self):
         status, _ = await self.ask("join", {"secret": "x" * 20_000})

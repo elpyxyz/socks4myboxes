@@ -46,14 +46,14 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
 | 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository, and so is the SSH login for boxes that cannot use it |
 | 7 | User names and visited sites in the reports | done, as described below, but only while the second factor for the login is on |
-| 8 | Changes from the control center | under the security rules below |
+| 8 | Changes from the control center: end a connection, add and remove users, change a password | done, on boxes that allow it, under the security rules below |
 
 Seeing comes before changing, so that the riskiest part is last.
 
 ## How boxes connect back
 
 A box reports once a minute. It always opens the connection. The control center never
-connects to a box and cannot change anything on one. The
+connects to a box, and changes something on one only if [the box allows it](#changes-from-the-control-center). The
 [guide in socks4mybox](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md)
 describes the protocol.
 
@@ -146,11 +146,11 @@ machine.
 
 Whoever takes over the control center must not be able to take over the boxes:
 
-1. **Fixed actions only.** Today a box only reports. If changes from the control center come
-   later, it can ask only for a set list of actions with checked values, never commands or
-   scripts.
-2. **The box has the last word.** Opening the proxy to other machines or to the private
-   network must first be allowed on the box itself.
+1. **Fixed actions only.** The control center can ask only for a set list of actions with
+   checked values, never commands or scripts.
+2. **The box has the last word.** It takes no orders until that is allowed on the box itself.
+   Its settings are not on the list, so the control center cannot open the proxy to other
+   machines or to the private network.
 3. **HTTPS always** for boxes, also inside a tunnel. A box trusts only the control center's own
    certificate authority, whose fingerprint is in the join code.
 4. **The tunnel is for agents and your browser only.** The proxy blocks private addresses by
@@ -164,6 +164,27 @@ Whoever takes over the control center must not be able to take over the boxes:
 7. **A log on both sides** of who changed what, and when.
 8. **Off by default.** No agent runs until a join code is entered, and a box can leave without
    asking.
+
+## Changes from the control center
+
+**Decided:** you can control a box from the dashboard. How it works was our proposal:
+
+- **Four actions:** end a connection, add a user, change a password, remove a user. The proxy's
+  settings stay in its own web UI.
+- **Off by default.** `CONTROL_CENTER_ORDERS=allow` in the box's `.env` allows it. It also needs
+  the second factor for the login.
+- **The box fetches its orders.** It asks over the connection that it opens itself, and the
+  control center holds back the answer until there is an order. So no port opens on the box, and
+  an order arrives within a second or so.
+- **Each order runs once or never.** It is handed out a single time, and dropped if the box does
+  not ask within 30 seconds.
+- **No passwords in the control center.** It hashes a new one at once, in the form that the box
+  stores, and deletes the hash once the box has it.
+- **Logs.** The box's page shows the last changes and what came of them, and the box writes the
+  same to its own log.
+
+**What stays a risk:** whoever takes over the control center could add a user for themselves on
+the boxes that allow orders, and use their proxies.
 
 ## User names and visited sites
 

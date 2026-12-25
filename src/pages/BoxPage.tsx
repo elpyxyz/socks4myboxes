@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
-import { getDetails, messageOf, type Box, type BoxUser, type Center, type Details } from "../api";
+import {
+  getDetails,
+  giveOrder,
+  messageOf,
+  type Box,
+  type BoxUser,
+  type Center,
+  type Details,
+} from "../api";
 import { ConnectionCard } from "../boxes/ConnectionCard";
 import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
+import { OrdersCard } from "../boxes/OrdersCard";
 import { COLUMNS, statusOf } from "../boxes/status";
 import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Detail } from "../components/Detail";
+import { Icon } from "../components/Icon";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
 import { bytes, clock, counted } from "../format";
 import { Days } from "../overview/Days";
 import { nameOf, placeOf } from "../places";
 import type { Proxy } from "../useProxy";
+import { AddDialog, PasswordDialog, RemoveDialog, type UserActions } from "../users/UserDialogs";
 import { UserRow } from "../users/UserRow";
 
 interface Props {
@@ -29,6 +40,8 @@ export function BoxPage({ proxy, center, box }: Props) {
     whose: { box: number; user?: string };
     name: string;
   }>();
+  /** Which other dialog is open, and for whom. */
+  const [open, setOpen] = useState<{ what: "add" | "password" | "remove"; name: string }>();
   const [toast, say] = useToast();
   const { id, name, report, seen } = box;
   const { now, second_factor } = center;
@@ -43,6 +56,24 @@ export function BoxPage({ proxy, center, box }: Props) {
   }, [id]);
   // Again after each report.
   useEffect(() => void load(), [load, seen, second_factor]);
+
+  const mayChange = second_factor && !!report?.allows_orders;
+  const actions: UserActions = {
+    add: (user, password) => giveOrder(id, "add_user", user, { password }),
+    change: (user, password) => giveOrder(id, "change_password", user, { password }),
+    remove: (user) => giveOrder(id, "remove_user", user),
+  };
+  const dialog = {
+    actions,
+    onDone: async (text: string) => {
+      say(text);
+      await load();
+    },
+    onClose: () => {
+      setOpen(undefined);
+      void load(); // also what failed is in the list of changes
+    },
+  };
 
   return (
     <Page proxy={proxy} page="" toast={toast}>
@@ -66,7 +97,18 @@ export function BoxPage({ proxy, center, box }: Props) {
         </Tray>
       )}
       <Tray>
-        <Card title="Users" icon="users">
+        <Card
+          title="Users"
+          icon="users"
+          action={
+            mayChange && (
+              <Button onClick={() => setOpen({ what: "add", name: "" })}>
+                <Icon name="add" />
+                Add user
+              </Button>
+            )
+          }
+        >
           <p className="text-bad empty:hidden" role="alert">
             {error}
           </p>
@@ -82,6 +124,9 @@ export function BoxPage({ proxy, center, box }: Props) {
                 key={user.name}
                 box={id}
                 user={user}
+                onChange={
+                  mayChange && user.known ? (what) => setOpen({ what, name: user.name }) : undefined
+                }
                 onDelete={() =>
                   setDeleting({ whose: { box: id, user: user.name }, name: nameOf(user.name) })
                 }
@@ -90,6 +135,11 @@ export function BoxPage({ proxy, center, box }: Props) {
           </ul>
         </Card>
       </Tray>
+      {!!details?.orders.length && (
+        <Tray>
+          <OrdersCard orders={details.orders} now={now} />
+        </Tray>
+      )}
       <Tray>
         {/* Not for a box that does not send them, or it would look as if there was no traffic. */}
         {!!(details?.days.length || (second_factor && report?.detailed)) && (
@@ -120,6 +170,15 @@ export function BoxPage({ proxy, center, box }: Props) {
           )}
         </Card>
       </Tray>
+      {open?.what === "add" && <AddDialog {...dialog} />}
+      {open?.what === "password" && <PasswordDialog name={open.name} {...dialog} />}
+      {open?.what === "remove" && (
+        <RemoveDialog
+          name={open.name}
+          last={!!report?.needs_login && report.users <= 1}
+          {...dialog}
+        />
+      )}
       {deleting && (
         <DeleteDialog
           {...deleting}
@@ -148,7 +207,15 @@ function note(center: Center, { report }: Box, { stored, users }: Details): stri
   return "";
 }
 
-function Row({ box, user, onDelete }: { box: number; user: BoxUser; onDelete: () => void }) {
+interface RowProps {
+  box: number;
+  user: BoxUser;
+  /** Left out if it cannot be changed from here. */
+  onChange?: (what: "password" | "remove") => void;
+  onDelete: () => void;
+}
+
+function Row({ box, user, onChange, onDelete }: RowProps) {
   const { name, open, sent, received } = user;
   const called = nameOf(name);
   const about =
@@ -159,9 +226,27 @@ function Row({ box, user, onDelete }: { box: number; user: BoxUser; onDelete: ()
       <ButtonLink look="small" aria-label={`Visited sites of ${called}`} href={placeOf(box, name)}>
         Visited sites
       </ButtonLink>
+      {onChange && (
+        <Button
+          look="small"
+          aria-label={`Change password of ${called}`}
+          onClick={() => onChange("password")}
+        >
+          Change password
+        </Button>
+      )}
       <Button look="smallDanger" aria-label={`Delete details of ${called}`} onClick={onDelete}>
         Delete details
       </Button>
+      {onChange && (
+        <Button
+          look="smallDanger"
+          aria-label={`Remove ${called}`}
+          onClick={() => onChange("remove")}
+        >
+          Remove
+        </Button>
+      )}
     </UserRow>
   );
 }

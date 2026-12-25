@@ -1,9 +1,18 @@
 import { useEffect, useState } from "react";
-import { getVisits, messageOf, type Box, type Center, type Visits } from "../api";
+import {
+  getVisits,
+  giveOrder,
+  messageOf,
+  type Box,
+  type Center,
+  type Connection,
+  type Visits,
+} from "../api";
 import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Line } from "../components/Line";
 import { Page } from "../components/Page";
+import { useToast } from "../components/useToast";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
 import { nameOf, placeOf } from "../places";
@@ -18,11 +27,13 @@ interface Props {
 
 /** What one user of a box visited. Asked for once and not every second, as the server writes
     down every look. */
-export function VisitsPage({ proxy, center: { now }, box, user }: Props) {
+export function VisitsPage({ proxy, center: { now, second_factor }, box, user }: Props) {
   const [answer, setAnswer] = useState<Visits>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const { id, name } = box;
+  const [closing, setClosing] = useState<number>();
+  const [toast, say] = useToast();
+  const { id, name, report } = box;
 
   useEffect(() => {
     let left = false;
@@ -49,9 +60,24 @@ export function VisitsPage({ proxy, center: { now }, box, user }: Props) {
     }
   }
 
+  async function disconnect({ id: connection, host }: Pick<Connection, "id" | "host">) {
+    if (closing !== undefined) return;
+    setClosing(connection);
+    setError("");
+    try {
+      await giveOrder(id, "disconnect", user, { connection });
+      say(`Disconnected ${host || "UDP"}`);
+      setAnswer(await getVisits(id, user));
+    } catch (error) {
+      setError(messageOf(error));
+    } finally {
+      setClosing(undefined);
+    }
+  }
+
   const { connections = [], visits = [], more = false } = answer ?? {};
   return (
-    <Page proxy={proxy} page="">
+    <Page proxy={proxy} page="" toast={toast}>
       <Tray>
         <Card
           title={user ? `Visited sites of ${user}` : "Visited sites without a user"}
@@ -68,13 +94,24 @@ export function VisitsPage({ proxy, center: { now }, box, user }: Props) {
             <p>Nothing is stored of {user ? nameOf(user) : "programs without a login"}.</p>
           )}
           <ul className="divide-y divide-border border-t border-border empty:hidden">
-            {connections.map(({ client, host, port, started, sent, received }) => (
+            {connections.map(({ id: connection, client, host, port, started, sent, received }) => (
               <Line
-                key={`${client} ${started}`}
+                key={connection}
                 what={`${host ? `${host}:${port}` : "UDP"}, open for ${duration(now - started)}`}
                 more={`From ${withoutPort(client)}, ${bytes(sent + received)} so far`}
                 when="Open now"
-              />
+              >
+                {second_factor && report?.allows_orders && (
+                  <Button
+                    look="smallDanger"
+                    aria-label={`Disconnect ${host || "UDP"}`}
+                    busy={closing !== undefined}
+                    onClick={() => disconnect({ id: connection, host })}
+                  >
+                    Disconnect
+                  </Button>
+                )}
+              </Line>
             ))}
             {visits.map((visit) => {
               const [color, what] = describe(visit);

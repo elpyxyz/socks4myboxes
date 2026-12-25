@@ -23,6 +23,7 @@ from .boxes import (
     new_secret,
 )
 from .network import Network
+from .orders import ACTIONS, check_password, check_user
 from .passwords import check_new_password, hash_password, matches
 from .ssh import Ssh
 from .store import Store, Taken
@@ -126,6 +127,13 @@ class Api:
                 return self._visits(data), None
             case "POST", "/api/details/delete":
                 self._delete_details(data)
+            case "POST", "/api/orders/give":
+                return {"id": await self._give_order(data)}, None
+            case "POST", "/api/orders/state":
+                order = self._store.order(number(data, "id"), time.time())
+                if not order:
+                    raise HTTPError(HTTPStatus.NOT_FOUND, "There is no such order.")
+                return {"state": order[0], "error": order[1]}, None
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return {}, None
@@ -256,7 +264,7 @@ class Api:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         stored = bool(details["users"])
         if not self._store.has_second_factor():
-            details = {"users": [], "days": [], "looks": []}
+            details = {"users": [], "days": [], "looks": [], "orders": []}
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
             connection["key"] = fingerprint_of(connection["key"])
@@ -275,6 +283,43 @@ class Api:
         )
         log.info("visited sites of one user of box %d were looked at", box)
         return answer
+
+    async def _give_order(self, data: dict) -> int:
+        """Have a box change something. It has the last word, and says what came of it."""
+        box, action = number(data, "box"), text(data, "action")
+        if action not in ACTIONS:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "There is no such action.")
+        if not self._store.has_second_factor():
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                "Turn on the second factor in Settings first. Nothing on a box can be "
+                "changed without it.",
+            )
+        report = next(
+            (known["report"] for known in self._store.boxes() if known["id"] == box),
+            None,
+        )
+        if not report or not report.get("allows_orders"):
+            raise HTTPError(
+                HTTPStatus.CONFLICT, "This box does not allow changes from here."
+            )
+        user = text(data, "user")
+        if action == "disconnect":
+            values = {
+                "connection": number(data, "connection"),
+                "started": report["started"],
+            }
+        else:
+            values = {"user": user}
+            with refusing():
+                check_user(user)
+                if action != "remove_user":
+                    password = text(data, "password")
+                    check_password(password)
+                    values["hash"] = await asyncio.to_thread(hash_password, password)
+        order = self._store.give_order(box, time.time(), action, user, values)
+        log.info("order %d for box %d: %s", order, box, action)
+        return order
 
     def _delete_details(self, data: dict) -> None:
         """Those of one user need the box too, as each box has its own users."""

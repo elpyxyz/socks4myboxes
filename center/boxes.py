@@ -5,6 +5,7 @@ import hashlib
 import secrets
 
 from .details import has_details
+from .orders import allows_orders
 
 LONGEST_NAME = 40
 CODE_SECONDS = 15 * 60
@@ -102,6 +103,7 @@ _REPORT = {
     "needs_login": bool,
     "local": bool,
     "detailed": bool,
+    "allows_orders": bool,
 }
 LONGEST_REPORTED_TEXT = 100
 
@@ -113,7 +115,10 @@ def check_report(data: dict) -> dict:
     also say who connects to what, unless they are set to send only totals. That is only
     counted here. See details.py for the rest.
     """
-    data = data | {"detailed": has_details(data)}
+    data = data | {
+        "detailed": has_details(data),
+        "allows_orders": allows_orders(data),
+    }
     if "user_count" in data:
         data = data | {"users": data["user_count"]}
     elif isinstance(data.get("users"), list):

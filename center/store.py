@@ -15,6 +15,7 @@ from .details import (
     day_of,
 )
 from .network import BOXES, DEVICES
+from .orders import MOST_ORDERS, ORDER_SECONDS, state_of
 
 # How long you can go on looking at one user's visited sites before it counts as another look.
 ONE_LOOK_SECONDS = 10 * 60
@@ -88,6 +89,17 @@ _VERSIONS = (
         """CREATE TABLE looks (
         time REAL NOT NULL, box INTEGER NOT NULL, user TEXT
     ) STRICT""",
+    ),
+    (
+        # What you had boxes change. The user is "" if it was about none, and NULL once
+        # deleted. The values are for the box, and gone once it has them.
+        """CREATE TABLE orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        time REAL NOT NULL, box INTEGER NOT NULL,
+        action TEXT NOT NULL, user TEXT, "values" TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'waiting', error TEXT NOT NULL DEFAULT ''
+    ) STRICT""",
+        "CREATE INDEX orders_of_box ON orders (box, id)",
     ),
 )
 
@@ -212,7 +224,7 @@ class Store:
     def remove_box(self, box: int) -> None:
         with self._transaction() as db:
             db.execute("DELETE FROM boxes WHERE id = ?", (box,))
-            for table in ("visits", "totals", "looks"):
+            for table in ("visits", "totals", "looks", "orders"):
                 db.execute(f"DELETE FROM {table} WHERE box = ?", (box,))
 
     def devices(self) -> list[dict]:
@@ -368,7 +380,8 @@ class Store:
         if not row:
             return None
         since = day_before(now, VISITS_DAYS - 1)
-        users = {name: _nothing() for name in json.loads(row["users"])}
+        known = set(json.loads(row["users"]))
+        users = {name: _nothing() for name in known}
         for connection in json.loads(row["connections"]):
             users.setdefault(connection["user"], _nothing())["open"] += 1
         for name, sent, received in self._db.execute(
@@ -385,7 +398,7 @@ class Store:
         return {
             # Those without a login last.
             "users": [
-                {"name": name} | users[name]
+                {"name": name, "known": name in known} | users[name]
                 for name in sorted(
                     users, key=lambda name: (not name, name.casefold(), name)
                 )
@@ -405,7 +418,78 @@ class Store:
                     (box,),
                 )
             ),
+            "orders": [
+                {
+                    "id": order["id"],
+                    "time": order["time"],
+                    "action": order["action"],
+                    "user": order["user"],
+                    "state": state_of(order["status"], order["time"], now),
+                    "error": order["error"],
+                }
+                for order in self._db.execute(
+                    "SELECT * FROM orders WHERE box = ? ORDER BY id DESC LIMIT 10",
+                    (box,),
+                )
+            ],
         }
+
+    def give_order(
+        self, box: int, now: float, action: str, user: str, values: dict
+    ) -> int:
+        """Return its number. ``user`` is only for the log, ``values`` go to the box."""
+        return self._db.execute(
+            'INSERT INTO orders (time, box, action, user, "values") '
+            "VALUES (?, ?, ?, ?, ?)",
+            (now, box, action, user, json.dumps(values)),
+        ).lastrowid
+
+    def order(self, number: int, now: float) -> tuple[str, str] | None:
+        """Its state, and what went wrong."""
+        row = self._db.execute(
+            "SELECT status, time, error FROM orders WHERE id = ?", (number,)
+        ).fetchone()
+        if not row:
+            return None
+        state = state_of(row["status"], row["time"], now)
+        if state == "missed":
+            self._forget_missed_orders(now)
+        return state, row["error"]
+
+    def take_orders(self, box: int, now: float) -> list[dict]:
+        """For the box, which gets each one only once: better never than twice."""
+        waiting = "FROM orders WHERE box = ? AND status = 'waiting' AND time >= ?"
+        which = (box, now - ORDER_SECONDS)
+        # Asked for all the time, so without a transaction as long as there are none.
+        if not self._db.execute(f"SELECT 1 {waiting}", which).fetchone():
+            return []
+        with self._transaction() as db:
+            rows = db.execute(
+                f'SELECT id, action, "values" {waiting} ORDER BY id LIMIT ?',
+                (*which, MOST_ORDERS),
+            ).fetchall()
+            db.executemany(
+                "UPDATE orders SET status = 'sent', \"values\" = '{}' WHERE id = ?",
+                [(row["id"],) for row in rows],
+            )
+        return [
+            {"id": row["id"], "action": row["action"]} | json.loads(row["values"])
+            for row in rows
+        ]
+
+    def finish_orders(self, box: int, done: list[tuple[int, str]]) -> None:
+        self._db.executemany(
+            "UPDATE orders SET status = iif(? = '', 'done', 'failed'), error = ? "
+            "WHERE id = ? AND box = ? AND status = 'sent'",
+            [(error, error, number, box) for number, error in done],
+        )
+
+    def _forget_missed_orders(self, now: float) -> None:
+        """The values of those that the box never asked for."""
+        self._db.execute(
+            "UPDATE orders SET \"values\" = '{}' WHERE status = 'waiting' AND time < ?",
+            (now - ORDER_SECONDS,),
+        )
 
     def visits(self, box: int, user: str, now: float, before: int, most: int) -> dict:
         """What one user visited, latest first, and what they have open.
@@ -446,10 +530,12 @@ class Store:
         with self._transaction() as db:
             for table in ("visits", "totals"):
                 db.execute(f"DELETE FROM {table} WHERE {where}{whose}", values + names)
-            # That you looked stays, but not at whom.
-            db.execute(
-                f"UPDATE looks SET user = NULL WHERE {where}{whose}", values + names
-            )
+            # That you looked or changed something stays, but not whom it was about.
+            for table in ("looks", "orders"):
+                db.execute(
+                    f"UPDATE {table} SET user = NULL WHERE {where}{whose}",
+                    values + names,
+                )
             for row in db.execute(
                 "SELECT id, users, connections FROM boxes WHERE id = ?1 OR ?1 IS NULL",
                 (box,),
@@ -470,6 +556,7 @@ class Store:
 
     def delete_old(self, now: float) -> None:
         """What has been kept for as long as it may."""
+        self._forget_missed_orders(now)
         with self._transaction() as db:
             db.execute(
                 "DELETE FROM visits WHERE time < ?", (now - VISITS_DAYS * 24 * 60 * 60,)
@@ -477,9 +564,11 @@ class Store:
             db.execute(
                 "DELETE FROM totals WHERE day < ?", (day_before(now, TOTALS_DAYS),)
             )
-            db.execute(
-                "DELETE FROM looks WHERE time < ?", (now - TOTALS_DAYS * 24 * 60 * 60,)
-            )
+            for table in ("looks", "orders"):
+                db.execute(
+                    f"DELETE FROM {table} WHERE time < ?",
+                    (now - TOTALS_DAYS * 24 * 60 * 60,),
+                )
 
 
 def _sum(what: str) -> str:
