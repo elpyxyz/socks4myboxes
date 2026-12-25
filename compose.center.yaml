@@ -16,6 +16,18 @@ x-hardened: &hardened
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
 
+x-often: &often
+  interval: 30s
+  timeout: 5s
+  start_period: 20s
+  start_interval: 1s
+
+# From .env. What is empty has its default in center/__main__.py.
+x-settings: &settings
+  CENTER_HOST: ${CENTER_HOST:-}
+  CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-}
+  CENTER_SSH_PORT: ${CENTER_SSH_PORT:-}
+
 services:
   center:
     <<: *hardened
@@ -25,15 +37,13 @@ services:
       target: center
     # It listens on a socket only, and calls nobody.
     network_mode: none
-    environment:
-      CENTER_HOST: ${CENTER_HOST:-}
-      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
-      CENTER_SSH_PORT: ${CENTER_SSH_PORT:-2222}
+    environment: *settings
     volumes:
       - data:/data
       - api:/run/center
       - network:/network
     healthcheck:
+      <<: *often
       test:
         - CMD
         - python
@@ -45,10 +55,6 @@ services:
           s.connect("/run/center/api.sock")
           s.sendall(b"GET /api/health HTTP/1.1\r\n\r\n")
           assert b" 200 " in s.recv(64)
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
     init: true
 
   # Where boxes join and report. Only this part has the key that lets boxes in, and only
@@ -59,15 +65,14 @@ services:
     command: gate
     # The tunnel leads to both of them, so they share a network. See the dashboard's ports.
     network_mode: service:dashboard
-    environment:
-      CENTER_HOST: ${CENTER_HOST:-}
-      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
+    environment: *settings
     volumes:
       - data:/data
       - authority:/authority
     # For making certificates.
     tmpfs: [/tmp]
     healthcheck:
+      <<: *often
       test:
         - CMD
         - python
@@ -79,10 +84,6 @@ services:
               timeout=3,
               context=ssl.create_default_context(cafile="/authority/ca.pem"),
           )
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
     init: true
 
   # The WireGuard network. The dashboard and the gate are in it, but not this machine.
@@ -94,17 +95,13 @@ services:
     command: tunnel
     network_mode: service:dashboard
     cap_add: [NET_ADMIN]
-    environment:
-      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
+    environment: *settings
     volumes:
       - tunnel:/tunnel
       - network:/network
     healthcheck:
+      <<: *often
       test: ["CMD", "wg", "show", "wg0", "public-key"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
     init: true
 
   # The SSH login for boxes, which leads to the gate and nowhere else. It answers nobody as
@@ -124,11 +121,8 @@ services:
       - network:/network
     tmpfs: [/tmp]
     healthcheck:
+      <<: *often
       test: ["CMD", "test", "-s", "/network/ssh_host.pub"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
     init: true
 
   dashboard:
@@ -152,12 +146,9 @@ services:
       - api:/run/center:ro
     tmpfs: [/data, /config]
     healthcheck:
+      <<: *often
       # Not the API: this container is fine while the other one is down.
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8089/"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
 
 volumes:
   data: # the database

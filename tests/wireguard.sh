@@ -56,7 +56,7 @@ except OSError:
 END
 }
 
-docker run -d --name "$client" --user root --cap-drop ALL --cap-add NET_ADMIN ${CLIENT_OPTIONS:-} \
+docker run -d --name "$client" --user root --cap-drop ALL --cap-add NET_ADMIN \
     --entrypoint sleep "$image" 600 >/dev/null
 inside ip link add wg0 type wireguard 2>/dev/null || inside wireguard-go wg0
 key=$(inside wg genkey)

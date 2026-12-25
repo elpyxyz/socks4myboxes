@@ -7,6 +7,7 @@ these files. It cannot see the database.
 import ipaddress
 import json
 import os
+import subprocess
 
 PORT = 51820
 # The last part of an address says what it is for, and tunnel.py what it may reach.
@@ -35,11 +36,7 @@ class Network:
 
     def public_key(self) -> str:
         """The control center's, or "" as long as the tunnel has never started."""
-        try:
-            with open(self._public_key) as file:
-                return file.read().strip()
-        except FileNotFoundError:
-            return ""
+        return read_file(self._public_key).strip()
 
     def save_public_key(self, key: str) -> None:
         replace_file(self._public_key, key + "\n")
@@ -59,11 +56,7 @@ class Network:
         replace_file(self._peers, json.dumps(peers))
 
     def peers(self) -> dict[str, int]:
-        try:
-            with open(self._peers) as file:
-                return json.load(file)
-        except FileNotFoundError:
-            return {}
+        return json.loads(read_file(self._peers) or "{}")
 
 
 def seen_address(address: str) -> str:
@@ -91,9 +84,26 @@ def _gateway() -> str:
     return ""
 
 
+def read_file(path: str) -> str:
+    """What the other part wrote, or "" as long as it has not."""
+    try:
+        with open(path) as file:
+            return file.read()
+    except FileNotFoundError:
+        return ""
+
+
 def replace_file(path: str, content: str) -> None:
     """In one step, so that nobody reads half of it."""
     with open(path + ".new", "w") as file:
         file.write(content)
     os.chmod(path + ".new", 0o644)  # the other part runs as another user
     os.replace(path + ".new", path)
+
+
+def run_command(*command: str, given: str = "") -> str:
+    """Return what it prints, or raise ValueError with what it complains about."""
+    done = subprocess.run(command, input=given, capture_output=True, text=True)
+    if done.returncode:
+        raise ValueError(f"{' '.join(command)}: {done.stderr.strip()}")
+    return done.stdout

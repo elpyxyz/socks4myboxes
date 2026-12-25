@@ -1,4 +1,5 @@
 import type { SshLogin } from "../api";
+import { FORWARD } from "./ways";
 
 const FOLDER = "/etc/socks4mybox";
 
@@ -11,7 +12,7 @@ export const MAKE_KEY =
   `sudo cat ${FOLDER}/ssh.key.pub`;
 
 /** Run on the box once it is added. Sets up a service that keeps it logged in. */
-export function keepLoggedIn({ server, port, host_key }: SshLogin, gate: number): string {
+export function keepLoggedIn({ server, port, host_key }: SshLogin): string {
   // `center` is only the name that the server's key is looked up by.
   return `sudo tee ${FOLDER}/ssh.known >/dev/null <<'END'
 center ${host_key}
@@ -29,7 +30,7 @@ ExecStart=/usr/bin/ssh -NT -F none -i ${FOLDER}/ssh.key -p ${port} \\
   -o StrictHostKeyChecking=yes -o HostKeyAlias=center \\
   -o UserKnownHostsFile=${FOLDER}/ssh.known \\
   -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \\
-  -L 172.17.0.1:${gate}:127.0.0.1:${gate} boxes@${server}
+  ${FORWARD} boxes@${server}
 Restart=always
 RestartSec=10
 NoNewPrivileges=yes

@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { getVisits, messageOf, type Box, type Center, type Visits } from "../api";
 import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
+import { Line } from "../components/Line";
 import { Page } from "../components/Page";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
@@ -97,24 +98,5 @@ export function VisitsPage({ proxy, center: { now }, box, user }: Props) {
         </Card>
       </Tray>
     </Page>
-  );
-}
-
-interface LineProps {
-  color?: string;
-  what: string;
-  more: string;
-  when: ReactNode;
-}
-
-function Line({ color = "", what, more, when }: LineProps) {
-  return (
-    <li className="flex gap-4 py-2.5">
-      <div className="min-w-0 grow">
-        <p className={`wrap-anywhere ${color}`}>{what}</p>
-        <p className="wrap-anywhere text-new-small text-text-muted">{more}</p>
-      </div>
-      <time className="max-w-32 flex-none text-right text-new-small text-text-muted">{when}</time>
-    </li>
   );
 }

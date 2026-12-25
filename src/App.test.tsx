@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, ProxyEvent, Settings, State } from "./api";
 import { App } from "./App";
 import { webUiAddress } from "./webUi";
-import { monogram } from "./users/UserList";
+import { monogram } from "./users/UserRow";
 
 // Stands in for the proxy: one password, and a login that is on or off.
 let loggedIn: boolean;

@@ -1,31 +1,12 @@
 import { useState } from "react";
-import {
-  addBox,
-  newCode,
-  removeBox,
-  type Box,
-  type Invitation,
-  type SshLogin,
-  type Tunnel,
-  type Way,
-} from "../api";
+import { addBox, newCode, removeBox, type Box, type Invitation, type Way } from "../api";
 import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
 import { Dialog, valueOf } from "../components/Dialog";
 import { Icon } from "../components/Icon";
 import { PLAIN, TextField } from "../components/TextField";
 import { keepLoggedIn, MAKE_KEY } from "./ssh";
-
-const WAYS: { way: Way; title: string; about: string }[] = [
-  { way: "https", title: "HTTPS", about: "Nothing more to set up on the box." },
-  { way: "wireguard", title: "WireGuard", about: "HTTPS inside a private network." },
-  { way: "ssh", title: "SSH", about: "If WireGuard is not possible." },
-  { way: "tunnel", title: "My own SSH tunnel", about: "One you already keep running." },
-];
-/** Where the control center waits for boxes. */
-const PORT = 7443;
-/** For a tunnel of yours. The first address is the box's own, towards Docker. */
-const FORWARD = `-L 172.17.0.1:${PORT}:127.0.0.1:${PORT}`;
+import { FORWARD, PORT, WAYS } from "./ways";
 
 interface Props {
   onClose: () => void;
@@ -48,7 +29,7 @@ export function AddDialog({ onCode, onClose }: WithCode) {
       <TextField label="Name" name="name" maxLength={40} {...PLAIN} />
       <fieldset className="grid auto-rows-fr gap-2">
         <legend className="mb-1.5">How it connects</legend>
-        {WAYS.map(({ way: each, title, about }) => (
+        {(Object.keys(WAYS) as Way[]).map((each) => (
           <label
             key={each}
             className="flex cursor-pointer gap-3 rounded-new-control border border-border bg-surface-2 p-3 has-checked:border-accent"
@@ -57,13 +38,13 @@ export function AddDialog({ onCode, onClose }: WithCode) {
               className="size-5 flex-none accent-accent"
               type="radio"
               name="way"
-              aria-label={title}
+              aria-label={WAYS[each].title}
               checked={way === each}
               onChange={() => setWay(each)}
             />
             <span>
-              {title}
-              <span className="block text-new-small text-text-muted">{about}</span>
+              {WAYS[each].title}
+              <span className="block text-new-small text-text-muted">{WAYS[each].about}</span>
             </span>
           </label>
         ))}
@@ -120,61 +101,55 @@ function Needs({ way }: { way: Way }) {
   );
 }
 
-/** Before the code, for a box that joins through WireGuard. */
-export function TunnelDialog({
-  name,
-  tunnel,
-  onNext,
-  onClose,
-}: Props & { name: string; tunnel: Tunnel; onNext: () => void }) {
-  const command = `sudo ./deploy/wireguard.sh --address ${tunnel.address} --center-address ${tunnel.center_address} --center-key ${tunnel.center_key} --center-endpoint ${tunnel.center_endpoint}`;
-  return (
-    <Dialog
-      title={`Tunnel for ${name}`}
-      action="Next"
-      onSubmit={async () => onNext()}
-      onClose={onClose}
-      tall
-    >
-      <p>
-        First connect the box to the private network. Run this in the proxy’s folder on the box.
-      </p>
-      <ToCopy text={command} />
-      <p className="text-text-muted">
-        Only traffic to the control center goes through the tunnel. The box reaches nothing else
-        there, and no other box.
-      </p>
-    </Dialog>
-  );
-}
+/** Whether there is something to set up on the box before it can use the code. */
+export const needsSetUp = ({ tunnel, ssh }: Invitation) => !!(tunnel || ssh);
 
-/** Before the code, for a box that joins through SSH. */
-export function SshDialog({
+/** Before the code, for a box that joins through WireGuard or SSH. */
+export function SetUpDialog({
   name,
-  login,
+  invitation: { tunnel, ssh },
   onNext,
   onClose,
-}: Props & { name: string; login: SshLogin; onNext: () => void }) {
+}: Props & { name: string; invitation: Invitation; onNext: () => void }) {
   return (
     <Dialog
-      title={`SSH login for ${name}`}
+      title={tunnel ? `Tunnel for ${name}` : `SSH login for ${name}`}
       action="Next"
       onSubmit={async () => onNext()}
       onClose={onClose}
       tall
     >
-      <p>
-        First let the box log in here. Run this on it. It sets up a service that stays connected.
-      </p>
-      <ToCopy text={keepLoggedIn(login, PORT)} />
-      <p className="text-text-muted">
-        The box can only report through this login. It cannot run commands or reach anything else on
-        this server.
-      </p>
-      <p className="text-new-small text-text-muted">
-        It needs systemd. 172.17.0.1 is the box, as Docker sees it. Without Docker, write 127.0.0.1
-        there and in the settings that follow.
-      </p>
+      {tunnel && (
+        <>
+          <p>
+            First connect the box to the private network. Run this in the proxy’s folder on the box.
+          </p>
+          <ToCopy
+            text={`sudo ./deploy/wireguard.sh --address ${tunnel.address} --center-address ${tunnel.center_address} --center-key ${tunnel.center_key} --center-endpoint ${tunnel.center_endpoint}`}
+          />
+          <p className="text-text-muted">
+            Only traffic to the control center goes through the tunnel. The box reaches nothing else
+            there, and no other box.
+          </p>
+        </>
+      )}
+      {ssh && (
+        <>
+          <p>
+            First let the box log in here. Run this on it. It sets up a service that stays
+            connected.
+          </p>
+          <ToCopy text={keepLoggedIn(ssh)} />
+          <p className="text-text-muted">
+            The box can only report through this login. It cannot run commands or reach anything
+            else on this server.
+          </p>
+          <p className="text-new-small text-text-muted">
+            It needs systemd. 172.17.0.1 is the box, as Docker sees it. Without Docker, write
+            127.0.0.1 there and in the settings that follow.
+          </p>
+        </>
+      )}
     </Dialog>
   );
 }

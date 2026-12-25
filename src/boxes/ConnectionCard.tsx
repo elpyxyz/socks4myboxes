@@ -1,16 +1,8 @@
-import type { Box, BoxConnection, Way } from "../api";
+import type { Box, BoxConnection } from "../api";
 import { Card } from "../components/Card";
+import { Detail } from "../components/Detail";
 import { clock, duration } from "../format";
-
-/** How it gets here. What is inside is the same for all of them. */
-const THROUGH: Record<Way, string> = {
-  https: "HTTPS",
-  wireguard: "WireGuard, with HTTPS inside",
-  ssh: "An SSH login, with HTTPS inside",
-  tunnel: "Your own SSH tunnel, with HTTPS inside",
-};
-/** What boxes connect to. See compose.center.yaml. */
-const PORT = 7443;
+import { PORT, WAYS } from "./ways";
 
 interface Props {
   box: Box;
@@ -22,7 +14,7 @@ interface Props {
 export function ConnectionCard({ box: { way, seen }, connection, now }: Props) {
   const { address, host, key, certificate_ends, added } = connection;
   const rows: [string, string][] = [
-    ["Connects through", THROUGH[way]],
+    ["Connects through", WAYS[way].through],
     ["Finds the control center at", `${host}:${PORT}`],
   ];
   // Over SSH it always comes from the server itself, which says nothing about the box.
@@ -37,10 +29,9 @@ export function ConnectionCard({ box: { way, seen }, connection, now }: Props) {
     <Card title="Connection" icon="lock">
       <dl className="grid grid-cols-3 gap-x-12 gap-y-4 mobile:grid-cols-2 phone:grid-cols-1">
         {rows.map(([title, value]) => (
-          <div key={title}>
-            <dt className="text-new-small text-text-muted">{title}</dt>
-            <dd className="wrap-anywhere">{value}</dd>
-          </div>
+          <Detail key={title} name={title}>
+            {value}
+          </Detail>
         ))}
       </dl>
       <p className="text-text-muted">

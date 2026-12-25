@@ -30,13 +30,18 @@ def day_before(now: float, days: int) -> str:
     return day_of(now - days * 24 * 60 * 60)
 
 
+def has_details(data: dict) -> bool:
+    """Whether a report says who connects to what, and not only totals."""
+    return data.get("report") != "totals" and isinstance(data.get("users"), list)
+
+
 def check_details(data: dict, now: float | None = None) -> dict | None:
     """What a report says about users and sites, or None if it has only totals.
 
     An entry that makes no sense is left out. Refusing the whole report would not help:
     the box would send the same one again and again.
     """
-    if data.get("report") == "totals" or not isinstance(data.get("users"), list):
+    if not has_details(data):
         return None
     now = time.time() if now is None else now
     names = data["users"][:_MOST_USERS]

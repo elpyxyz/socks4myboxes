@@ -1,12 +1,7 @@
-import type { Box, Report, Way } from "../api";
+import type { Box, Report } from "../api";
 import { bytes, counted, duration } from "../format";
+import { WAYS } from "./ways";
 
-const OVER: Record<Way, string> = {
-  https: "over HTTPS",
-  wireguard: "over WireGuard",
-  ssh: "over SSH",
-  tunnel: "over your SSH tunnel",
-};
 /** Boxes report every minute, so this is a few reports that did not come. */
 const QUIET_SECONDS = 180;
 
@@ -32,7 +27,7 @@ export function statusOf(box: Box, now: number) {
   return {
     connected,
     color: connected ? "bg-good" : box.seen ? "bg-bad" : "bg-warn",
-    text: connected ? `Connected ${OVER[box.way]}` : whyNot(box, now),
+    text: connected ? `Connected ${WAYS[box.way].over}` : whyNot(box, now),
   };
 }
 
@@ -40,7 +35,7 @@ export function statusOf(box: Box, now: number) {
 function whyNot({ way, joined, seen, code_expires }: Box, now: number): string {
   const minutes = Math.ceil((code_expires - now) / 60);
   const code = minutes > 0 ? ` Its code works for ${counted(minutes, "more minute")}.` : "";
-  if (seen) return `No report for ${duration(now - seen)}, ${OVER[way]}.${code}`;
-  if (joined) return `Has joined ${OVER[way]}. Its first report is on the way.${code}`;
-  return `Waiting for it to join ${OVER[way]}.${code || " Its code has run out."}`;
+  if (seen) return `No report for ${duration(now - seen)}, ${WAYS[way].over}.${code}`;
+  if (joined) return `Has joined ${WAYS[way].over}. Its first report is on the way.${code}`;
+  return `Waiting for it to join ${WAYS[way].over}.${code || " Its code has run out."}`;
 }

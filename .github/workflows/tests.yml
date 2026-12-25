@@ -25,7 +25,7 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
       - run: npm audit signatures
       - run: npm test
-      - run: npm run build
+      - run: npm run check
       - run: python3 -m unittest
       - name: The container serves the page, also without a proxy
         run: |

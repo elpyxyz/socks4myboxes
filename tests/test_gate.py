@@ -12,7 +12,7 @@ from unittest import mock
 
 from center import authority
 from center.authority import Authority
-from center.boxes import CODE_SECONDS, hash_code
+from center.boxes import CODE_SECONDS, hash_secret
 from center.gate import Gate
 from center.store import Store
 
@@ -64,7 +64,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     def add(self, name, secret, seconds=CODE_SECONDS):
         now = time.time()
-        self.store.add_box(name, "https", "", now, hash_code(secret), now + seconds)
+        self.store.add_box(name, "https", "", now, hash_secret(secret), now + seconds)
 
     async def ask(self, path, data=None, box=None, host="127.0.0.1"):
         """Return the status and the body. Checks the server as a box does."""
@@ -192,7 +192,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_wrong_and_old_codes(self):
         self.add("late", "l" * 43, seconds=-1)
-        for secret in ("l" * 43, "x" * 43, "", hash_code(SECRET)):
+        for secret in ("l" * 43, "x" * 43, "", hash_secret(SECRET)):
             self.assertEqual(await self.join(self.box, secret), 403, secret)
 
     async def test_without_a_certificate_only_joining_works(self):
@@ -223,7 +223,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     async def test_joining_with_a_new_code_puts_the_old_key_out(self):
         await self.join(self.box)
         home = self.store.boxes()[0]["id"]
-        self.store.replace_code(home, hash_code("n" * 43), time.time() + 60)
+        self.store.replace_code(home, hash_secret("n" * 43), time.time() + 60)
         self.assertEqual(await self.report(self.box), 200)  # not before it is used
         self.assertEqual(await self.join(self.other, "n" * 43), 200)
         self.assertEqual(await self.report(self.box), 403)

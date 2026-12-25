@@ -13,7 +13,7 @@ import subprocess
 import time
 
 from .boxes import check_key
-from .network import replace_file
+from .network import read_file, replace_file, run_command
 
 log = logging.getLogger(__name__)
 
@@ -36,22 +36,14 @@ class Ssh:
         replace_file(self._keys, json.dumps(keys))
 
     def keys(self) -> list[str]:
-        try:
-            with open(self._keys) as file:
-                return json.load(file)
-        except FileNotFoundError:
-            return []
+        return json.loads(read_file(self._keys) or "[]")
 
     def save_host_key(self, key: str) -> None:
         replace_file(self._host_key, key + "\n")
 
     def host_key(self) -> str:
         """Which the box knows the server by, or "" if this part has never started."""
-        try:
-            with open(self._host_key) as file:
-                return file.read().strip()
-        except FileNotFoundError:
-            return ""
+        return read_file(self._host_key).strip()
 
     def way_in(self) -> dict[str, str | int]:
         return {"server": self.server, "port": self.port, "host_key": self.host_key()}
@@ -110,8 +102,12 @@ def run(shared: Ssh, folder: str, work: str, gate: int) -> None:
     """
     host_key = os.path.join(folder, "host.key")
     if not os.path.exists(host_key):
-        _call("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", host_key)
-    shared.save_host_key(check_key("ssh", _call("ssh-keygen", "-y", "-f", host_key)))
+        run_command(
+            "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", host_key
+        )
+    shared.save_host_key(
+        check_key("ssh", run_command("ssh-keygen", "-y", "-f", host_key))
+    )
     keys_file = os.path.join(work, "authorized_keys")
     config_file = os.path.join(work, "sshd_config")
     replace_file(config_file, config(host_key, keys_file, gate))
@@ -148,10 +144,3 @@ def _end_connections() -> None:
                     os.kill(int(number), signal.SIGTERM)
         except (FileNotFoundError, ProcessLookupError):
             pass  # it has just ended
-
-
-def _call(*command: str) -> str:
-    done = subprocess.run(command, capture_output=True, text=True)
-    if done.returncode:
-        raise ValueError(f"{' '.join(command)}: {done.stderr.strip()}")
-    return done.stdout

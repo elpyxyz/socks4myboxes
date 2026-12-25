@@ -5,13 +5,14 @@ import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
 import { COLUMNS, statusOf } from "../boxes/status";
 import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
+import { Detail } from "../components/Detail";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
 import { bytes, clock, counted } from "../format";
 import { Days } from "../overview/Days";
 import { nameOf, placeOf } from "../places";
 import type { Proxy } from "../useProxy";
-import { monogram } from "../users/UserList";
+import { UserRow } from "../users/UserRow";
 
 interface Props {
   proxy: Proxy;
@@ -23,8 +24,11 @@ interface Props {
 export function BoxPage({ proxy, center, box }: Props) {
   const [details, setDetails] = useState<Details>();
   const [error, setError] = useState("");
-  /** Whose details to delete, once you agree: one user's, or "all". */
-  const [deleting, setDeleting] = useState<BoxUser | "all">();
+  /** Whose details to delete, once you agree. */
+  const [deleting, setDeleting] = useState<{
+    whose: { box: number; user?: string };
+    name: string;
+  }>();
   const [toast, say] = useToast();
   const { id, name, report, seen } = box;
   const { now, second_factor } = center;
@@ -40,7 +44,6 @@ export function BoxPage({ proxy, center, box }: Props) {
   // Again after each report.
   useEffect(() => void load(), [load, seen, second_factor]);
 
-  const whom = deleting === "all" ? name : deleting && nameOf(deleting.name);
   return (
     <Page proxy={proxy} page="" toast={toast}>
       <Tray>
@@ -49,10 +52,9 @@ export function BoxPage({ proxy, center, box }: Props) {
           {report && (
             <dl className="flex flex-wrap gap-x-12 gap-y-3 rounded-new-control bg-surface-2 p-3 mobile:gap-x-6">
               {COLUMNS.map(({ title, value }) => (
-                <div key={title}>
-                  <dt className="text-new-small text-text-muted">{title}</dt>
-                  <dd>{value(report, now)}</dd>
-                </div>
+                <Detail key={title} name={title}>
+                  {value(report, now)}
+                </Detail>
               ))}
             </dl>
           )}
@@ -76,7 +78,14 @@ export function BoxPage({ proxy, center, box }: Props) {
           )}
           <ul className="empty:hidden">
             {details?.users.map((user) => (
-              <Row key={user.name} box={id} user={user} onDelete={() => setDeleting(user)} />
+              <Row
+                key={user.name}
+                box={id}
+                user={user}
+                onDelete={() =>
+                  setDeleting({ whose: { box: id, user: user.name }, name: nameOf(user.name) })
+                }
+              />
             ))}
           </ul>
         </Card>
@@ -104,19 +113,18 @@ export function BoxPage({ proxy, center, box }: Props) {
             <Button
               look="danger"
               className="self-start phone:self-stretch"
-              onClick={() => setDeleting("all")}
+              onClick={() => setDeleting({ whose: { box: id }, name })}
             >
               Delete all details of this box
             </Button>
           )}
         </Card>
       </Tray>
-      {deleting && whom !== undefined && (
+      {deleting && (
         <DeleteDialog
-          whose={deleting === "all" ? { box: id } : { box: id, user: deleting.name }}
-          name={whom}
+          {...deleting}
           onDeleted={async () => {
-            say(`Deleted the details of ${whom}`);
+            say(`Deleted the details of ${deleting.name}`);
             await load();
           }}
           onClose={() => setDeleting(undefined)}
@@ -143,34 +151,17 @@ function note(center: Center, { report }: Box, { stored, users }: Details): stri
 function Row({ box, user, onDelete }: { box: number; user: BoxUser; onDelete: () => void }) {
   const { name, open, sent, received } = user;
   const called = nameOf(name);
-  const used = `${open ? `${counted(open, "connection")} open` : "Not connected"}, ${bytes(sent + received)} in the last 30 days`;
+  const about =
+    `${open ? `${counted(open, "connection")} open` : "Not connected"}, ${bytes(sent + received)} in the last 30 days` +
+    (name ? "" : ". Programs without a login, and refused logins with an unknown name.");
   return (
-    <li className="flex items-center gap-4 border-t border-border py-[0.9rem] last:pb-0 mobile:flex-wrap mobile:gap-y-2.5">
-      <span
-        className="grid size-11 flex-none place-items-center rounded-new-control bg-surface-2 font-bold text-accent"
-        aria-hidden="true"
-      >
-        {monogram(name)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <h3 className="text-new-large-bold wrap-anywhere">{called}</h3>
-        <p className="text-text-muted">
-          {used}
-          {!name && ". Programs without a login, and refused logins with an unknown name."}
-        </p>
-      </div>
-      <div className="flex flex-none gap-2 mobile:w-full">
-        <ButtonLink
-          look="small"
-          aria-label={`Visited sites of ${called}`}
-          href={placeOf(box, name)}
-        >
-          Visited sites
-        </ButtonLink>
-        <Button look="smallDanger" aria-label={`Delete details of ${called}`} onClick={onDelete}>
-          Delete details
-        </Button>
-      </div>
-    </li>
+    <UserRow name={name} called={called} about={about}>
+      <ButtonLink look="small" aria-label={`Visited sites of ${called}`} href={placeOf(box, name)}>
+        Visited sites
+      </ButtonLink>
+      <Button look="smallDanger" aria-label={`Delete details of ${called}`} onClick={onDelete}>
+        Delete details
+      </Button>
+    </UserRow>
   );
 }

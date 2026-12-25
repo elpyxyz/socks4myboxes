@@ -6,11 +6,10 @@ the gate share, and that is not the machine's own.
 
 import logging
 import os
-import subprocess
 import time
 
 from .boxes import check_key
-from .network import BOXES, DEVICES, PORT, Network
+from .network import BOXES, DEVICES, PORT, Network, run_command
 
 log = logging.getLogger(__name__)
 
@@ -68,20 +67,20 @@ def run(network: Network, folder: str, dashboard: int, gate: int) -> None:
     """Set the network up, then let in whoever the control center says, until stopped."""
     private_key = _private_key(os.path.join(folder, "private.key"))
     # Before there is a tunnel, so that it is never open for more.
-    _call("nft", "-f", "-", given=rules(network, dashboard, gate))
+    run_command("nft", "-f", "-", given=rules(network, dashboard, gate))
     # It is still there if only this program has stopped.
     if not os.path.exists(f"/sys/class/net/{INTERFACE}"):
-        _call("ip", "link", "add", INTERFACE, "type", "wireguard")
-    _call("ip", "address", "replace", f"{network.address}/24", "dev", INTERFACE)
-    _call("ip", "link", "set", INTERFACE, "up")
-    network.save_public_key(_call("wg", "pubkey", given=private_key).strip())
+        run_command("ip", "link", "add", INTERFACE, "type", "wireguard")
+    run_command("ip", "address", "replace", f"{network.address}/24", "dev", INTERFACE)
+    run_command("ip", "link", "set", INTERFACE, "up")
+    network.save_public_key(run_command("wg", "pubkey", given=private_key).strip())
     log.info("ready on UDP port %d", PORT)
     known = None
     while True:
         peers = network.peers()
         if peers != known:
             given = settings(private_key, peers, network)
-            _call("wg", "syncconf", INTERFACE, "/dev/stdin", given=given)
+            run_command("wg", "syncconf", INTERFACE, "/dev/stdin", given=given)
             log.info("%d devices and boxes may connect", len(peers))
             known = peers
         time.sleep(1)
@@ -89,16 +88,9 @@ def run(network: Network, folder: str, dashboard: int, gate: int) -> None:
 
 def _private_key(path: str) -> str:
     if not os.path.exists(path):
-        key = _call("wg", "genkey")
+        key = run_command("wg", "genkey")
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT, 0o600), "w") as file:
             file.write(key)
         os.replace(path + ".new", path)
     with open(path) as file:
         return file.read().strip()
-
-
-def _call(*command: str, given: str = "") -> str:
-    done = subprocess.run(command, input=given, capture_output=True, text=True)
-    if done.returncode:
-        raise ValueError(f"{' '.join(command)}: {done.stderr.strip()}")
-    return done.stdout
