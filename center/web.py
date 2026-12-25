@@ -34,11 +34,12 @@ async def answer_one(
     writer: asyncio.StreamWriter,
     route: Route,
     max_body: int = MAX_BODY,
+    seconds: float = READ_TIMEOUT,
 ) -> None:
-    """Answer one request, then hang up."""
+    """Answer one request, which has to be here within ``seconds``, then hang up."""
     cookie = None
     try:
-        async with asyncio.timeout(READ_TIMEOUT):
+        async with asyncio.timeout(seconds):
             request = await _read_request(reader, max_body)
         answer, cookie = await route(*request)
         status = HTTPStatus.OK

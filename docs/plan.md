@@ -202,8 +202,8 @@ of this was the proposal for handling it, and is built this way:
   box that was taken over could otherwise erase its own traces. What you leave is deleted when
   its time is up.
 - **Not trusted.** A box that was taken over can send anything, so every value is checked and
-  shown only as text. The control center stops storing entries of a box that has a million, so
-  that it cannot fill the disk.
+  shown only as text. The control center cuts long text and stops storing entries of a box that
+  has a million, so that one box takes up little more than 1 GB.
 
 If other people use your boxes, tell them what is recorded and for how long. Depending on the
 country, the law may require it.

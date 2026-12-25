@@ -63,6 +63,8 @@ services:
     <<: *hardened
     build: *center
     command: gate
+    # Taking apart the largest report takes up to 800 MB for a moment. Most take a few.
+    mem_limit: 1g
     # The tunnel leads to both of them, so they share a network. See the dashboard's ports.
     network_mode: service:dashboard
     environment: *settings

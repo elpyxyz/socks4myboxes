@@ -13,7 +13,11 @@ TOTALS_DAYS = 365
 MOST_VISITS = 1_000_000
 MOST_TOTALS = 200_000
 
-_LONGEST_TEXT = 300
+# In bytes, as they are stored. A program can ask for a name of 255, with a port behind it,
+# and the name of a user has at most 255.
+_LONGEST_TARGET = 261
+_LONGEST_USER = 255
+_LONGEST_TEXT = 100
 _MOST_USERS = 1000
 _MOST_CONNECTIONS = 10_000
 _MOST_EVENTS = 2000  # as agreed with the boxes
@@ -45,7 +49,7 @@ def check_details(data: dict, now: float | None = None) -> dict | None:
         return None
     now = time.time() if now is None else now
     names = data["users"][:_MOST_USERS]
-    users = [_text(name) for name in names if name and isinstance(name, str)]
+    users = [_user(name) for name in names if name and isinstance(name, str)]
     known = set(users)
     return {
         "started": _count(data.get("started")),
@@ -74,7 +78,7 @@ def _connection(entry: dict) -> dict:
     return {
         "user": _user(entry["user"]),
         "client": _text(entry["client"]),
-        "host": _text(entry["host"]),
+        "host": _text(entry["host"], _LONGEST_TARGET),
         "port": _count(entry["port"]),
         "udp": entry["udp"] is True,
         "started": _seconds(entry["started"]),
@@ -97,7 +101,7 @@ def _visit(entry: dict, known: set[str], now: float) -> tuple:
         _count(entry["id"]),
         user,
         kind,
-        _text(entry["target"]),
+        _text(entry["target"], _LONGEST_TARGET),
         _text(entry["client"]),
         _text(entry["detail"]),
         _count(entry["sent"]),
@@ -119,16 +123,17 @@ def _traffic(entry: dict, now: float) -> tuple:
 
 def _user(name: str | None) -> str:
     """ "" if there was no login."""
-    return "" if name is None else _text(name)
+    return "" if name is None else _text(name, _LONGEST_USER)
 
 
-def _text(value: str) -> str:
+def _text(value: str, longest: int = _LONGEST_TEXT) -> str:
     """Without characters that could hide or reorder what is shown."""
     if not isinstance(value, str):
         raise TypeError
-    return "".join(
-        char if char.isprintable() else "\ufffd" for char in value[:_LONGEST_TEXT]
+    shown = "".join(
+        char if char.isprintable() else "\ufffd" for char in value[:longest]
     )
+    return shown.encode()[:longest].decode(errors="ignore")
 
 
 def _count(value: int) -> int:

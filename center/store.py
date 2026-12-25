@@ -16,6 +16,9 @@ from .details import (
 )
 from .network import BOXES, DEVICES
 
+# How long you can go on looking at one user's visited sites before it counts as another look.
+ONE_LOOK_SECONDS = 10 * 60
+
 # Each entry brings the database from one version to the next.
 _VERSIONS = (
     (
@@ -369,7 +372,8 @@ class Store:
         for connection in json.loads(row["connections"]):
             users.setdefault(connection["user"], _nothing())["open"] += 1
         for name, sent, received in self._db.execute(
-            "SELECT user, sum(iif(day >= ?, sent, 0)), sum(iif(day >= ?, received, 0)) "
+            "SELECT user, "
+            f"{_sum('iif(day >= ?, sent, 0)')}, {_sum('iif(day >= ?, received, 0)')} "
             "FROM totals WHERE box = ? GROUP BY user",
             (since, since, box),
         ):
@@ -388,8 +392,8 @@ class Store:
             ],
             "days": _rows(
                 self._db.execute(
-                    "SELECT day, sum(opened) AS opened, sum(sent) AS sent, "
-                    "sum(received) AS received FROM totals WHERE box = ? AND day >= ? "
+                    f"SELECT day, {_sum('opened')} AS opened, {_sum('sent')} AS sent, "
+                    f"{_sum('received')} AS received FROM totals WHERE box = ? AND day >= ? "
                     "GROUP BY day ORDER BY day",
                     (box, since),
                 )
@@ -406,15 +410,19 @@ class Store:
     def visits(self, box: int, user: str, now: float, before: int, most: int) -> dict:
         """What one user visited, latest first, and what they have open.
 
-        ``before`` is the number of the last one you have, or 0 for the latest. Looking
-        at the latest is written down.
+        ``before`` is the number of the last one you have, or 0 for the latest. That
+        you looked is written down, once for a few minutes.
         """
         with self._transaction() as db:
             row = db.execute(
                 "SELECT connections FROM boxes WHERE id = ?", (box,)
             ).fetchone()
-            if row and not before:
-                db.execute("INSERT INTO looks VALUES (?, ?, ?)", (now, box, user))
+            if row:
+                db.execute(
+                    "INSERT INTO looks SELECT ?1, ?2, ?3 WHERE NOT EXISTS ("
+                    "SELECT 1 FROM looks WHERE box = ?2 AND user = ?3 AND time > ?4)",
+                    (now, box, user, now - ONE_LOOK_SECONDS),
+                )
         visits = self._db.execute(
             "SELECT number, kind, target, client, detail, sent, received, seconds, time "
             "FROM visits WHERE box = ? AND user = ? AND number < ? AND time >= ? "
@@ -472,6 +480,11 @@ class Store:
             db.execute(
                 "DELETE FROM looks WHERE time < ?", (now - TOTALS_DAYS * 24 * 60 * 60,)
             )
+
+
+def _sum(what: str) -> str:
+    """In SQL. sum() fails if a box claims more than fits, and this one does not."""
+    return f"CAST(total({what}) AS INTEGER)"
 
 
 def _nothing() -> dict:
