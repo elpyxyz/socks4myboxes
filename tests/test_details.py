@@ -5,6 +5,7 @@ import unittest
 
 from center.boxes import check_report
 from center.details import check_details, day_before
+from center.passwords import matches
 from tests.test_center import SSH_KEY, WIREGUARD_KEY, CenterCase
 
 NOW = time.time()
@@ -96,7 +97,7 @@ class CheckTest(unittest.TestCase):
         self.assertFalse(check_report(report(report="totals"))["detailed"])
 
 
-class DetailsTest(CenterCase):
+class DetailsCase(CenterCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         await self.log_in()
@@ -123,6 +124,8 @@ class DetailsTest(CenterCase):
         self.assertEqual(status, 200)
         return answer
 
+
+class DetailsTest(DetailsCase):
     async def test_a_box_and_its_users(self):
         self.report(
             connections=[connection(), connection(user=None)],
@@ -134,9 +137,9 @@ class DetailsTest(CenterCase):
         self.assertEqual(
             answer["users"],
             [
-                {"name": "alice", "open": 1, "sent": 20, "received": 40},
-                {"name": "bob", "open": 0, "sent": 10, "received": 20},
-                {"name": "", "open": 1, "sent": 0, "received": 0},
+                {"name": "alice", "known": True, "open": 1, "sent": 20, "received": 40},
+                {"name": "bob", "known": True, "open": 0, "sent": 10, "received": 20},
+                {"name": "", "known": False, "open": 1, "sent": 0, "received": 0},
             ],
         )
         self.assertEqual([day["sent"] for day in answer["days"]], [10, 20])
@@ -209,7 +212,9 @@ class DetailsTest(CenterCase):
         await self.log_in()
         answer = (await self.call("details", {"box": 1}))[1]
         del answer["connection"]
-        self.assertEqual(answer, {"users": [], "days": [], "looks": [], "stored": True})
+        self.assertEqual(
+            answer, {"users": [], "days": [], "looks": [], "orders": [], "stored": True}
+        )
         look = {"box": 1, "user": "alice", "before": 0}
         self.assertEqual((await self.call("details/visits", look))[0], 403)
         self.assertEqual(self.names(), ["alice", "bob"])
@@ -272,3 +277,83 @@ class DetailsTest(CenterCase):
         self.assertEqual(len(self.store.details(1, NOW)["days"]), 1)
         self.store.delete_old(NOW + 367 * DAY)
         self.assertEqual(self.store.details(1, NOW)["days"], [])
+
+
+class OrdersTest(DetailsCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.report(orders="allow", connections=[connection()])
+
+    async def give(self, action="add_user", box=1, **values):
+        order = {"box": box, "action": action, "user": "carol"} | values
+        return await self.call("orders/give", order)
+
+    async def log(self):
+        return (await self.call("details", {"box": 1}))[1]["orders"]
+
+    async def test_a_password_is_never_stored_and_its_hash_not_for_long(self):
+        status, answer = await self.give(password="correct horse")
+        self.assertEqual(status, 200)
+        (order,) = self.store.take_orders(1, time.time())
+        self.assertEqual(set(order), {"id", "action", "user", "hash"})
+        self.assertTrue(matches("correct horse", order["hash"]))
+        self.store.close()
+        with open(self.path, "rb") as file:
+            content = file.read()
+        self.assertNotIn(b"correct horse", content)
+        self.assertNotIn(order["hash"].encode(), content)
+
+    async def test_the_log_says_what_came_of_it(self):
+        _, answer = await self.give("remove_user", user="bob")
+        self.assertEqual(
+            await self.call("orders/state", answer),
+            (200, {"state": "waiting", "error": ""}),
+        )
+        self.store.take_orders(1, time.time())
+        self.store.finish_orders(1, [(answer["id"], "")])
+        self.assertEqual((await self.call("orders/state", answer))[1]["state"], "done")
+        (order,) = await self.log()
+        self.assertEqual(
+            (order["action"], order["user"], order["state"]),
+            ("remove_user", "bob", "done"),
+        )
+        self.store.delete_details(time.time(), 1, "bob")
+        self.assertIsNone((await self.log())[0]["user"])
+        self.store.delete_old(time.time() + 366 * DAY)
+        self.assertEqual(await self.log(), [])
+
+    async def test_disconnect_names_the_start_of_the_proxy_too(self):
+        self.assertEqual((await self.visits())["connections"][0]["id"], 7)
+        status, _ = await self.give("disconnect", user="alice", connection=7)
+        self.assertEqual(status, 200)
+        (order,) = self.store.take_orders(1, time.time())
+        self.assertEqual((order["connection"], order["started"]), (7, int(NOW) - 1000))
+
+    async def test_what_is_refused(self):
+        for values, status in (
+            ({"action": "save_settings"}, 400),
+            ({"password": ""}, 400),
+            ({"password": "a\nb"}, 400),
+            ({"password": "x" * 256}, 400),
+            ({"user": "a:b", "password": "x"}, 400),
+            ({"user": "", "action": "remove_user"}, 400),
+            ({"action": "disconnect", "connection": "7"}, 400),
+            ({"box": 2, "password": "x"}, 409),  # has not reported
+            ({"box": 9, "password": "x"}, 409),
+        ):
+            with self.subTest(values):
+                self.assertEqual((await self.give(**values))[0], status)
+        self.assertEqual((await self.call("orders/state", {"id": 5}))[0], 404)
+        self.report(orders="refuse")
+        self.assertEqual((await self.give(password="x"))[0], 409)
+        self.report()  # from before there were orders
+        self.assertEqual((await self.give(password="x"))[0], 409)
+        self.assertEqual(await self.log(), [])
+
+    async def test_not_without_a_second_factor(self):
+        self.store.save_second_factor("", 0)
+        self.api._sessions = {
+            token: (ends, self.api._takes())
+            for token, (ends, _) in self.api._sessions.items()
+        }
+        self.assertEqual((await self.give(password="x"))[0], 403)

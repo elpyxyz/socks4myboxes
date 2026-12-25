@@ -19,6 +19,7 @@ from .authority import Authority, AuthorityError, box_of, end_of
 from .boxes import check_report, hash_secret
 from .details import check_details
 from .network import seen_address
+from .orders import check_done
 from .store import Store
 from .web import HTTPError, answer_one, json_object, refusing, text
 
@@ -33,6 +34,13 @@ SHUTDOWN_TIMEOUT = 5
 STRANGER_TIMEOUT = 10
 # Of a report. Strangers cannot send as much.
 MAX_REPORT = 16 * 1024 * 1024
+# A box that asks for orders waits this long for one, so that it gets them at once. Not all
+# places are for those who wait: the other boxes get their answer right away.
+WAIT_SECONDS = 25
+MOST_WAITING = PLACES // 2
+LOOK_SECONDS = 0.5
+# For the last request of the same box to end, such as when it starts again.
+BUSY_SECONDS = 2
 NEW_CERTIFICATE_SECONDS = 24 * 60 * 60
 
 _REQUEST = re.compile(
@@ -54,6 +62,7 @@ class Gate:
         self._places = asyncio.Semaphore(PLACES)
         # The boxes that are being answered.
         self._busy: set[int] = set()
+        self._waiting = 0
         self._open: set[asyncio.Task] = set()
         self._accepting: asyncio.Task | None = None
 
@@ -122,11 +131,11 @@ class Gate:
         box = box_of(certificate)
         address, *_ = writer.get_extra_info("peername")
         connection = (seen_address(address), end_of(certificate)) if box else ("", 0.0)
-        route = functools.partial(self._route, box, connection)
+        route = functools.partial(self._route, box, connection, reader)
         # A certificate outlives the removal of its box, so it is not enough.
         if not box or not self._store.may_come_in(*box):
             await answer_one(reader, writer, route, seconds=STRANGER_TIMEOUT)
-        elif box[0] in self._busy:
+        elif await self._is_busy(box[0]):
             await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
         else:
             self._busy.add(box[0])
@@ -135,10 +144,17 @@ class Gate:
             finally:
                 self._busy.discard(box[0])
 
+    async def _is_busy(self, box: int) -> bool:
+        until = time.monotonic() + BUSY_SECONDS
+        while box in self._busy and time.monotonic() < until:
+            await asyncio.sleep(0.1)
+        return box in self._busy
+
     async def _route(
         self,
         certified: tuple[int, int] | None,
         connection: tuple[str, float],
+        reader: asyncio.StreamReader,
         method: str,
         path: str,
         headers: dict[str, str],
@@ -162,13 +178,32 @@ class Gate:
                     report = check_report(data)
                 self._store.save_report(box, time.time(), report, check_details(data))
                 self._store.save_connection(box, *connection)
+                self._store.finish_orders(box, check_done(data))
                 return {}, None
+            case "POST", "/v1/orders":
+                return {"orders": await self._orders(box, reader)}, None
             case "POST", "/v1/renew":
                 request = _request(json_object(headers, body))
                 answer = await self._certify(request, box, self._store.count_up(box))
                 log.info("box %d has a new certificate", box)
                 return answer, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
+
+    async def _orders(self, box: int, reader: asyncio.StreamReader) -> list[dict]:
+        """Wait for some. They are not taken if the box has hung up meanwhile."""
+        until = time.monotonic() + WAIT_SECONDS
+        if self._waiting >= MOST_WAITING:
+            until = 0
+        self._waiting += 1
+        try:
+            while not reader.at_eof():
+                orders = self._store.take_orders(box, time.time())
+                if orders or time.monotonic() > until:
+                    return orders
+                await asyncio.sleep(LOOK_SECONDS)
+            return []
+        finally:
+            self._waiting -= 1
 
     async def _join(self, data: dict) -> dict:
         request = _request(data)

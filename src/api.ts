@@ -132,6 +132,8 @@ export interface Report {
   local: boolean;
   /** Whether it also says who connects to what. Missing in what older versions stored. */
   detailed?: boolean;
+  /** Whether its settings let you change things on it from here. Missing in the same way. */
+  allows_orders?: boolean;
 }
 
 /** The users of a box, without the sites they visit. */
@@ -144,6 +146,8 @@ export interface Details {
   days: Day[];
   /** When you looked last at whose visited sites. The user is null once deleted. */
   looks: { time: number; user: string | null }[];
+  /** What you had it change last, newest first. */
+  orders: Order[];
   connection: BoxConnection;
 }
 /** How a box reaches the control center. */
@@ -159,8 +163,24 @@ export interface BoxConnection {
   certificate_ends: number | null;
   added: number;
 }
+/** Something you had a box change. */
+export interface Order {
+  id: number;
+  time: number;
+  action: Action;
+  /** Null once deleted. */
+  user: string | null;
+  /** "missed" if the box never asked for it, "unknown" if it did but then said nothing. */
+  state: "waiting" | "done" | "failed" | "missed" | "unknown";
+  /** Why it failed. */
+  error: string;
+}
+export type Action = "disconnect" | "add_user" | "change_password" | "remove_user";
+
 export interface BoxUser {
   name: string;
+  /** Whether it is one of the box's users now, and not only somebody in the records. */
+  known: boolean;
   /** Connections that are open now. */
   open: number;
   /** In the last 30 days. */
@@ -171,7 +191,7 @@ export interface BoxUser {
 /** What one user of a box visited. */
 export interface Visits {
   /** Those open when the box reported last. */
-  connections: Omit<Connection, "id" | "ip">[];
+  connections: Omit<Connection, "ip">[];
   /** Newest first. */
   visits: Visit[];
   /** Whether there are older ones. */
@@ -312,6 +332,28 @@ export async function removeBox(id: number): Promise<void> {
 }
 
 export const getDetails = async (box: number) => (await call("details", { box })) as Details;
+
+const ORDER_PROBLEMS = {
+  missed: "The box did not answer, so nothing was changed. Look at when it reported last.",
+  unknown: "The box took this on, but has not said what came of it. Look again in a minute.",
+};
+
+/** Have a box change something, and wait for what comes of it. Fails if the box refuses. */
+export async function giveOrder(
+  box: number,
+  action: Action,
+  user: string,
+  more: { password?: string; connection?: number } = {},
+): Promise<void> {
+  const { id } = (await call("orders/give", { box, action, user, ...more })) as { id: number };
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const { state, error } = (await call("orders/state", { id })) as Pick<Order, "state" | "error">;
+    if (state === "done") return;
+    if (state === "failed") throw new ApiError(409, error);
+    if (state !== "waiting") throw new ApiError(504, ORDER_PROBLEMS[state]);
+  }
+}
 
 /** The latest, or those before one that you have. The server writes down that you looked. */
 export const getVisits = async (box: number, user: string, before = 0) =>

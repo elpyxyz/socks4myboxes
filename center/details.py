@@ -76,9 +76,10 @@ def _each(data: dict, name: str, most: int, check) -> list:
 
 def _connection(entry: dict) -> dict:
     return {
+        "id": _count(entry["id"]),
         "user": _user(entry["user"]),
-        "client": _text(entry["client"]),
-        "host": _text(entry["host"], _LONGEST_TARGET),
+        "client": clean(entry["client"]),
+        "host": clean(entry["host"], _LONGEST_TARGET),
         "port": _count(entry["port"]),
         "udp": entry["udp"] is True,
         "started": _seconds(entry["started"]),
@@ -101,9 +102,9 @@ def _visit(entry: dict, known: set[str], now: float) -> tuple:
         _count(entry["id"]),
         user,
         kind,
-        _text(entry["target"], _LONGEST_TARGET),
-        _text(entry["client"]),
-        _text(entry["detail"]),
+        clean(entry["target"], _LONGEST_TARGET),
+        clean(entry["client"]),
+        clean(entry["detail"]),
         _count(entry["sent"]),
         _count(entry["received"]),
         _seconds(entry["seconds"]),
@@ -123,10 +124,10 @@ def _traffic(entry: dict, now: float) -> tuple:
 
 def _user(name: str | None) -> str:
     """ "" if there was no login."""
-    return "" if name is None else _text(name, _LONGEST_USER)
+    return "" if name is None else clean(name, _LONGEST_USER)
 
 
-def _text(value: str, longest: int = _LONGEST_TEXT) -> str:
+def clean(value: str, longest: int = _LONGEST_TEXT) -> str:
     """Without characters that could hide or reorder what is shown."""
     if not isinstance(value, str):
         raise TypeError

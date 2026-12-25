@@ -33,6 +33,7 @@ const TUNNEL = {
 };
 const SSH = { server: "control.example.com", port: 2222, host_key: "ssh-ed25519 HOSTKEY" };
 const OPEN = {
+  id: 7,
   client: "192.0.2.7:5000",
   user: "alice",
   host: "example.net",
@@ -57,6 +58,8 @@ const visit = (number: number, changed = {}) => ({
 let details: Details;
 let center: Center;
 let loggedIn: boolean;
+/** Why the box refuses an order, or "". */
+let refusal: string;
 let posted: { path: string; body: unknown }[];
 
 const answer = (status: number, body: object) => new Response(JSON.stringify(body), { status });
@@ -106,6 +109,14 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
     case "/api/details/delete":
       details = { ...details, users: details.users.filter(({ name }) => name !== body.user) };
       return answer(200, {});
+    case "/api/orders/give":
+      details = {
+        ...details,
+        orders: [{ ...body, id: 5, time: NOW, state: refusal ? "failed" : "done", error: refusal }],
+      };
+      return answer(200, { id: 5 });
+    case "/api/orders/state":
+      return answer(200, refusal ? { state: "failed", error: refusal } : { state: "done" });
     case "/api/boxes/code":
       return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
@@ -120,18 +131,20 @@ beforeEach(() => {
   location.hash = "";
   posted = [];
   loggedIn = true;
+  refusal = "";
   details = {
     stored: true,
     users: [
-      { name: "alice", open: 1, sent: 1e6, received: 2e6 },
-      { name: "a/b ü", open: 0, sent: 0, received: 0 },
-      { name: "", open: 0, sent: 5, received: 5 },
+      { name: "alice", known: true, open: 1, sent: 1e6, received: 2e6 },
+      { name: "a/b ü", known: false, open: 0, sent: 0, received: 0 },
+      { name: "", known: false, open: 0, sent: 5, received: 5 },
     ],
     days: [],
     looks: [
       { time: NOW - 5, user: "alice" },
       { time: NOW - 9, user: null },
     ],
+    orders: [],
     connection: {
       way: "wireguard",
       host: "10.77.0.1",
@@ -388,6 +401,56 @@ test("visited sites are asked for once, and shown as text", async () => {
     { box: 1, user: "a/b ü", before: 0 },
     { box: 1, user: "a/b ü", before: 8 },
   ]);
+});
+
+test("a box that allows it gets its users changed from here", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  render(<App />);
+  // Only its own users, and not everybody in the records.
+  await screen.findByRole("button", { name: "Remove alice" });
+  expect(screen.queryByRole("button", { name: "Remove a/b ü" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Change password of alice" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Password"), "correct horse");
+  refusal = "There is no user “alice”.";
+  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
+  await dialog.findByText(refusal);
+  refusal = "";
+  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
+  await screen.findByText("Changed the password of alice");
+  await screen.findByText("Change the password of alice");
+  screen.getByText("Done");
+  expect(posted.filter(({ path }) => path === "/api/orders/give").at(-1)!.body).toEqual({
+    box: 1,
+    action: "change_password",
+    user: "alice",
+    password: "correct horse",
+  });
+});
+
+test("an open connection is ended from the visited sites", async () => {
+  location.hash = "#box-1/alice";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect example.net" }));
+  await screen.findByText("Disconnected example.net");
+  expect(posted.find(({ path }) => path === "/api/orders/give")!.body).toEqual({
+    box: 1,
+    action: "disconnect",
+    user: "alice",
+    connection: 7,
+  });
+});
+
+test("nothing can be changed on a box that does not allow it", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByRole("button", { name: "Delete details of alice" });
+  screen.getByText(/CONTROL_CENTER_ORDERS=allow/);
+  for (const name of [/^Add user/, /^Change password/, /^Remove/])
+    expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
 test("the details of all boxes are deleted in the settings", async () => {

@@ -6,10 +6,12 @@ ones run, who uses them, and how much traffic goes through. Each machine with a 
 
 ![The overview with two boxes, each with its running time, connections, users and traffic](docs/overview.png)
 
-The control center only watches. It cannot change anything on a box.
+The control center watches your boxes. On boxes that allow it, you can also
+[change users and end connections](#change-things-on-a-box) from here.
 
 - [Quick start](#quick-start)
 - [What is on each page](#what-is-on-each-page)
+- [Change things on a box](#change-things-on-a-box)
 - [Connectivity and security](#connectivity-and-security)
 - [Look after it](#look-after-it)
 - [Next to a single proxy](#next-to-a-single-proxy)
@@ -61,12 +63,13 @@ connected within a minute.
 | Page | What you see | What you can do |
 | --- | --- | --- |
 | **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | how it connects, its users, the last 30 days | delete what is stored about a user or the box |
-| **Visited sites** | what one user of a box connected to | |
+| **One box** | how it connects, its users, what you changed, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
+| **Visited sites** | what one user of a box connected to | end an open connection |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
 | **Site map** | every page, and which calls it makes | |
 
 Click a box on the overview to get to its page. Its settings are not here but in its own web UI.
+Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
 This dashboard is red and a box's web UI is purple, so that you always see where you are.
 
 Behind it are five containers, each with only the rights that it needs:
@@ -78,6 +81,28 @@ Behind it are five containers, each with only the rights that it needs:
 | `gate` | where boxes join and report. Has the key that signs their certificates | the database |
 | `tunnel` | the WireGuard network | the settings of its own network |
 | `ssh` | the SSH login for boxes | the gate |
+
+## Change things on a box
+
+A box takes no orders until you allow them **on the box itself**. The control center cannot do that
+for you:
+
+1. Turn on the second factor in **Settings**, if you have not yet.
+2. In the folder of the proxy on the box, set `CONTROL_CENTER_ORDERS=allow` in `.env`.
+3. Run `./deploy/run.sh` there. If the box does not know the setting, update it first.
+
+Within a minute the box's page has **Add user**, **Change password** and **Remove**, and the visited
+sites have **Disconnect**. Those four are all that a box takes. Its settings stay out of reach.
+
+- **It takes a second or two.** The box asks for orders over the connection that it opened, and the
+  page waits until the box says what came of it. An order that the box does not ask for within 30
+  seconds is dropped, so nothing happens later by surprise.
+- **The box has the last word.** It checks every order again, and says why it refuses one.
+- **Passwords are not stored here.** The control center turns a new password into the hash that the
+  box keeps, and forgets both.
+- **Think about who could use this.** Whoever takes over the control center could give themselves a
+  login to the proxies on the boxes that allow orders. Leave it off where you do not need it. To
+  turn it off again, set `CONTROL_CENTER_ORDERS=refuse`.
 
 ## Connectivity and security
 
@@ -148,6 +173,8 @@ Run these on the server, in the folder of the control center, unless it says oth
 | Which boxes joined or were refused | `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
+| What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |
+| The same, as the box saw it | on the box: `docker compose logs proxy \| grep "control center"` | a line for each change |
 
 If a box does not show up, look at its own log first: `docker compose logs proxy` in the folder of
 the proxy says `control center: joined`, or what is wrong.
@@ -171,6 +198,7 @@ Boxes also report their users' names and the sites they visit. To get only total
 your second factor is on, and otherwise throws them away on arrival.
 
 - Visited sites are deleted after 30 days, and the daily totals of each user after a year.
+- What you changed from here is kept for a year.
 - You can delete what is stored about one user, one box or all boxes at any time. The box keeps its
   own records. What it reports after that is stored again, but not the older daily totals.
 - The name of a refused login is stored only if the box has a user with that name, because it may

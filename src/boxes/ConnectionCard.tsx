@@ -11,7 +11,7 @@ interface Props {
 }
 
 /** How a box reaches the control center, and what to compare on the two machines. */
-export function ConnectionCard({ box: { way, seen }, connection, now }: Props) {
+export function ConnectionCard({ box: { way, seen, report }, connection, now }: Props) {
   const { address, host, key, certificate_ends, added } = connection;
   const rows: [string, string][] = [
     ["Connects through", WAYS[way].through],
@@ -36,8 +36,20 @@ export function ConnectionCard({ box: { way, seen }, connection, now }: Props) {
       </dl>
       <p className="text-text-muted">
         The box and the control center both show a certificate, over TLS 1.3. The box always opens
-        the connection. The control center cannot change anything on it.
+        the connection.
       </p>
+      {report?.allows_orders ? (
+        <p className="text-text-muted">
+          From here you can change its users and end connections, but nothing else. To stop that,
+          set CONTROL_CENTER_ORDERS=refuse in the box’s .env and run ./deploy/run.sh there.
+        </p>
+      ) : (
+        <p className="text-text-muted">
+          You cannot change anything on it from here. To change its users and end connections, set
+          CONTROL_CENTER_ORDERS=allow in the box’s .env and run ./deploy/run.sh there. Older
+          versions need an update first.
+        </p>
+      )}
     </Card>
   );
 }
