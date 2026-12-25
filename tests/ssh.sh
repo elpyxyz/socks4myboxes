@@ -87,6 +87,13 @@ inside timeout 10 ssh -F none -i /tmp/other -p "$port" -o IdentitiesOnly=yes -o 
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -N boxes@172.17.0.1 2>&1 |
     grep -q "$expected" || fail "an unknown key is not refused"
 refused -N root@172.17.0.1 || fail "root is not refused"
+# Docker gives everyone who comes over IPv6 one private address, as this container has.
+inside sh -c 'for try in 1 2 3 4 5 6 7 8 9 10; do ssh -F none -i /tmp/other -p "$0" \
+    -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null -N boxes@172.17.0.1 2>/dev/null; done; true' "$port"
+expected="remote port forwarding failed" # so it has logged in
+refused -NT -o ExitOnForwardFailure=yes -R 9000:127.0.0.1:1 boxes@172.17.0.1 ||
+    fail "strangers who fail to log in lock out the box"
 inside sh -c 'echo "center $(cut -d" " -f1,2 /tmp/other.pub)" >/tmp/known'
 expected="Host key verification failed"
 refused -N boxes@172.17.0.1 || fail "a server with another key is not refused"

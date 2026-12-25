@@ -71,7 +71,10 @@ AuthenticationMethods publickey
 PubkeyAcceptedAlgorithms ssh-ed25519
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-LoginGraceTime 20
+LoginGraceTime 10
+# sshd shuts out an address for a while after failed logins. Docker gives everyone who comes
+# over IPv6 the same private one, so strangers would shut out the boxes too.
+PerSourcePenaltyExemptList 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
 MaxAuthTries 3
 
 AllowTcpForwarding local
