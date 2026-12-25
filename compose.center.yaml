@@ -115,6 +115,9 @@ services:
       <<: *center
       target: ssh
     command: ssh
+    # For 100 strangers who say nothing, which is when sshd turns more away, and the boxes.
+    mem_limit: 512m
+    pids_limit: 500
     network_mode: service:dashboard
     volumes:
       - ssh:/ssh

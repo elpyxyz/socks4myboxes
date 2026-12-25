@@ -5,7 +5,9 @@ const FOLDER = "/etc/socks4mybox";
 /** Run on the box before it is added. Prints the public key; the private one stays there. */
 export const MAKE_KEY =
   `sudo install -d -m 700 ${FOLDER} && ` +
-  `sudo ssh-keygen -q -t ed25519 -N "" -C "" -f ${FOLDER}/ssh.key && ` +
+  // Run again, it shows the same key.
+  `{ sudo test -e ${FOLDER}/ssh.key || ` +
+  `sudo ssh-keygen -q -t ed25519 -N "" -C "" -f ${FOLDER}/ssh.key; } && ` +
   `sudo cat ${FOLDER}/ssh.key.pub`;
 
 /** Run on the box once it is added. Sets up a service that keeps it logged in. */
