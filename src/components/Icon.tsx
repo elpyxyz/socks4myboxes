@@ -1,5 +1,6 @@
 /** One of the drawings in public/icons.svg. */
-export type IconName = "activity" | "connect" | "days" | "leave" | "now" | "total";
+export type IconName =
+  "activity" | "add" | "connect" | "copy" | "days" | "leave" | "now" | "total" | "users";
 
 export function Icon({ name, className = "size-5" }: { name: IconName; className?: string }) {
   return (

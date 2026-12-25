@@ -30,6 +30,12 @@ export interface State {
   /** The last seconds, oldest first. */
   history: Traffic[];
   users: string[];
+  /** Whether programs have to log in to use the proxy. */
+  needs_login: boolean;
+  /** Whether only programs on the proxy's own machine can reach it. */
+  local: boolean;
+  /** What each user did in about the last year, by name. Not everyone is in it. */
+  usage: Record<string, { opened: number; sent: number; received: number }>;
   /** Those open now. */
   connections: Connection[];
   /** Newest first. */
@@ -129,6 +135,21 @@ export async function logIn(password: string): Promise<void> {
 /** Close an open connection. Also fine if it has ended by itself. */
 export async function disconnect(id: number): Promise<void> {
   await call("connections/close", { id });
+}
+
+/** Fails if there is a user with that name already. */
+export async function addUser(name: string, password: string): Promise<void> {
+  await call("users/save", { name, password });
+}
+
+/** Also ends the open connections of that user. */
+export async function changePassword(name: string, password: string): Promise<void> {
+  await call("users/save", { name, password, replace: true });
+}
+
+/** Also ends the open connections of that user. */
+export async function removeUser(name: string): Promise<void> {
+  await call("users/remove", { name });
 }
 
 /** Also fine if the login had ended by itself. */

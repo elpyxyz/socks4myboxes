@@ -1,13 +1,15 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, ProxyEvent, State } from "./api";
 import { App } from "./App";
 import { webUiAddress } from "./overview/Boxes";
+import { monogram } from "./users/UserList";
 
 // Stands in for the proxy: one password, and a login that is on or off.
 let loggedIn: boolean;
 let down: boolean;
 let state: State;
+let passwords: Record<string, string>;
 let posted: { path: string; type: string | null }[];
 
 const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
@@ -64,6 +66,19 @@ async function fakeProxy(path: string, options: RequestInit = {}) {
       state = { ...state, connections: state.connections.filter((c) => c.id !== id) };
       return answer(200, {});
     }
+    case "/api/users/save": {
+      const { name, password, replace } = JSON.parse(String(options.body));
+      if (!replace && state.users.includes(name))
+        return answer(409, { error: `There is already a user “${name}”.` });
+      passwords[name] = password;
+      state = { ...state, users: [...new Set([...state.users, name])].sort() };
+      return answer(200, {});
+    }
+    case "/api/users/remove": {
+      const { name } = JSON.parse(String(options.body));
+      state = { ...state, users: state.users.filter((user) => user !== name) };
+      return answer(200, {});
+    }
     default:
       return answer(404, { error: "No such endpoint." });
   }
@@ -74,6 +89,7 @@ beforeEach(() => {
   loggedIn = false;
   down = false;
   posted = [];
+  passwords = {};
   state = {
     now: NOW,
     started: NOW - 9000,
@@ -87,6 +103,9 @@ beforeEach(() => {
       [543e3, 1.2e6],
     ],
     users: ["laptop", "phone"],
+    needs_login: true,
+    local: false,
+    usage: { laptop: { opened: 9, sent: 1e9, received: 60e9 } },
     connections: [
       CONNECTION,
       { ...CONNECTION, id: 2, user: "laptop", host: "example.com", started: NOW - 300 },
@@ -285,6 +304,84 @@ test("a disconnect that fails says why", async () => {
   await screen.findByText("Not answering");
   expect(screen.queryByText(/^Disconnected/)).toBeNull();
   expect(screen.getByText("3 connections open")).toBeTruthy();
+});
+
+async function openUsers() {
+  loggedIn = true;
+  location.hash = "#users";
+  render(<App />);
+  await screen.findByRole("heading", { name: /users?$/i, level: 2 });
+}
+
+test("the users page says who uses the proxy, and how much", async () => {
+  state.users.push("constructor"); // a name that every object has something for
+  await openUsers();
+  const rows = [...document.querySelectorAll("li")].map((row) =>
+    row.querySelector("p")!.textContent!.replaceAll("\u00a0", " "),
+  );
+  expect(rows).toEqual([
+    "1 connection open, 2.2 MB so far, 61 GB in the last year",
+    "2 connections open, 7.3 MB so far",
+    "Not connected",
+  ]);
+});
+
+test("adding a user sends the name and the password", async () => {
+  await openUsers();
+  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Username"), { target: { value: "tablet" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Generate password" }));
+  const { value } = dialog.getByLabelText<HTMLInputElement>("Password");
+  expect(value).toMatch(/^[A-Za-z0-9]{20}$/);
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  await screen.findByText("Added tablet");
+  await screen.findByText("3 users");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(passwords).toEqual({ tablet: value });
+});
+
+test("a name that is taken keeps the dialog open, and says so", async () => {
+  await openUsers();
+  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Username"), { target: { value: "phone" } });
+  fireEvent.change(dialog.getByLabelText("Password"), { target: { value: "secret" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  await dialog.findByText("There is already a user “phone”.");
+  expect(passwords).toEqual({});
+});
+
+test("changing a password replaces that user's", async () => {
+  await openUsers();
+  fireEvent.click(screen.getByRole("button", { name: "Change password of phone" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Password"), { target: { value: "secret" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
+  await screen.findByText("Changed the password of phone");
+  expect(passwords).toEqual({ phone: "secret" });
+});
+
+test("removing asks first, and warns before the last user goes", async () => {
+  await openUsers();
+  fireEvent.click(screen.getByRole("button", { name: "Remove phone" }));
+  expect(screen.queryByText(/This is the last user/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(state.users).toEqual(["laptop", "phone"]);
+
+  for (const name of ["phone", "laptop"]) {
+    fireEvent.click(await screen.findByRole("button", { name: `Remove ${name}` }));
+    if (name === "laptop") screen.getByText(/This is the last user/);
+    fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
+    await screen.findByText(`Removed ${name}`);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+  screen.getByText(/^Nobody can use the proxy yet/);
+});
+
+test("a user is shown by two letters", () => {
+  expect(["laptop", "my-phone", "x", "--"].map(monogram)).toEqual(["La", "MP", "X", "?"]);
 });
 
 test("Manage leads to where the web UI listens", () => {

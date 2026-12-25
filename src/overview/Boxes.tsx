@@ -61,7 +61,11 @@ export function Boxes({ state, running }: { state: State; running: boolean }) {
                 "–"
               )}
             </Fact>
-            <Fact label="Users">{state.users.length}</Fact>
+            <Fact label="Users">
+              <a className="text-accent hover:underline" href="#users">
+                {state.users.length}
+              </a>
+            </Fact>
             <Fact label="Today (UTC)">{bytes(today.sent + today.received)}</Fact>
             <ButtonLink
               className="w-24 mobile:grow"
