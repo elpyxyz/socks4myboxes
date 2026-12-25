@@ -3,7 +3,6 @@
 import type { Traffic } from "./cloth";
 
 const TIMEOUT = 10_000;
-const EXPORT_TIMEOUT = 120_000;
 
 export class ApiError extends Error {
   /** `status` is the HTTP status, or 0 if no answer came from the proxy. */
@@ -85,47 +84,9 @@ export interface Day {
   received: number;
 }
 
-/** Those that apply as soon as they are saved. */
-export interface LiveSettings {
-  /** Who can use the proxy without a login. */
-  anonymous: "local" | "anyone" | "never";
-  /** Whether programs can reach the network that the proxy's machine is in. */
-  private_network: "allow" | "block";
-  block_networks: string[];
-  udp_address: string;
-  connections_per_user: number;
-  connections_in_total: number;
-  wrong_passwords: number;
-}
-
-/** Those that need a restart, by their names in the proxy's .env file. */
-export interface DockerSettings {
-  SOCKS_BIND: string;
-  SOCKS_PORT: string;
-  UDP_PORTS: string;
-  PROXY_MEMORY: string;
-  UI_BIND: string;
-  UI_PORT: string;
-  UI_DOMAIN: string;
-}
-
 export interface Settings {
-  settings: LiveSettings;
-  defaults: LiveSettings;
-  /** As many as the proxy has memory for. */
-  most_connections: number;
-  docker: DockerSettings;
-  /** Whether only programs on the proxy's own machine can reach it. */
-  local: boolean;
-  /** Null if the proxy does not run in Docker. */
-  restart: {
-    /** A restart that was asked for and is not done. */
-    request: { values: Partial<DockerSettings>; applying: boolean } | null;
-    /** Whether something is there to do it. */
-    watched: boolean;
-    /** Why the last one failed, or "". */
-    error: string;
-  } | null;
+  /** What the proxy was started with in Docker. */
+  docker: { UI_BIND: string; UI_PORT: string; UI_DOMAIN: string };
 }
 
 /** Get `path`, or post `data` to it. Throws nothing but ApiError. */
@@ -167,37 +128,9 @@ export async function getState(): Promise<State | null> {
 
 export const getSettings = async () => (await call("settings")) as Settings;
 
-/** Change those in `changes`, and return what all of them are then. */
-export const saveSettings = async (changes: Partial<LiveSettings>) =>
-  (await call("settings/save", changes)) as Settings;
-
-/** Ask for a restart with these settings. It ends all connections and all logins. */
-export async function restart(values: DockerSettings): Promise<void> {
-  await call("restart", values);
-}
-
-export async function cancelRestart(): Promise<void> {
-  await call("restart/cancel", {});
-}
-
-/** Change the password of the web UI, which is also the one of this dashboard. */
+/** Change the password of this dashboard, which is also the one of the web UI. */
 export async function changeOwnPassword(current: string, chosen: string): Promise<void> {
   await call("password", { current, new: chosen });
-}
-
-export type Export = "database" | "activity" | "traffic";
-
-/** Get a file with what the proxy has saved. */
-export async function getExport(what: Export): Promise<Blob> {
-  try {
-    const response = await fetch(`/api/export/${what}`, {
-      signal: AbortSignal.timeout(EXPORT_TIMEOUT),
-    });
-    if (response.ok) return await response.blob();
-    throw new ApiError(response.status, errorIn(await response.json()));
-  } catch (error) {
-    throw error instanceof ApiError ? error : new ApiError(0, NOT_ANSWERING);
-  }
 }
 
 export async function logIn(password: string): Promise<void> {

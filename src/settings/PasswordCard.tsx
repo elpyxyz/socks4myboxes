@@ -6,7 +6,7 @@ import { TextField } from "../components/TextField";
 
 const NEW = { type: "password", autoComplete: "new-password", required: true };
 
-/** The password for the web UI and this dashboard. */
+/** The password of this dashboard, which is also the one of the web UI. */
 export function PasswordCard({ say }: { say: (text: string) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +27,7 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
     try {
       await changeOwnPassword(field("current").value, field("new").value);
       form.reset();
-      say("Changed the web UI’s password");
+      say("Changed the password");
     } catch (error) {
       setError(messageOf(error));
     } finally {
@@ -36,7 +36,7 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
   }
 
   return (
-    <Card title="Web UI password" icon="lock">
+    <Card title="Password" icon="lock">
       <form className="grid gap-4" onSubmit={submit}>
         <TextField
           label="Current password"
@@ -48,8 +48,9 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
         <TextField label="New password" name="new" minLength={12} maxLength={1000} {...NEW} />
         <TextField label="New password again" name="again" {...NEW} />
         <p className="text-text-muted">
-          At least 12 characters. It is also the password of this dashboard. Other browsers are
-          logged out. If you forget it, set a different UI_PASSWORD in the .env file.
+          At least 12 characters. The proxy’s web UI has the same password, so this changes both.
+          Other browsers are logged out. If you forget it, set a different UI_PASSWORD in the
+          proxy’s .env file.
         </p>
         <p className="text-bad empty:hidden" role="alert">
           {error}
