@@ -123,6 +123,23 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             self.store.boxes()[0]["report"], REPORT | {"users": 2, "open": 100}
         )
 
+    async def test_reports_may_count_the_users_and_name_none(self):
+        """As a box sends it that is set to send only totals, and then everything."""
+        await self.join(self.box)
+        totals = without(REPORT, "users") | {"report": "totals", "user_count": 3}
+        status, _ = await self.ask("report", totals, self.box)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.boxes()[0]["report"], REPORT)
+        everything = totals | {
+            "report": "all", "users": ["alice", "bob"], "user_count": 2, "connections": [],
+            "open": 0,
+        }  # fmt: skip
+        status, _ = await self.ask("report", everything, self.box)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.store.boxes()[0]["report"], REPORT | {"users": 2, "open": 0}
+        )
+
     async def test_strangers_cannot_send_much(self):
         status, _ = await self.ask("join", {"secret": "x" * 20_000})
         self.assertEqual(status, 413)
