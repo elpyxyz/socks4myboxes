@@ -251,8 +251,8 @@ const tableRows = () =>
     .map((row) =>
       [...row.querySelectorAll("td")]
         .slice(0, 2)
-        // Before the text of a connection is a label that only a phone shows.
-        .map((cell) => cell.childNodes[cell.colSpan > 1 ? 0 : 1]?.textContent),
+        // Before the second text is a label that only a phone shows.
+        .map((cell, index) => cell.childNodes[index]?.textContent),
     )
     .map(([who, where]) => (where?.startsWith("example") ? `${who} > ${where}` : who));
 
@@ -269,7 +269,7 @@ test("the connections page groups by user, sorts, and folds", async () => {
     laptop,
     `${address} > example.com`,
   ]);
-  fireEvent.click(screen.getByRole("button", { name: /^Time/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Connection time/ }));
   expect(tableRows()).toEqual([
     laptop,
     `${address} > example.com`,
@@ -310,7 +310,7 @@ async function openUsers() {
   loggedIn = true;
   location.hash = "#users";
   render(<App />);
-  await screen.findByRole("heading", { name: /users?$/i, level: 2 });
+  await screen.findByRole("heading", { name: "Users" });
 }
 
 test("the users page says who uses the proxy, and how much", async () => {
@@ -336,7 +336,7 @@ test("adding a user sends the name and the password", async () => {
   expect(value).toMatch(/^[A-Za-z0-9]{20}$/);
   fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
   await screen.findByText("Added tablet");
-  await screen.findByText("3 users");
+  await screen.findByRole("button", { name: "Remove tablet" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(passwords).toEqual({ tablet: value });
 });
@@ -378,6 +378,16 @@ test("removing asks first, and warns before the last user goes", async () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   }
   screen.getByText(/^Nobody can use the proxy yet/);
+});
+
+test("the site map leads to every page that is built", async () => {
+  loggedIn = true;
+  location.hash = "#sitemap";
+  render(<App />);
+  const map = within(await screen.findByRole("region", { name: "Site map" }));
+  const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
+  expect(links).toEqual(["#", "#connections", "#users", "#sitemap"]);
+  expect(map.getAllByText("Planned")).toHaveLength(1);
 });
 
 test("a user is shown by two letters", () => {

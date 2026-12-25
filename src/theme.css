@@ -58,6 +58,9 @@
 
 /* Subframe's name for its narrower layout. */
 @custom-variant mobile (@media (max-width: 860px));
+/* As in the web UI: a phone has no room for cards, and gets tabs at the bottom. */
+@custom-variant phone (@media (max-width: 639px));
+@custom-variant touch (@media (max-width: 639px), (pointer: coarse));
 
 @font-face {
   font-family: "Funnel Sans";
@@ -87,10 +90,18 @@
     font-size: clamp(100%, 0.55rem + 0.5vw, 125%);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
+    --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
+  }
+  @media (max-width: 639px) {
+    html {
+      --edge: clamp(1rem, 5.2vw, 1.5rem);
+    }
   }
   body {
     background: var(--color-bg);
     color: var(--color-text);
+    font-variant-numeric: tabular-nums;
   }
   :focus-visible {
     outline: 2px solid var(--color-accent);

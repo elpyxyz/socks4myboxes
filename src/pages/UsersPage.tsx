@@ -1,11 +1,10 @@
 import { useState } from "react";
 import type { State } from "../api";
-import { BoxNav } from "../components/BoxNav";
 import { Button } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Icon } from "../components/Icon";
 import { Page } from "../components/Page";
-import { counted } from "../format";
+import { useToast } from "../components/useToast";
 import type { Proxy } from "../useProxy";
 import { AddDialog, PasswordDialog, RemoveDialog } from "../users/UserDialogs";
 import { UserList } from "../users/UserList";
@@ -16,23 +15,21 @@ type Open = { what: "add" } | { what: "password" | "remove"; name: string };
 /** Who may use one box. */
 export function UsersPage({ proxy, state }: { proxy: Proxy; state: State }) {
   const [open, setOpen] = useState<Open>();
-  const [result, setResult] = useState("");
-  const { length } = state.users;
+  const [toast, say] = useToast();
 
   const dialog = {
     onClose: () => setOpen(undefined),
     onDone: async (text: string) => {
-      setResult(text);
+      say(text);
       await proxy.check();
     },
   };
 
   return (
-    <Page proxy={proxy}>
-      <BoxNav page="users" />
+    <Page proxy={proxy} page="users" toast={toast}>
       <Tray>
         <Card
-          title={length ? counted(length, "user") : "No users"}
+          title="Users"
           icon="users"
           action={
             <Button onClick={() => setOpen({ what: "add" })}>
@@ -41,9 +38,6 @@ export function UsersPage({ proxy, state }: { proxy: Proxy; state: State }) {
             </Button>
           }
         >
-          <p className="text-text-muted empty:hidden" role="status">
-            {result}
-          </p>
           <UserList
             state={state}
             onChange={(name) => setOpen({ what: "password", name })}
@@ -54,7 +48,11 @@ export function UsersPage({ proxy, state }: { proxy: Proxy; state: State }) {
       {open?.what === "add" && <AddDialog {...dialog} />}
       {open?.what === "password" && <PasswordDialog name={open.name} {...dialog} />}
       {open?.what === "remove" && (
-        <RemoveDialog name={open.name} last={state.needs_login && length <= 1} {...dialog} />
+        <RemoveDialog
+          name={open.name}
+          last={state.needs_login && state.users.length <= 1}
+          {...dialog}
+        />
       )}
     </Page>
   );

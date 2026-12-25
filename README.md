@@ -37,6 +37,7 @@ Where things are:
 | `src/useProxy.ts` | asks the proxy every second, and keeps the latest answer |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
 | `src/pages/` | the pages |
+| `src/sitemap.ts` | the list of pages and what is on them, which the site map page shows |
 | `src/overview/` | the four cards of the overview |
 | `src/connections/` | the table of open connections |
 | `src/users/` | the list of users, and the dialogs that change it |

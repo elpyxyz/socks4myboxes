@@ -9,4 +9,5 @@
   <symbol id="users" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="4" /><path d="M2.5 20.5c0-4 3-6 7-6s7 2 7 6M16.5 4.5a4 4 0 0 1 0 7M18.5 15c2 .8 3 2.7 3 5.5" /></symbol>
   <symbol id="add" viewBox="0 0 24 24"><path d="M12 4.500v15M4.5 12h15" /></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="3.5" /><path d="M15.5 5A3 3 0 0 0 13 3.500H7A3.5 3.5 0 0 0 3.5 7v6A3 3 0 0 0 5 15.5" /></symbol>
+  <symbol id="dashboard" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9.5" rx="2" /><rect x="13.5" y="11" width="7" height="9.5" rx="2" /><path d="M14.5 5h5M4.5 19h5" /></symbol>
 </svg>

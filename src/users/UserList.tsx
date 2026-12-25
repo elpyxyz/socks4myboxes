@@ -11,11 +11,14 @@ interface Props {
 export function UserList({ state, onChange, onRemove }: Props) {
   if (state.users.length === 0) return <p className="text-text-muted">{withoutUsers(state)}</p>;
   return (
-    <ul className="-my-4 divide-y divide-border">
+    <ul>
       {state.users.map((name) => (
-        <li key={name} className="flex items-center gap-4 py-4 mobile:flex-wrap">
+        <li
+          key={name}
+          className="flex items-center gap-4 border-t border-border py-[0.9rem] last:pb-0 mobile:flex-wrap mobile:gap-y-2.5"
+        >
           <span
-            className="grid size-11 flex-none place-items-center rounded-new-control bg-surface-2 text-new-body-bold text-accent"
+            className="grid size-11 flex-none place-items-center rounded-new-control bg-surface-2 font-bold text-accent"
             aria-hidden="true"
           >
             {monogram(name)}

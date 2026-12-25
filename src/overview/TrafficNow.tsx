@@ -30,7 +30,9 @@ export function TrafficNow({ state, running }: { state: State; running: boolean 
 
   return (
     <Card title="Traffic" icon="total">
-      <div className={running ? "" : "opacity-50 grayscale"}>
+      <div
+        className={`rounded-new-control bg-surface-2 p-3 ${running ? "" : "opacity-50 grayscale"}`}
+      >
         <Chart
           canvas={canvas}
           shape="aspect-[120/17] min-h-[170px] w-full"
@@ -42,10 +44,12 @@ export function TrafficNow({ state, running }: { state: State; running: boolean 
           }
         />
       </div>
-      <div className="flex flex-wrap items-end gap-x-12 gap-y-3 mobile:gap-x-6">
+      <div className="flex flex-wrap items-end gap-x-12 gap-y-3 rounded-new-control bg-surface-2 p-3 mobile:gap-x-6">
         <div className="min-w-44 mobile:min-w-32">
           <Key color="bg-accent">Received{when}</Key>
-          <strong className="text-new-number mobile:text-new-number-phone">{amount(received)}</strong>
+          <strong className="text-new-number mobile:text-new-number-phone">
+            {amount(received)}
+          </strong>
         </div>
         <div className="min-w-44 mobile:min-w-32">
           <Key color="bg-accent-hover">Sent{when}</Key>
