@@ -60,6 +60,12 @@ def check_key(way: str, key: str) -> str:
             )
 
 
+def fingerprint_of(ssh_key: str) -> str:
+    """As ``ssh-keygen -lf`` shows it."""
+    digest = hashlib.sha256(_decoded(ssh_key.split()[1])).digest()
+    return f"SHA256:{base64.b64encode(digest).decode().rstrip('=')}"
+
+
 def _decoded(text: str) -> bytes:
     try:
         return base64.b64decode(text, validate=True)
@@ -93,6 +99,7 @@ _REPORT = {
     "users": int,
     "needs_login": bool,
     "local": bool,
+    "detailed": bool,
 }
 LONGEST_REPORTED_TEXT = 100
 
@@ -102,8 +109,10 @@ def check_report(data: dict) -> dict:
 
     A box that was taken over can send anything, so this is what it claims. Newer boxes
     also say who connects to what, unless they are set to send only totals. That is only
-    counted here and not kept.
+    counted here. See details.py for the rest.
     """
+    names = isinstance(data.get("users"), list) and data.get("report") != "totals"
+    data = data | {"detailed": names}
     if "user_count" in data:
         data = data | {"users": data["user_count"]}
     elif isinstance(data.get("users"), list):

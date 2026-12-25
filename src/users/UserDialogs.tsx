@@ -59,7 +59,13 @@ export function RemoveDialog({
     await onDone(`Removed ${name}`);
   }
   return (
-    <Dialog title={`Remove ${name}?`} action="Remove user" onSubmit={remove} onClose={onClose}>
+    <Dialog
+      title={`Remove ${name}?`}
+      action="Remove user"
+      danger
+      onSubmit={remove}
+      onClose={onClose}
+    >
       <p>Their login stops working and their open connections end now.</p>
       {last && <p>This is the last user. Without one, nobody can use the proxy.</p>}
     </Dialog>

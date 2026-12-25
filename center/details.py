@@ -1,0 +1,138 @@
+"""Who visited what, as boxes report it: checked here before it is stored.
+
+A box that was taken over can send anything, and strangers choose some of the text, such
+as the site that a program asks for. So all of it is shown only as text.
+"""
+
+import datetime
+import time
+
+VISITS_DAYS = 30
+TOTALS_DAYS = 365
+# For each box, so that one that was taken over cannot fill the disk.
+MOST_VISITS = 1_000_000
+MOST_TOTALS = 200_000
+
+_LONGEST_TEXT = 300
+_MOST_USERS = 1000
+_MOST_CONNECTIONS = 10_000
+_MOST_EVENTS = 2000  # as agreed with the boxes
+_MOST_DAYS = 50_000
+_KINDS = ("closed", "failed", "login")
+
+
+def day_of(moment: float) -> str:
+    """Such as "2026-12-24", in UTC as the boxes count."""
+    return datetime.datetime.fromtimestamp(moment, datetime.UTC).date().isoformat()
+
+
+def day_before(now: float, days: int) -> str:
+    return day_of(now - days * 24 * 60 * 60)
+
+
+def check_details(data: dict, now: float | None = None) -> dict | None:
+    """What a report says about users and sites, or None if it has only totals.
+
+    An entry that makes no sense is left out. Refusing the whole report would not help:
+    the box would send the same one again and again.
+    """
+    if data.get("report") == "totals" or not isinstance(data.get("users"), list):
+        return None
+    now = time.time() if now is None else now
+    names = data["users"][:_MOST_USERS]
+    users = [_text(name) for name in names if name and isinstance(name, str)]
+    known = set(users)
+    return {
+        "started": _count(data.get("started")),
+        "users": users,
+        "connections": _each(data, "connections", _MOST_CONNECTIONS, _connection),
+        "visits": _each(
+            data, "events", _MOST_EVENTS, lambda event: _visit(event, known, now)
+        ),
+        "traffic": _each(data, "traffic", _MOST_DAYS, lambda row: _traffic(row, now)),
+    }
+
+
+def _each(data: dict, name: str, most: int, check) -> list:
+    """The entries of a list that ``check`` does not refuse."""
+    entries = data.get(name)
+    good = []
+    for entry in entries[:most] if isinstance(entries, list) else []:
+        try:
+            good.append(check(entry))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return good
+
+
+def _connection(entry: dict) -> dict:
+    return {
+        "user": _user(entry["user"]),
+        "client": _text(entry["client"]),
+        "host": _text(entry["host"]),
+        "port": _count(entry["port"]),
+        "udp": entry["udp"] is True,
+        "started": _seconds(entry["started"]),
+        "sent": _count(entry["sent"]),
+        "received": _count(entry["received"]),
+    }
+
+
+def _visit(entry: dict, known: set[str], now: float) -> tuple:
+    """In the order of the columns in the database, after the box and its start."""
+    kind, user = entry["kind"], _user(entry["user"])
+    if kind not in _KINDS:
+        raise ValueError
+    if kind == "login" and user not in known:
+        user = ""  # it may be a password, typed in the wrong field
+    when = _seconds(entry["time"])
+    if when < now - VISITS_DAYS * 24 * 60 * 60:
+        raise ValueError
+    return (
+        _count(entry["id"]),
+        user,
+        kind,
+        _text(entry["target"]),
+        _text(entry["client"]),
+        _text(entry["detail"]),
+        _count(entry["sent"]),
+        _count(entry["received"]),
+        _seconds(entry["seconds"]),
+        min(when, now),  # one from the future would never be deleted
+    )
+
+
+def _traffic(entry: dict, now: float) -> tuple:
+    """In the order of the columns in the database, after the box."""
+    day = datetime.date.fromisoformat(entry["day"]).isoformat()
+    # The clock of the box can be a little ahead.
+    if not day_before(now, TOTALS_DAYS) <= day <= day_before(now, -1):
+        raise ValueError
+    counts = (_count(entry[name]) for name in ("opened", "sent", "received"))
+    return (day, _user(entry["user"]), *counts)
+
+
+def _user(name: str | None) -> str:
+    """ "" if there was no login."""
+    return "" if name is None else _text(name)
+
+
+def _text(value: str) -> str:
+    """Without characters that could hide or reorder what is shown."""
+    if not isinstance(value, str):
+        raise TypeError
+    return "".join(
+        char if char.isprintable() else "\ufffd" for char in value[:_LONGEST_TEXT]
+    )
+
+
+def _count(value: int) -> int:
+    if type(value) is not int or not 0 <= value < 2**53:
+        raise ValueError
+    return value
+
+
+def _seconds(value: float) -> float:
+    if type(value) not in (int, float) or not 0 <= value < 2**53:  # so not NaN either
+        raise ValueError
+    return float(value)

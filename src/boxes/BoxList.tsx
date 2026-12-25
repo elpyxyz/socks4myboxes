@@ -1,31 +1,7 @@
-import type { Box, Center, Report, Way } from "../api";
+import type { Box, Center } from "../api";
 import { Button } from "../components/Button";
-import { bytes, counted, duration } from "../format";
-
-const OVER: Record<Way, string> = {
-  https: "over HTTPS",
-  wireguard: "over WireGuard",
-  ssh: "over SSH",
-  tunnel: "over your SSH tunnel",
-};
-/** Boxes report every minute, so this is a few reports that did not come. */
-const QUIET_SECONDS = 180;
-
-/** The columns of numbers. On a phone each has its title above it instead. */
-const COLUMNS: {
-  title: string;
-  width: string;
-  value: (report: Report, now: number) => string | number;
-}[] = [
-  { title: "Running for", width: "w-28", value: ({ started }, now) => duration(now - started) },
-  { title: "Connections", width: "w-24 text-right", value: ({ open }) => open },
-  { title: "Users", width: "w-14 text-right", value: ({ users }) => users },
-  {
-    title: "Traffic",
-    width: "w-20 text-right",
-    value: ({ sent, received }) => bytes(sent + received),
-  },
-];
+import { placeOf } from "../places";
+import { COLUMNS, statusOf } from "./status";
 
 interface Props {
   center: Center;
@@ -73,18 +49,17 @@ interface RowProps {
 }
 
 function Row({ box, now, onNewCode, onRemove }: RowProps) {
-  const connected = box.seen !== null && now - box.seen < QUIET_SECONDS;
-  const color = connected ? "bg-good" : box.seen ? "bg-bad" : "bg-warn";
+  const { connected, color, text } = statusOf(box, now);
   return (
     <li className="flex items-center gap-6 border-t border-border py-3.5 last:pb-0 mobile:flex-wrap mobile:gap-y-3">
       <div className="min-w-0 flex-1 mobile:flex-none mobile:basis-full">
         <h3 className="flex items-center gap-2 text-new-large-bold">
           <span className={`size-2.5 flex-none rounded-full ${color}`} />
-          <span className="min-w-0 wrap-anywhere">{box.name}</span>
+          <a className="min-w-0 wrap-anywhere hover:underline" href={placeOf(box.id)}>
+            {box.name}
+          </a>
         </h3>
-        <p className="pl-[1.125rem] text-text-muted">
-          {connected ? `Connected ${OVER[box.way]}` : whyNot(box, now)}
-        </p>
+        <p className="pl-[1.125rem] text-text-muted">{text}</p>
       </div>
       {connected &&
         box.report &&
@@ -102,19 +77,10 @@ function Row({ box, now, onNewCode, onRemove }: RowProps) {
             New code
           </Button>
         )}
-        <Button look="small" aria-label={`Remove ${box.name}`} onClick={onRemove}>
+        <Button look="smallDanger" aria-label={`Remove ${box.name}`} onClick={onRemove}>
           Remove
         </Button>
       </div>
     </li>
   );
-}
-
-/** Why there is nothing to show of a box. */
-function whyNot({ way, joined, seen, code_expires }: Box, now: number): string {
-  const minutes = Math.ceil((code_expires - now) / 60);
-  const code = minutes > 0 ? ` Its code works for ${counted(minutes, "more minute")}.` : "";
-  if (seen) return `No report for ${duration(now - seen)}, ${OVER[way]}.${code}`;
-  if (joined) return `Has joined ${OVER[way]}. Its first report is on the way.${code}`;
-  return `Waiting for it to join ${OVER[way]}.${code || " Its code has run out."}`;
 }

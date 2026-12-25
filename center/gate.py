@@ -7,14 +7,15 @@ docs/control-center.md of the socks4mybox repository.
 
 import asyncio
 import functools
-import json
 import logging
 import re
 import time
 from http import HTTPStatus
 
-from .authority import Authority, AuthorityError, box_of
+from .authority import Authority, AuthorityError, box_of, end_of
 from .boxes import check_report, hash_code
+from .details import check_details
+from .network import seen_address
 from .store import Store
 from .web import MAX_BODY, HTTPError, answer_one, json_object, refusing, text
 
@@ -63,17 +64,21 @@ class Gate:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        box = box_of(writer.get_extra_info("peercert"))
+        certificate = writer.get_extra_info("peercert")
+        box = box_of(certificate)
+        address, *_ = writer.get_extra_info("peername")
+        connection = (seen_address(address), end_of(certificate)) if box else ("", 0.0)
         await answer_one(
             reader,
             writer,
-            functools.partial(self._route, box),
+            functools.partial(self._route, box, connection),
             max_body=MAX_REPORT if box else MAX_BODY,
         )
 
     async def _route(
         self,
         certified: tuple[int, int] | None,
+        connection: tuple[str, float],
         method: str,
         path: str,
         headers: dict[str, str],
@@ -92,9 +97,11 @@ class Gate:
 
         match method, path:
             case "POST", "/v1/report":
+                data = json_object(headers, body)
                 with refusing():
-                    report = check_report(json_object(headers, body))
-                self._store.save_report(box, time.time(), json.dumps(report))
+                    report = check_report(data)
+                self._store.save_report(box, time.time(), report, check_details(data))
+                self._store.save_connection(box, *connection)
                 return {}, None
             case "POST", "/v1/renew":
                 request = _request(json_object(headers, body))

@@ -1,4 +1,5 @@
 import { isCenter } from "../api";
+import { DeleteAllCard } from "../boxes/DeleteDetails";
 import { Tray } from "../components/Card";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
@@ -32,6 +33,11 @@ export function SettingsPage({ proxy }: { proxy: Proxy }) {
                 await proxy.check();
               }}
             />
+          </Tray>
+        )}
+        {center && (
+          <Tray>
+            <DeleteAllCard say={say} />
           </Tray>
         )}
         {!center && (

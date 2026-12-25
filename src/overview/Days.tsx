@@ -7,7 +7,7 @@ import { DAYS, dayName, lastDays } from "../days";
 import { bytes, counted } from "../format";
 
 /** The traffic of each of the last 30 days. */
-export function Days({ state }: { state: State }) {
+export function Days({ state }: { state: Pick<State, "now" | "days"> }) {
   const { canvas, size } = useCanvas();
   const [perStitch, setPerStitch] = useState(0);
   const [pointed, setPointed] = useState<number | null>(null); // an index in `days`
@@ -16,15 +16,14 @@ export function Days({ state }: { state: State }) {
 
   useLayoutEffect(() => {
     if (!size) return;
-    const traffic = (JSON.parse(drawing) as Day[]).map(
-      ({ sent, received }): Traffic => [sent, received],
-    );
+    const traffic = (JSON.parse(drawing) as Day[]).map(({ sent, received }): Traffic => [
+      sent,
+      received,
+    ]);
     // Two stitches a day where the chart is wide, so that they stay square.
     const { clientWidth, clientHeight } = canvas.current!;
     const wide = clientWidth / clientHeight > 45 / 17;
-    setPerStitch(
-      drawCloth(canvas.current!, wide ? traffic.flatMap((day) => [day, day]) : traffic),
-    );
+    setPerStitch(drawCloth(canvas.current!, wide ? traffic.flatMap((day) => [day, day]) : traffic));
   }, [canvas, size, drawing]);
 
   const times = [];

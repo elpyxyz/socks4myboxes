@@ -1,0 +1,245 @@
+"""Who visited what: what is stored, for how long, and how it is deleted."""
+
+import time
+import unittest
+
+from center.boxes import check_report
+from center.details import check_details, day_before
+from tests.test_center import SSH_KEY, WIREGUARD_KEY, CenterCase
+
+NOW = time.time()
+DAY = 24 * 60 * 60
+
+
+def event(number, **changed):
+    return {
+        "id": number, "kind": "closed", "client": "192.0.2.7:50311", "user": "alice",
+        "target": f"site{number}.example:443", "detail": "", "sent": 900, "received": 4100,
+        "seconds": 2.5, "time": NOW - 60,
+    } | changed  # fmt: skip
+
+
+def connection(**changed):
+    return {
+        "id": 7, "client": "192.0.2.7:50312", "user": "alice", "host": "open.example",
+        "port": 443, "ip": "203.0.113.9", "udp": False, "started": NOW - 9, "sent": 1,
+        "received": 2,
+    } | changed  # fmt: skip
+
+
+def total(days_ago=0, **changed):
+    return {
+        "day": day_before(NOW, days_ago), "user": "alice", "opened": 3, "sent": 10,
+        "received": 20,
+    } | changed  # fmt: skip
+
+
+def report(**changed):
+    return {
+        "report": "all", "version": "0.1.0", "started": int(NOW) - 1000, "opened": 9,
+        "open": 0, "sent": 1, "received": 2, "user_count": 2, "needs_login": True,
+        "local": False, "users": ["alice", "bob"], "connections": [], "events": [],
+        "dropped": 0, "traffic": [], "settings": {"anonymous": "local"},
+    } | changed  # fmt: skip
+
+
+class CheckTest(unittest.TestCase):
+    def visits(self, *events):
+        return check_details(report(events=list(events)), NOW)["visits"]
+
+    def test_what_makes_no_sense_is_left_out(self):
+        bad = [
+            None, [], {}, "x", event(1, id=-1), event(1, id=True), event(1, kind="other"),
+            event(1, target=None), event(1, time="now"), event(1, time=float("nan")),
+            event(1, sent=2**60), event(1, user=5), event(1, time=NOW - 31 * DAY),
+        ]  # fmt: skip
+        (kept,) = self.visits(*bad, event(2))
+        self.assertEqual(kept[0], 2)
+        rows = [None, total(day="soon"), total(400), total(-3), total(sent=-1), total()]
+        self.assertEqual(
+            check_details(report(traffic=rows), NOW)["traffic"],
+            [(day_before(NOW, 0), "alice", 3, 10, 20)],
+        )
+        odd = report(users=[5, None, "", "alice"], connections="x", events=3)
+        self.assertEqual(check_details(odd, NOW)["users"], ["alice"])
+
+    def test_text_cannot_hide_anything(self):
+        (visit,) = self.visits(event(1, target="a\u202eb\nc\ud800" + "x" * 1000))
+        self.assertTrue(visit[3].startswith("a\ufffdb\ufffdc\ufffdx"))
+        self.assertEqual(len(visit[3]), 300)
+
+    def test_the_name_of_a_refused_login_is_kept_only_if_it_is_a_user(self):
+        bob, secret, closed = self.visits(
+            event(1, kind="login", user="bob"),
+            event(2, kind="login", user="my password"),
+            event(3, user="removed since"),
+        )
+        self.assertEqual((bob[1], secret[1], closed[1]), ("bob", "", "removed since"))
+        self.assertNotIn("my password", str(secret))
+
+    def test_the_future_does_not_count(self):
+        (visit,) = self.visits(event(1, time=NOW + 900 * DAY))
+        self.assertEqual(visit[-1], NOW)
+
+    def test_only_totals(self):
+        self.assertIsNone(check_details(report(report="totals")))
+        self.assertIsNone(check_details({"users": 3}))
+        self.assertFalse(check_report(report(report="totals"))["detailed"])
+
+
+class DetailsTest(CenterCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.log_in()
+        await self.add()
+        await self.add("office", "https", "")
+        self.store.save_second_factor("SECRET", 0)
+        # The login from before took no second factor.
+        self.api._sessions = {
+            token: (ends, self.api._takes())
+            for token, (ends, _) in self.api._sessions.items()
+        }
+
+    def report(self, box=1, now=NOW, **changed):
+        data = report(**changed)
+        self.store.save_report(box, now, check_report(data), check_details(data, now))
+
+    def names(self, box=1):
+        return [user["name"] for user in self.store.details(box, NOW)["users"]]
+
+    async def visits(self, user="alice", before=0, box=1):
+        status, answer = await self.call(
+            "details/visits", {"box": box, "user": user, "before": before}
+        )
+        self.assertEqual(status, 200)
+        return answer
+
+    async def test_a_box_and_its_users(self):
+        self.report(
+            connections=[connection(), connection(user=None)],
+            traffic=[total(), total(3), total(40), total(user="bob")],
+        )
+        status, answer = await self.call("details", {"box": 1})
+        self.assertEqual(status, 200)
+        self.assertTrue(answer["stored"])
+        self.assertEqual(
+            answer["users"],
+            [
+                {"name": "alice", "open": 1, "sent": 20, "received": 40},
+                {"name": "bob", "open": 0, "sent": 10, "received": 20},
+                {"name": "", "open": 1, "sent": 0, "received": 0},
+            ],
+        )
+        self.assertEqual([day["sent"] for day in answer["days"]], [10, 20])
+        self.assertNotIn("example", str(answer))  # no sites
+        self.assertEqual((await self.call("details", {"box": 99}))[0], 404)
+
+    async def test_how_a_box_connects(self):
+        self.store.save_connection(1, "10.77.0.16", NOW)
+        home = (await self.call("details", {"box": 1}))[1]["connection"]
+        self.assertAlmostEqual(home.pop("added"), time.time(), delta=5)
+        self.assertEqual(
+            home,
+            {
+                "way": "wireguard", "host": "10.77.0.1", "address": "10.77.0.16",
+                "key": WIREGUARD_KEY, "certificate_ends": NOW,
+            },
+        )  # fmt: skip
+        await self.add("cabin", "ssh", SSH_KEY)
+        cabin = (await self.call("details", {"box": 3}))[1]["connection"]
+        self.assertRegex(cabin["key"], "^SHA256:[A-Za-z0-9+/]{43}$")
+
+    async def test_visited_sites_of_one_user_and_every_look_is_kept(self):
+        self.report(
+            connections=[connection()],
+            events=[*(event(n) for n in range(1, 106)), event(200, user="bob")],
+        )
+        self.report(events=[event(105), event(106)])  # 105 again
+        first = await self.visits()
+        self.assertEqual(first["connections"], [])  # gone with the second report
+        self.assertEqual(len(first["visits"]), 100)
+        self.assertEqual(first["visits"][0]["target"], "site106.example:443")
+        self.assertTrue(first["more"])
+        rest = await self.visits(before=first["visits"][-1]["number"])
+        self.assertEqual(len(rest["visits"]), 6)
+        self.assertFalse(rest["more"])
+        self.assertEqual((await self.visits(box=2))["visits"], [])
+        looks = (await self.call("details", {"box": 1}))[1]["looks"]
+        self.assertEqual([look["user"] for look in looks], ["alice"])
+
+    async def test_the_same_number_after_a_restart_is_another_one(self):
+        self.report(events=[event(1)])
+        self.report(events=[event(1)], started=int(NOW))
+        self.assertEqual(len((await self.visits())["visits"]), 2)
+
+    async def test_nothing_is_shown_or_stored_without_a_second_factor(self):
+        self.report(events=[event(1)])
+        self.store.save_second_factor("", 0)
+        self.report(events=[event(2)], users=["carol"])
+        self.cookie = ""
+        await self.log_in()
+        answer = (await self.call("details", {"box": 1}))[1]
+        del answer["connection"]
+        self.assertEqual(answer, {"users": [], "days": [], "looks": [], "stored": True})
+        look = {"box": 1, "user": "alice", "before": 0}
+        self.assertEqual((await self.call("details/visits", look))[0], 403)
+        self.assertEqual(self.names(), ["alice", "bob"])
+
+    async def test_after_a_switch_to_totals_the_details_stay(self):
+        self.report(events=[event(1)], connections=[connection()])
+        self.report(report="totals")
+        self.assertEqual(self.names(), ["alice", "bob"])
+        answer = await self.visits()
+        self.assertEqual((len(answer["visits"]), answer["connections"]), (1, []))
+
+    async def test_deleting_one_user(self):
+        both = [event(1), event(2, user="bob")]
+        self.report(events=both, traffic=[total(2), total(), total(2, user="bob")])
+        self.report(box=2, events=both)
+        await self.visits()
+        status, _ = await self.call("details/delete", {"box": 1, "user": "alice"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.names(), ["bob"])
+        self.assertEqual(self.names(2), ["alice", "bob"])
+        self.assertIsNone(self.store.details(1, NOW)["looks"][0]["user"])
+        # The box starts again and sends its last 30 days.
+        self.report(traffic=[total(2), total(), total(2, user="bob", sent=99)])
+        alice, bob = self.store.details(1, NOW)["users"]
+        self.assertEqual((alice["sent"], bob["sent"]), (0, 99))
+
+    async def test_deleting_all(self):
+        for box in (1, 2):
+            self.report(box=box, events=[event(1)], traffic=[total()])
+        bad = {"user": "alice"}
+        self.assertEqual((await self.call("details/delete", bad))[0], 400)
+        await self.call("details/delete", {"box": 1})
+        self.assertEqual((self.names(), self.names(2)), ([], ["alice", "bob"]))
+        await self.call("details/delete", {})
+        self.assertEqual(self.names(2), [])
+
+    async def test_deleted_details_are_gone_from_the_file(self):
+        self.report(events=[event(1, target="secret-site.example:443")])
+        with open(self.path, "rb") as file:
+            self.assertIn(b"secret-site", file.read())
+        await self.call("details/delete", {"box": 1})
+        with open(self.path, "rb") as file:
+            self.assertNotIn(b"secret-site", file.read())
+
+    async def test_removing_a_box_deletes_its_details(self):
+        self.report(events=[event(1)], traffic=[total()])
+        await self.visits()
+        await self.call("boxes/remove", {"id": 1})
+        self.report(events=[event(1)], traffic=[total()])  # was on its way
+        for table in ("visits", "totals", "looks"):
+            rows = self.store._db.execute(f"SELECT count(*) FROM {table}").fetchone()
+            self.assertEqual(rows[0], 0, table)
+
+    async def test_old_ones_are_deleted(self):
+        self.report(events=[event(1), event(2, user="bob")], traffic=[total()])
+        self.store.delete_old(NOW + 29 * DAY)
+        self.assertEqual(len((await self.visits())["visits"]), 1)
+        self.store.delete_old(NOW + 31 * DAY)
+        self.assertEqual((await self.visits())["visits"], [])
+        self.assertEqual(len(self.store.details(1, NOW)["days"]), 1)
+        self.store.delete_old(NOW + 367 * DAY)
+        self.assertEqual(self.store.details(1, NOW)["days"], [])

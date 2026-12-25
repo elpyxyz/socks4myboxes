@@ -91,18 +91,42 @@ export const CENTER_SITE: SitePage[] = [
     ],
   },
   {
+    name: "One box",
+    about: "Its connection, its users and its traffic. Click a box on the overview to get here.",
+    holds: [
+      "How the box is doing",
+      "How it reaches the control center: the way, the address, the key and the certificate",
+      "Each user, their open connections and their traffic",
+      "The last 30 days",
+      "When you looked last at whose visited sites",
+      "Dialogs to delete the details of one user or of the whole box",
+    ],
+    calls: ["GET /api/state", "POST /api/details", "POST /api/details/delete"],
+  },
+  {
+    name: "Visited sites",
+    about: "What one user of a box connected to. Only while the second factor is on.",
+    holds: [
+      "What the user has open",
+      "What ended, failed or was refused in the last 30 days, latest first",
+    ],
+    calls: ["GET /api/state", "POST /api/details/visits"],
+  },
+  {
     name: "Settings",
     hash: "settings",
     about: "What the control center itself can be set to.",
     holds: [
       "The password of the control center",
       "The second factor: whether logging in also takes a code from your phone",
+      "A dialog to delete the stored details of all boxes",
     ],
     calls: [
       "POST /api/password",
       "POST /api/second-factor/new",
       "POST /api/second-factor/on",
       "POST /api/second-factor/off",
+      "POST /api/details/delete",
     ],
   },
   {

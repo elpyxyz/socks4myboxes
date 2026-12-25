@@ -10,12 +10,16 @@
   --color-border: #2b313b;
   --color-text: #e8ebf0;
   --color-text-muted: #949cab;
-  --color-accent: #d57cf6;
-  --color-accent-hover: #ecb8fc;
-  --color-accent-ink: #2a0b36; /* text on the accent */
+  /* Red, where the web UI of a box and Subframe have purple, so that you see which of the
+     two you are in. What is wrong or cannot be undone is orange, to stand out from it. */
+  --color-accent: #ff4d57;
+  --color-accent-hover: #ff9a9f;
+  --color-accent-ink: #2b0508; /* text on the accent */
   --color-good: #3ccf7a;
-  --color-warn: #e8b339;
-  --color-bad: #f06a6a;
+  --color-warn: #f5d547;
+  --color-bad: #ffa24d;
+  --color-bad-hover: #ffc48a;
+  --color-bad-ink: #2b1400; /* text on it */
 
   --font-sans: "Funnel Sans", system-ui, sans-serif;
 
@@ -68,9 +72,9 @@
   font-weight: 300 800;
   font-display: swap;
   unicode-range:
-    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
-    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
-    U+2113, U+2C60-2C7F, U+A720-A7FF;
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
 }
 @font-face {
   font-family: "Funnel Sans";
@@ -78,9 +82,8 @@
   font-weight: 300 800;
   font-display: swap;
   unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
-    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
-    U+FEFF, U+FFFD;
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @layer base {

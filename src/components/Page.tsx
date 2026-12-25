@@ -13,7 +13,7 @@ const PAGES: { hash: string; title: string; icon: IconName }[] = [
   { hash: "users", title: "Users", icon: "users" },
   { hash: "settings", title: "Settings", icon: "settings" },
 ];
-/** The control center has pages for all boxes, none for a single one yet. */
+/** The control center has pages for all boxes. */
 const CENTER_PAGES = PAGES.filter(({ hash }) => hash === "" || hash === "settings");
 /** Used less, so on a phone it is not a tab but stays in the header. */
 const SITE_MAP: (typeof PAGES)[number] = { hash: "sitemap", title: "Site map", icon: "dashboard" };

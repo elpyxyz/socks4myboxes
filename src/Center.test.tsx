@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Box, Center } from "./api";
+import type { Box, Center, Details } from "./api";
 import { App } from "./App";
 
 // Stands in for center/api.py, after the login.
@@ -32,6 +32,29 @@ const TUNNEL = {
   center_endpoint: "control.example.com:51820",
 };
 const SSH = { server: "control.example.com", port: 2222, host_key: "ssh-ed25519 HOSTKEY" };
+const OPEN = {
+  client: "192.0.2.7:5000",
+  user: "alice",
+  host: "example.net",
+  port: 443,
+  udp: false,
+  started: NOW - 90,
+  sent: 1000,
+  received: 2000,
+};
+const visit = (number: number, changed = {}) => ({
+  number,
+  kind: "closed",
+  target: `site${number}.example:443`,
+  client: "192.0.2.7:4000",
+  detail: "",
+  sent: 1,
+  received: 1,
+  seconds: 5,
+  time: NOW - 100,
+  ...changed,
+});
+let details: Details;
 let center: Center;
 let loggedIn: boolean;
 let posted: { path: string; body: unknown }[];
@@ -68,6 +91,21 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
     case "/api/second-factor/off":
       center = { ...center, second_factor: path.endsWith("on") };
       return answer(200, {});
+    case "/api/details":
+      return answer(200, details);
+    case "/api/details/visits":
+      if (body.before) return answer(200, { connections: [], visits: [visit(1)], more: false });
+      return answer(200, {
+        connections: [OPEN],
+        visits: [
+          visit(9, { kind: "login", detail: "wrong login", target: "" }),
+          visit(8, { target: "<b>example.org</b>:443" }),
+        ],
+        more: true,
+      });
+    case "/api/details/delete":
+      details = { ...details, users: details.users.filter(({ name }) => name !== body.user) };
+      return answer(200, {});
     case "/api/boxes/code":
       return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
@@ -82,6 +120,27 @@ beforeEach(() => {
   location.hash = "";
   posted = [];
   loggedIn = true;
+  details = {
+    stored: true,
+    users: [
+      { name: "alice", open: 1, sent: 1e6, received: 2e6 },
+      { name: "a/b ü", open: 0, sent: 0, received: 0 },
+      { name: "", open: 0, sent: 5, received: 5 },
+    ],
+    days: [],
+    looks: [
+      { time: NOW - 5, user: "alice" },
+      { time: NOW - 9, user: null },
+    ],
+    connection: {
+      way: "wireguard",
+      host: "10.77.0.1",
+      address: "10.77.0.16",
+      key: "BOX-KEY=",
+      certificate_ends: NOW + 20 * 24 * 60 * 60,
+      added: NOW - 9000,
+    },
+  };
   center = { now: NOW, started: NOW - 9000, second_factor: false, boxes: [HOME] };
   vi.stubGlobal("fetch", vi.fn(fakeCenter));
 });
@@ -210,6 +269,7 @@ test("the control center has its own pages and site map", async () => {
   location.hash = "#sitemap";
   render(<App />);
   const map = within(await screen.findByRole("region", { name: "Site map" }));
+  map.getByRole("heading", { name: "Visited sites" });
   const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
   expect(links).toEqual(["#", "#settings", "#sitemap"]);
   expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
@@ -258,4 +318,83 @@ test("the second factor is set up with a code, and turned off with one", async (
     ["/api/second-factor/on", { code: "123456" }],
     ["/api/second-factor/off", { code: "654321" }],
   ]);
+});
+
+const reporting = (more = {}): Box => ({
+  ...HOME,
+  joined: true,
+  seen: NOW - 20,
+  report: { ...REPORT, detailed: true, ...more },
+});
+
+test("a box shows how it connects", async () => {
+  center = { ...center, boxes: [reporting()] };
+  location.hash = "#box-1";
+  render(<App />);
+  const card = within(await screen.findByRole("region", { name: "Connection" }));
+  for (const text of ["WireGuard, with HTTPS inside", "10.77.0.1:7443", "10.77.0.16", "BOX-KEY="])
+    card.getByText(text);
+  card.getByText("20 s ago");
+  card.getByText(/^Works until .* renews it by itself\.$/);
+});
+
+test("a box shows its users, and deletes the details of one", async () => {
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  expect((await screen.findByRole("link", { name: "home" })).getAttribute("href")).toBe("#box-1");
+  location.hash = "#box-1";
+  await screen.findByText("1 connection open, 3 MB in the last 30 days");
+  const links = screen.getAllByRole("link", { name: /^Visited sites of/ });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "#box-1/alice",
+    "#box-1/a%2Fb%20%C3%BC",
+    "#box-1/",
+  ]);
+  screen.getByText(/, alice$/);
+  screen.getByText(/, deleted since$/);
+  fireEvent.click(screen.getByRole("button", { name: "Delete details of alice" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete details" }));
+  await screen.findByText("Deleted the details of alice");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
+  expect(posted.filter(({ path }) => path === "/api/details/delete")).toEqual([
+    { path: "/api/details/delete", body: { box: 1, user: "alice" } },
+  ]);
+});
+
+test("a box says why it has no names", async () => {
+  location.hash = "#box-1";
+  center.boxes = [reporting({ detailed: false })];
+  const { unmount } = render(<App />);
+  await screen.findByText(/not stored or shown while your second factor is off/);
+  unmount();
+  center.second_factor = true;
+  render(<App />);
+  await screen.findByText(/sends only totals.* is still stored until you delete it/);
+  expect(screen.queryByRole("heading", { name: "The last 30 days" })).toBeNull();
+});
+
+test("visited sites are asked for once, and shown as text", async () => {
+  location.hash = "#box-1/a%2Fb%20%C3%BC";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByText("<b>example.org</b>:443, open for 5 s");
+  screen.getByText("example.net:443, open for 1 min");
+  screen.getByText("Wrong username or password");
+  fireEvent.click(screen.getByRole("button", { name: "Show older" }));
+  await screen.findByText(/^site1\.example/);
+  expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  expect(posted.map(({ body }) => body)).toEqual([
+    { box: 1, user: "a/b ü", before: 0 },
+    { box: 1, user: "a/b ü", before: 8 },
+  ]);
+});
+
+test("the details of all boxes are deleted in the settings", async () => {
+  location.hash = "#settings";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete details of all boxes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete details" }));
+  await screen.findByText("Deleted the details of all boxes");
+  expect(posted).toEqual([{ path: "/api/details/delete", body: {} }]);
 });

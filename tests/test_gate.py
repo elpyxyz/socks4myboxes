@@ -21,6 +21,7 @@ REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
 }  # fmt: skip
+KEPT = REPORT | {"detailed": False}
 
 
 class Box:
@@ -107,21 +108,45 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(home["report"])
         self.assertEqual(await self.report(self.box, more="from a newer box"), 200)
         (home,) = self.store.boxes()
-        self.assertEqual(home["report"], REPORT)
+        self.assertEqual(home["report"], KEPT)
         self.assertAlmostEqual(home["seen"], time.time(), delta=5)
 
-    async def test_of_a_detailed_report_only_the_totals_are_kept(self):
-        """As boxes send it once they say who connects to what."""
+    async def test_it_knows_how_a_box_connects(self):
         await self.join(self.box)
-        connection = {"client": "192.0.2.7:50312", "user": "alice", "host": "x" * 1000}
-        details = {"users": ["alice", "bob"], "connections": [connection] * 100}
-        status, _ = await self.ask(
-            "report", without(REPORT, "open") | details, self.box
+        self.assertIsNone(self.store.connection(1)["certificate_ends"])
+        with mock.patch("center.gate.seen_address", lambda address: f"from {address}"):
+            await self.report(self.box)
+        connection = self.store.connection(1)
+        self.assertEqual(connection["address"], "from 127.0.0.1")
+        month = authority.BOX_DAYS * 24 * 60 * 60
+        self.assertAlmostEqual(
+            connection["certificate_ends"], time.time() + month, delta=60
         )
-        self.assertEqual(status, 200)
+        await self.report(self.box)
+        self.assertEqual(self.store.connection(1)["address"], "")  # says nothing
+
+    async def test_details_are_stored_only_with_a_second_factor(self):
+        await self.join(self.box)
+        now = time.time()
+        event = {
+            "id": 1, "kind": "closed", "client": "192.0.2.7:50311", "user": "alice",
+            "target": "example.org:443", "detail": "", "sent": 9, "received": 4,
+            "seconds": 2.5, "time": now - 5,
+        }  # fmt: skip
+        details = {"users": ["alice", "bob"], "connections": [], "events": [event]}
+        report = without(REPORT, "open") | details
+        self.assertEqual((await self.ask("report", report, self.box))[0], 200)
         self.assertEqual(
-            self.store.boxes()[0]["report"], REPORT | {"users": 2, "open": 100}
+            self.store.boxes()[0]["report"],
+            KEPT | {"users": 2, "open": 0, "detailed": True},
         )
+        self.assertEqual(self.store.details(1, now)["users"], [])
+        self.store.save_second_factor("SECRET", 0)
+        self.assertEqual((await self.ask("report", report, self.box))[0], 200)
+        names = [user["name"] for user in self.store.details(1, now)["users"]]
+        self.assertEqual(names, ["alice", "bob"])
+        (visit,) = self.store.visits(1, "alice", now, 0, 10)["visits"]
+        self.assertEqual(visit["target"], "example.org:443")
 
     async def test_reports_may_count_the_users_and_name_none(self):
         """As a box sends it that is set to send only totals, and then everything."""
@@ -129,7 +154,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         totals = without(REPORT, "users") | {"report": "totals", "user_count": 3}
         status, _ = await self.ask("report", totals, self.box)
         self.assertEqual(status, 200)
-        self.assertEqual(self.store.boxes()[0]["report"], REPORT)
+        self.assertEqual(self.store.boxes()[0]["report"], KEPT)
         everything = totals | {
             "report": "all", "users": ["alice", "bob"], "user_count": 2, "connections": [],
             "open": 0,
@@ -137,7 +162,8 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         status, _ = await self.ask("report", everything, self.box)
         self.assertEqual(status, 200)
         self.assertEqual(
-            self.store.boxes()[0]["report"], REPORT | {"users": 2, "open": 0}
+            self.store.boxes()[0]["report"],
+            KEPT | {"users": 2, "open": 0, "detailed": True},
         )
 
     async def test_strangers_cannot_send_much(self):
@@ -156,7 +182,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.report(self.other), 200)
         home, office = self.store.boxes()
         self.assertIsNone(home["report"])
-        self.assertEqual(office["report"], REPORT)
+        self.assertEqual(office["report"], KEPT)
 
     async def test_a_code_is_good_for_one_key(self):
         self.assertEqual(await self.join(self.box), 200)
