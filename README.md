@@ -131,8 +131,8 @@ show each other a certificate. The dashboard is not on that port. There are four
 - **SSH.** The port stays closed. The dialog gives you a command that makes a key on the box,
   asks for the public one, and then shows the commands that set up a systemd service there. The
   service keeps the box logged in to the control center's SSH port. That login leads to port
-  7443 and nowhere else: it has no shell, no commands and no passwords. Removing or adding such
-  a box interrupts the others for a few seconds.
+  7443 and nowhere else: it has no shell, no commands and no passwords. Removing such a box
+  interrupts the others that use SSH for a few seconds.
 - **My own SSH tunnel.** The port stays closed. The dialog shows the `-L` option for the ssh
   command that you already run on the box.
 
