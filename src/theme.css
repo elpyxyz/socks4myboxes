@@ -11,15 +11,17 @@
   --color-text: #e8ebf0;
   --color-text-muted: #949cab;
   /* Red, where the web UI of a box and Subframe have purple, so that you see which of the
-     two you are in. What is wrong or cannot be undone is orange, to stand out from it. */
+     two you are in. A button for what cannot be undone is a darker red.
+     What is wrong is written in a lighter one, as the dark one is hard to read. */
   --color-accent: #ff4d57;
   --color-accent-hover: #ff9a9f;
   --color-accent-ink: #2b0508; /* text on the accent */
   --color-good: #3ccf7a;
   --color-warn: #f5d547;
-  --color-bad: #ffa24d;
-  --color-bad-hover: #ffc48a;
-  --color-bad-ink: #2b1400; /* text on it */
+  --color-bad: #ff8a90;
+  --color-danger: #a81e2b;
+  --color-danger-hover: #c62a38;
+  --color-danger-ink: #ffffff; /* text on it */
 
   --font-sans: "Funnel Sans", system-ui, sans-serif;
 

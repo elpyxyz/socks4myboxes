@@ -97,7 +97,8 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
     case "/api/details":
       return answer(200, details);
     case "/api/details/visits":
-      if (body.before) return answer(200, { connections: [], visits: [visit(1)], more: false });
+      if (body.before)
+        return answer(200, { connections: [], visits: [visit(1)], more: false, total: 21 });
       return answer(200, {
         connections: [OPEN],
         visits: [
@@ -105,6 +106,7 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
           visit(8, { target: "<b>example.org</b>:443" }),
         ],
         more: true,
+        total: 21,
       });
     case "/api/details/delete":
       details = { ...details, users: details.users.filter(({ name }) => name !== body.user) };
@@ -200,18 +202,21 @@ test("the control center lists its boxes, and what is with each", async () => {
   expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
 });
 
-test("adding a box shows once what to enter on it", async () => {
+test("adding a box shows once what to run on it, and when it has joined", async () => {
   const dialog = await openAdd();
   type(dialog.getByLabelText("Name"), "office");
-  fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
-  await screen.findByRole("heading", { name: "Join code for office" });
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect office" });
   expect(document.querySelector("pre")!.textContent).toBe(
-    "CONTROL_CENTER_HOST=control.example.com\n" +
-      "CONTROL_CENTER_PORT=7443\nCONTROL_CENTER_JOIN_CODE=s4mb1-AAAA\n",
+    "CONTROL_CENTER_HOST=control.example.com CONTROL_CENTER_PORT=7443 \\\n" +
+      "CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n./deploy/install.sh\n",
   );
   expect(posted).toEqual([
     { path: "/api/boxes/add", body: { name: "office", way: "https", key: "" } },
   ]);
+  screen.getByText(/^Waiting for office/);
+  center.boxes = center.boxes.map((box) => ({ ...box, code_expires: 0 }));
+  await screen.findByText("office has joined.", {}, { timeout: 3000 });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   screen.getByRole("button", { name: "Remove office" });
@@ -225,17 +230,16 @@ test("each way to connect asks for what it needs", async () => {
   dialog.getByText("-L 172.17.0.1:7443:127.0.0.1:7443");
   fireEvent.click(dialog.getByRole("radio", { name: "WireGuard" }));
   type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
-  fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
-  await screen.findByRole("heading", { name: "Tunnel for office" });
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect office" });
   expect(posted[0]!.body).toEqual({ name: "office", way: "wireguard", key: "a key" });
-  screen.getByText(
-    "sudo ./deploy/wireguard.sh --address 10.77.0.16 --center-address 10.77.0.1 " +
-      "--center-key KEY= --center-endpoint control.example.com:51820",
+  expect(document.querySelector("pre")!.textContent).toBe(
+    "sudo ./deploy/wireguard.sh --address 10.77.0.16 \\\n" +
+      "  --center-address 10.77.0.1 --center-key KEY= \\\n" +
+      "  --center-endpoint control.example.com:51820 && \\\n" +
+      "CONTROL_CENTER_HOST=control.example.com CONTROL_CENTER_PORT=7443 \\\n" +
+      "CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n./deploy/install.sh\n",
   );
-  expect(screen.queryByText(/s4mb1/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  await screen.findByText(/s4mb1-AAAA/);
-  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
 });
 
 test("a box that uses SSH gets a service that keeps it logged in", async () => {
@@ -243,21 +247,19 @@ test("a box that uses SSH gets a service that keeps it logged in", async () => {
   type(dialog.getByLabelText("Name"), "garage");
   fireEvent.click(dialog.getByRole("radio", { name: "SSH" }));
   type(dialog.getByLabelText("SSH public key of the box"), "ssh-ed25519 KEY");
-  fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
-  await screen.findByRole("heading", { name: "SSH login for garage" });
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect garage" });
   const script = document.querySelector("pre")!.textContent;
   expect(script).toContain("\ncenter ssh-ed25519 HOSTKEY\n");
   expect(script).toContain("-p 2222 \\\n");
   expect(script).toContain("-L 172.17.0.1:7443:127.0.0.1:7443 boxes@control.example.com\n");
-  expect(screen.queryByText(/s4mb1/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  await screen.findByText(/s4mb1-AAAA/);
+  expect(script).toMatch(/CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n\.\/deploy\/install\.sh\n$/);
 });
 
 test("a box that is refused keeps the dialog open, and says why", async () => {
   const dialog = await openAdd();
   type(dialog.getByLabelText("Name"), "home");
-  fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
   await dialog.findByText("There is already a box “home”.");
 });
 
@@ -394,12 +396,22 @@ test("visited sites are asked for once, and shown as text", async () => {
   await screen.findByText("<b>example.org</b>:443, open for 5 s");
   screen.getByText("example.net:443, open for 1 min");
   screen.getByText("Wrong username or password");
-  fireEvent.click(screen.getByRole("button", { name: "Show older" }));
+  screen.getByText("1 to 2 of 21");
+  fireEvent.click(screen.getByRole("button", { name: "Older" }));
   await screen.findByText(/^site1\.example/);
-  expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  screen.getByText("21 to 21 of 21");
+  expect(screen.queryByText(/^example\.net/)).toBeNull(); // open now, so on the first page
+  const older = screen.getByRole("button", { name: "Older" });
+  expect(older.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Newer" }));
+  await screen.findByText(/^example\.net/);
+  type(screen.getByLabelText("Per page"), "100");
+  await waitFor(() => expect(posted).toHaveLength(4));
   expect(posted.map(({ body }) => body)).toEqual([
-    { box: 1, user: "a/b ü", before: 0 },
-    { box: 1, user: "a/b ü", before: 8 },
+    { box: 1, user: "a/b ü", most: 20, before: 0 },
+    { box: 1, user: "a/b ü", most: 20, before: 8 },
+    { box: 1, user: "a/b ü", most: 20, before: 0 },
+    { box: 1, user: "a/b ü", most: 100, before: 0 },
   ]);
 });
 

@@ -40,7 +40,7 @@ WRONG_PASSWORDS_IN_TOTAL = 100
 # Only somebody who knows the password can try codes, so few are enough for all together.
 WRONG_CODES = 5
 WRONG_CODES_SECONDS = 15 * 60
-VISITS_AT_ONCE = 100
+VISITS_AT_ONCE = (20, 50, 100)
 
 
 class Api:
@@ -278,9 +278,10 @@ class Api:
                 "shown without it.",
             )
         box, before = number(data, "box"), number(data, "before")
-        answer = self._store.visits(
-            box, text(data, "user"), time.time(), before, VISITS_AT_ONCE
-        )
+        most = number(data, "most")
+        if most not in VISITS_AT_ONCE:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "Choose 20, 50 or 100 entries.")
+        answer = self._store.visits(box, text(data, "user"), time.time(), before, most)
         log.info("visited sites of one user of box %d were looked at", box)
         return answer
 

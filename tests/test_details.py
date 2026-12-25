@@ -117,9 +117,9 @@ class DetailsCase(CenterCase):
     def names(self, box=1):
         return [user["name"] for user in self.store.details(box, NOW)["users"]]
 
-    async def visits(self, user="alice", before=0, box=1):
+    async def visits(self, user="alice", before=0, box=1, most=100):
         status, answer = await self.call(
-            "details/visits", {"box": box, "user": user, "before": before}
+            "details/visits", {"box": box, "user": user, "before": before, "most": most}
         )
         self.assertEqual(status, 200)
         return answer
@@ -175,6 +175,11 @@ class DetailsTest(DetailsCase):
         rest = await self.visits(before=first["visits"][-1]["number"])
         self.assertEqual(len(rest["visits"]), 6)
         self.assertFalse(rest["more"])
+        self.assertEqual((first["total"], rest["total"]), (106, 106))
+        short = await self.visits(most=20)
+        self.assertEqual(short["visits"], first["visits"][:20])
+        asked = {"box": 1, "user": "alice", "before": 0, "most": 10**6}
+        self.assertEqual((await self.call("details/visits", asked))[0], 400)
         self.assertEqual((await self.visits(box=2))["visits"], [])
         looks = (await self.call("details", {"box": 1}))[1]["looks"]
         self.assertEqual([look["user"] for look in looks], ["alice"])

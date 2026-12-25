@@ -507,11 +507,16 @@ class Store:
                     "SELECT 1 FROM looks WHERE box = ?2 AND user = ?3 AND time > ?4)",
                     (now, box, user, now - ONE_LOOK_SECONDS),
                 )
+        since = now - VISITS_DAYS * 24 * 60 * 60
+        (total,) = self._db.execute(
+            "SELECT count(*) FROM visits WHERE box = ? AND user = ? AND time >= ?",
+            (box, user, since),
+        ).fetchone()
         visits = self._db.execute(
             "SELECT number, kind, target, client, detail, sent, received, seconds, time "
             "FROM visits WHERE box = ? AND user = ? AND number < ? AND time >= ? "
             "ORDER BY number DESC LIMIT ?",
-            (box, user, before or 2**62, now - VISITS_DAYS * 24 * 60 * 60, most + 1),
+            (box, user, before or 2**62, since, most + 1),
         ).fetchall()
         return {
             "connections": [
@@ -521,6 +526,7 @@ class Store:
             ],
             "visits": _rows(visits[:most]),
             "more": len(visits) > most,
+            "total": total,
         }
 
     def delete_details(self, now: float, box: int | None, user: str | None) -> None:

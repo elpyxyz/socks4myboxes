@@ -17,7 +17,9 @@ export function Line({ color = "", what, more, when, children }: Props) {
         <p className={`wrap-anywhere ${color}`}>{what}</p>
         <p className="wrap-anywhere text-new-small text-text-muted">{more}</p>
       </div>
-      <time className="max-w-32 flex-none text-right text-new-small text-text-muted">{when}</time>
+      <time className="flex-none text-right phone:max-w-32 text-new-small text-text-muted">
+        {when}
+      </time>
       {children}
     </li>
   );

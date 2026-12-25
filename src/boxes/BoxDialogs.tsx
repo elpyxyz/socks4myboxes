@@ -5,8 +5,14 @@ import { Button } from "../components/Button";
 import { Dialog, valueOf } from "../components/Dialog";
 import { Icon } from "../components/Icon";
 import { PLAIN, TextField } from "../components/TextField";
-import { keepLoggedIn, MAKE_KEY } from "./ssh";
+import { joinCommand } from "./join";
+import { MAKE_KEY } from "./ssh";
 import { FORWARD, PORT, WAYS } from "./ways";
+
+/** For a box that has no proxy yet. */
+const GET_PROXY = "git clone https://github.com/elpyxyz/socks4mybox && cd socks4mybox";
+/** Run on the box. Makes its key, or shows the one it has. */
+const WIREGUARD_KEY = "sudo ./deploy/wireguard.sh";
 
 interface Props {
   onClose: () => void;
@@ -25,7 +31,7 @@ export function AddDialog({ onCode, onClose }: WithCode) {
   }
 
   return (
-    <Dialog title="Add box" action="Get join code" onSubmit={add} onClose={onClose} tall>
+    <Dialog title="Add box" action="Next" onSubmit={add} onClose={onClose} tall>
       <TextField label="Name" name="name" maxLength={40} {...PLAIN} />
       <fieldset className="grid auto-rows-fr gap-2">
         <legend className="mb-1.5">How it connects</legend>
@@ -67,32 +73,13 @@ function Needs({ way }: { way: Way }) {
           <CopyButton text={FORWARD} />
         </div>
         <p className="text-new-small text-text-muted">
-          172.17.0.1 is the box, as Docker sees it. Without Docker, write 127.0.0.1 there and in the
-          settings that follow.
+          172.17.0.1 is the box, as the proxy sees it from its container.
         </p>
       </div>
     );
   if (way === "wireguard")
-    return (
-      <div className="grid gap-1.5">
-        <TextField label="WireGuard public key of the box" name="key" maxLength={1000} {...PLAIN} />
-        <p className="text-new-small text-text-muted">
-          sudo ./deploy/wireguard.sh on the box shows it. The private key stays there.
-        </p>
-      </div>
-    );
-  if (way === "ssh")
-    return (
-      <div className="grid gap-1.5">
-        <TextField label="SSH public key of the box" name="key" maxLength={1000} {...PLAIN} />
-        <div className="flex items-center gap-2">
-          <p className="flex-1 text-new-small text-text-muted">
-            Copy the command that makes it. The private key stays on the box.
-          </p>
-          <CopyButton text={MAKE_KEY} />
-        </div>
-      </div>
-    );
+    return <KeyField label="WireGuard public key of the box" command={WIREGUARD_KEY} />;
+  if (way === "ssh") return <KeyField label="SSH public key of the box" command={MAKE_KEY} />;
   return (
     <p className="text-text-muted">
       The box connects to port {PORT} of this server over the internet. Both sides show each other a
@@ -101,77 +88,42 @@ function Needs({ way }: { way: Way }) {
   );
 }
 
-/** Whether there is something to set up on the box before it can use the code. */
-export const needsSetUp = ({ tunnel, ssh }: Invitation) => !!(tunnel || ssh);
-
-/** Before the code, for a box that joins through WireGuard or SSH. */
-export function SetUpDialog({
-  name,
-  invitation: { tunnel, ssh },
-  onNext,
-  onClose,
-}: Props & { name: string; invitation: Invitation; onNext: () => void }) {
+/** A key that the box makes, with the command for that. */
+function KeyField({ label, command }: { label: string; command: string }) {
   return (
-    <Dialog
-      title={tunnel ? `Tunnel for ${name}` : `SSH login for ${name}`}
-      action="Next"
-      onSubmit={async () => onNext()}
-      onClose={onClose}
-      tall
-    >
-      {tunnel && (
-        <>
-          <p>
-            First connect the box to the private network. Run this in the proxy’s folder on the box.
-          </p>
-          <ToCopy
-            text={`sudo ./deploy/wireguard.sh --address ${tunnel.address} --center-address ${tunnel.center_address} --center-key ${tunnel.center_key} --center-endpoint ${tunnel.center_endpoint}`}
-          />
-          <p className="text-text-muted">
-            Only traffic to the control center goes through the tunnel. The box reaches nothing else
-            there, and no other box.
-          </p>
-        </>
-      )}
-      {ssh && (
-        <>
-          <p>
-            First let the box log in here. Run this on it. It sets up a service that stays
-            connected.
-          </p>
-          <ToCopy text={keepLoggedIn(ssh)} />
-          <p className="text-text-muted">
-            The box can only report through this login. It cannot run commands or reach anything
-            else on this server.
-          </p>
-          <p className="text-new-small text-text-muted">
-            It needs systemd. 172.17.0.1 is the box, as Docker sees it. Without Docker, write
-            127.0.0.1 there and in the settings that follow.
-          </p>
-        </>
-      )}
-    </Dialog>
+    <div className="grid gap-1.5">
+      <TextField label={label} name="key" maxLength={1000} {...PLAIN} />
+      <div className="flex items-center gap-2">
+        <p className="flex-1 text-new-small text-text-muted">
+          Copy the command that shows it, and run it on the box. The private key stays there.
+        </p>
+        <CopyButton text={command} />
+      </div>
+    </div>
   );
 }
 
-/** The only time a code is shown. */
-export function CodeDialog({
+/** The only time a code is shown, in the command that uses it. */
+export function JoinDialog({
   name,
-  invitation: { code, host },
+  invitation,
+  joined,
   onClose,
-}: Props & { name: string; invitation: Invitation }) {
-  const settings = `CONTROL_CENTER_HOST=${host}
-CONTROL_CENTER_PORT=${PORT}
-CONTROL_CENTER_JOIN_CODE=${code}
-`;
+}: Props & { name: string; invitation: Invitation; joined: boolean }) {
   return (
-    <Dialog title={`Join code for ${name}`} action="Done" onClose={onClose} tall>
-      <p>On the box, put these lines into the proxy’s .env file in place of the ones there.</p>
-      <ToCopy text={settings} />
-      <p>Then run ./deploy/run.sh there. The box joins and shows up here within a minute.</p>
-      <p className="text-text-muted">
-        The code works once, for 15 minutes, and is not shown again. If you lose it, or the time
-        runs out, get another one with New code.
+    <Dialog title={`Connect ${name}`} action="Done" onClose={onClose} tall>
+      <p>Run this on the box, in the folder of the proxy. It also updates the proxy.</p>
+      <ToCopy text={joinCommand(invitation)} />
+      <p className="flex items-center gap-2" role="status">
+        <span className={`size-2.5 flex-none rounded-full ${joined ? "bg-good" : "bg-warn"}`} />
+        {joined ? `${name} has joined.` : `Waiting for ${name} to join.`}
+      </p>
+      <p className="text-new-small text-text-muted">
+        No proxy on it yet? Run this first, and then the command above:
+        <code className="mt-1 block font-sans text-text wrap-anywhere">{GET_PROXY}</code>
+      </p>
+      <p className="text-new-small text-text-muted">
+        The command works once, for 15 minutes, and is not shown again. New code gives you another.
       </p>
     </Dialog>
   );

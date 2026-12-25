@@ -54,9 +54,10 @@ Leave that running, open <http://localhost:8090> and log in. Later you can use
 an app on your phone. Until it is on, the control center does not store who visited what.
 
 **4. Add a box.** Choose **Add box**, give it a name and pick
-[how it connects](#how-a-box-connects). The page then shows what to do on the box, and a join code
-that works once, for 15 minutes. The box needs SOCKS4MyBOX installed with Docker. It shows up as
-connected within a minute.
+[how it connects](#how-a-box-connects). The page then shows one command to run on the box, in the
+folder of the proxy, and says when the box has joined. The command works once, for 15 minutes. It
+also gets the newest version of the proxy, or installs it if the box has none yet. If Docker needs
+`sudo` on the box, put `sudo` in front of `CONTROL_CENTER_HOST`.
 
 ## What is on each page
 
@@ -130,6 +131,11 @@ and both sides show each other a certificate.
 | **WireGuard** | you want port 7443 closed to the internet | nothing more |
 | **SSH** | the box can only get out over SSH | open TCP port 2222 |
 | **My own SSH tunnel** | you already keep one running from the box | nothing more |
+
+For WireGuard and SSH, **Add box** first asks for a public key, and has the command that shows it on
+the box. If you run the proxy without Docker, its own
+[guide](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md) says how it joins.
+For SSH, write 127.0.0.1 there in place of 172.17.0.1.
 
 The SSH login for boxes is not the one that you manage the server with. It leads to port 7443 and
 nowhere else: it has no shell, no commands and no passwords. Removing a box that uses it interrupts
@@ -282,7 +288,7 @@ Where things are:
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so
 code exported from there fits in. The colors differ on purpose: the dashboard is red and a box's
-own web UI is purple, so that you see which one you are in. What cannot be undone is orange.
+own web UI is purple, so that you see which one you are in. Buttons for what cannot be undone are a darker red.
 
 ## Packages
 
