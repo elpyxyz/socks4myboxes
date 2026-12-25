@@ -273,8 +273,7 @@ class Api:
         answer = self._store.visits(
             box, text(data, "user"), time.time(), before, VISITS_AT_ONCE
         )
-        if not before:
-            log.info("visited sites of one user of box %d were looked at", box)
+        log.info("visited sites of one user of box %d were looked at", box)
         return answer
 
     def _delete_details(self, data: dict) -> None:

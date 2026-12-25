@@ -66,16 +66,20 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         now = time.time()
         self.store.add_box(name, "https", "", now, hash_secret(secret), now + seconds)
 
-    async def ask(self, path, data=None, box=None, host="127.0.0.1"):
-        """Return the status and the body. Checks the server as a box does."""
+    async def connect(self, box=None, host="127.0.0.1"):
+        """Checks the server as a box does."""
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         tls.load_verify_locations(cadata=self.authority.pem)
         if box:
             tls.load_cert_chain(box.file, box.key)
-        body = b"" if data is None else json.dumps(data).encode()
-        reader, writer = await asyncio.open_connection(
+        return await asyncio.open_connection(
             "127.0.0.1", self.port, ssl=tls, server_hostname=host
         )
+
+    async def ask(self, path, data=None, box=None, host="127.0.0.1"):
+        """Return the status and the body."""
+        body = b"" if data is None else json.dumps(data).encode()
+        reader, writer = await self.connect(box, host)
         writer.write(
             f"{'GET' if data is None else 'POST'} /v1/{path} HTTP/1.0\r\n"
             f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
@@ -169,6 +173,48 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     async def test_strangers_cannot_send_much(self):
         status, _ = await self.ask("join", {"secret": "x" * 20_000})
         self.assertEqual(status, 413)
+
+    async def test_a_removed_box_cannot_send_much_either(self):
+        await self.join(self.box)
+        self.store.remove_box(1)
+        self.assertEqual(await self.report(self.box, more="x" * 20_000), 413)
+
+    async def test_a_box_gets_one_answer_at_a_time(self):
+        await self.join(self.box)
+        reader, writer = await self.connect(self.box)
+        self.addCleanup(writer.close)
+        body = json.dumps(REPORT).encode()
+        writer.write(
+            b"POST /v1/report HTTP/1.0\r\nContent-Type: application/json\r\n"
+            b"Content-Length: %d\r\n\r\n" % len(body)
+        )
+        await asyncio.sleep(0.2)
+        self.assertEqual(await self.report(self.box), 429)
+        writer.write(body)
+        self.assertIn(b" 200 ", await reader.readline())
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_silent_strangers_take_up_only_so_many_places(self):
+        with mock.patch("center.gate.PLACES", 2, create=True):
+            gate = Gate(self.store, self.authority, ["127.0.0.1"])
+        self.port = await gate.start("127.0.0.1", 0)
+        self.addCleanup(gate.close)
+        silent = [
+            await asyncio.open_connection("127.0.0.1", self.port) for _ in range(2)
+        ]
+        waiting = asyncio.create_task(self.ask("ca"))
+        done, _ = await asyncio.wait([waiting], timeout=0.5)
+        self.assertFalse(done)
+        for _, writer in silent:
+            writer.close()
+        self.assertEqual((await waiting)[0], 200)
+
+    async def test_strangers_have_to_be_quick(self):
+        with mock.patch("center.gate.STRANGER_TIMEOUT", 0.2, create=True):
+            reader, writer = await self.connect()
+            self.addCleanup(writer.close)
+            async with asyncio.timeout(3):
+                self.assertEqual(await reader.read(), b"")
 
     async def test_the_server_has_all_its_names_and_no_others(self):
         self.assertEqual((await self.ask("ca", host="control.example.com"))[0], 200)

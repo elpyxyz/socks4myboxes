@@ -6,9 +6,12 @@ docs/control-center.md of the socks4mybox repository.
 """
 
 import asyncio
+import contextlib
 import functools
 import logging
 import re
+import socket
+import ssl
 import time
 from http import HTTPStatus
 
@@ -17,11 +20,17 @@ from .boxes import check_report, hash_secret
 from .details import check_details
 from .network import seen_address
 from .store import Store
-from .web import MAX_BODY, HTTPError, answer_one, json_object, refusing, text
+from .web import HTTPError, answer_one, json_object, refusing, text
 
 log = logging.getLogger(__name__)
 
+# At once, for everybody together. The memory in compose.center.yaml is enough for them and
+# for the largest report.
+PLACES = 200
 HANDSHAKE_TIMEOUT = 10
+SHUTDOWN_TIMEOUT = 5
+# For a request without the certificate of a box, which is small.
+STRANGER_TIMEOUT = 10
 # Of a report. Strangers cannot send as much.
 MAX_REPORT = 16 * 1024 * 1024
 NEW_CERTIFICATE_SECONDS = 24 * 60 * 60
@@ -41,7 +50,12 @@ class Gate:
         self._addresses = addresses
         # One at a time, so that a box asking all the time cannot take up the machine.
         self._signing = asyncio.Lock()
-        self._server: asyncio.Server | None = None
+        # Every connection takes memory, also before it has said who it is.
+        self._places = asyncio.Semaphore(PLACES)
+        # The boxes that are being answered.
+        self._busy: set[int] = set()
+        self._open: set[asyncio.Task] = set()
+        self._accepting: asyncio.Task | None = None
 
     async def run(self, host: str, port: int) -> None:
         """Answer until cancelled, with a new certificate every day."""
@@ -53,13 +67,53 @@ class Gate:
     async def start(self, host: str, port: int) -> int:
         """Return the port, which is of use if ``port`` is 0."""
         tls = await asyncio.to_thread(self._authority.tls, self._addresses)
-        self._server = await asyncio.start_server(
-            self._serve, host, port, ssl=tls, ssl_handshake_timeout=HANDSHAKE_TIMEOUT
-        )
-        return self._server.sockets[0].getsockname()[1]
+        listening = socket.create_server((host, port), backlog=PLACES)
+        listening.setblocking(False)
+        self._accepting = asyncio.create_task(self._accept(listening, tls))
+        return listening.getsockname()[1]
 
     def close(self) -> None:
-        self._server.close()
+        """Take no more. Those that are open get their answer."""
+        self._accepting.cancel()
+
+    async def _accept(self, listening: socket.socket, tls: ssl.SSLContext) -> None:
+        """asyncio's own servers take any number at once. Here the others wait."""
+        with listening:
+            while True:
+                await self._places.acquire()
+                try:
+                    accepted, _ = await asyncio.get_running_loop().sock_accept(
+                        listening
+                    )
+                except OSError as error:
+                    self._places.release()
+                    log.error("cannot take a connection: %s", error)
+                    await asyncio.sleep(1)
+                    continue
+                except asyncio.CancelledError:
+                    self._places.release()
+                    raise
+                answering = asyncio.create_task(self._answer(accepted, tls))
+                self._open.add(answering)  # or Python may drop it halfway
+                answering.add_done_callback(self._open.discard)
+                answering.add_done_callback(lambda _: self._places.release())
+
+    async def _answer(self, accepted: socket.socket, tls: ssl.SSLContext) -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        protocol = asyncio.StreamReaderProtocol(reader)
+        # A handshake that fails ends here, as do those who hang up.
+        with contextlib.suppress(OSError):
+            transport, _ = await loop.connect_accepted_socket(
+                lambda: protocol,
+                accepted,
+                ssl=tls,
+                ssl_handshake_timeout=HANDSHAKE_TIMEOUT,
+                ssl_shutdown_timeout=SHUTDOWN_TIMEOUT,
+            )
+            writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+            await self._serve(reader, writer)
+            await writer.wait_closed()
 
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -68,12 +122,18 @@ class Gate:
         box = box_of(certificate)
         address, *_ = writer.get_extra_info("peername")
         connection = (seen_address(address), end_of(certificate)) if box else ("", 0.0)
-        await answer_one(
-            reader,
-            writer,
-            functools.partial(self._route, box, connection),
-            max_body=MAX_REPORT if box else MAX_BODY,
-        )
+        route = functools.partial(self._route, box, connection)
+        # A certificate outlives the removal of its box, so it is not enough.
+        if not box or not self._store.may_come_in(*box):
+            await answer_one(reader, writer, route, seconds=STRANGER_TIMEOUT)
+        elif box[0] in self._busy:
+            await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
+        else:
+            self._busy.add(box[0])
+            try:
+                await answer_one(reader, writer, route, max_body=MAX_REPORT)
+            finally:
+                self._busy.discard(box[0])
 
     async def _route(
         self,
@@ -138,6 +198,10 @@ class Gate:
                 HTTPStatus.BAD_REQUEST, "That certificate request does not work."
             ) from None
         return {"certificate": certificate}
+
+
+async def _busy(*_request) -> tuple[dict, None]:
+    raise HTTPError(HTTPStatus.TOO_MANY_REQUESTS, "One request at a time.")
 
 
 def _request(data: dict) -> str:

@@ -66,7 +66,16 @@ class CheckTest(unittest.TestCase):
     def test_text_cannot_hide_anything(self):
         (visit,) = self.visits(event(1, target="a\u202eb\nc\ud800" + "x" * 1000))
         self.assertTrue(visit[3].startswith("a\ufffdb\ufffdc\ufffdx"))
-        self.assertEqual(len(visit[3]), 300)
+
+    def test_long_text_is_cut_by_the_room_it_takes(self):
+        wide = "\U0001f600" * 1000
+        texts = {"user": wide, "target": wide, "client": wide, "detail": wide}
+        (visit,) = self.visits(event(1, **texts))
+        room = sum(len(text.encode()) for text in visit if isinstance(text, str))
+        self.assertLess(room, 800)
+        # The longest that a program can ask for stays whole.
+        target = "a" * 255 + ":65535"
+        self.assertEqual(self.visits(event(1, target=target))[0][3], target)
 
     def test_the_name_of_a_refused_login_is_kept_only_if_it_is_a_user(self):
         bob, secret, closed = self.visits(
@@ -166,6 +175,26 @@ class DetailsTest(CenterCase):
         self.assertEqual((await self.visits(box=2))["visits"], [])
         looks = (await self.call("details", {"box": 1}))[1]["looks"]
         self.assertEqual([look["user"] for look in looks], ["alice"])
+
+    async def test_a_look_is_kept_wherever_it_starts(self):
+        self.report(events=[event(1)])
+        self.assertEqual(len((await self.visits(before=2**62))["visits"]), 1)
+        looks = self.store.details(1, NOW)["looks"]
+        self.assertEqual([look["user"] for look in looks], ["alice"])
+
+    async def test_looks_within_a_few_minutes_are_one(self):
+        for minutes in (0, 5, 11):
+            self.store.visits(1, "alice", NOW + minutes * 60, 0, 1)
+        self.store.visits(1, "bob", NOW, 0, 1)
+        looks = [look["user"] for look in self.store.details(1, NOW)["looks"]]
+        self.assertEqual(sorted(looks), ["alice", "alice", "bob"])
+
+    async def test_totals_that_no_number_can_hold_break_nothing(self):
+        most = 2**53 - 1
+        self.report(traffic=[total(user=f"user{n}", sent=most) for n in range(1100)])
+        status, answer = await self.call("details", {"box": 1})
+        self.assertEqual(status, 200)
+        self.assertGreater(answer["days"][0]["sent"], 2**62)
 
     async def test_the_same_number_after_a_restart_is_another_one(self):
         self.report(events=[event(1)])
