@@ -9,9 +9,22 @@ compose() { docker compose -f compose.center.yaml "$@"; }
 client=center-test-client
 inside() { docker exec -i "$client" "$@"; }
 image=$(compose images -q tunnel)
+remove_box() {
+    compose exec -T center python - <<'END'
+from center.__main__ import DATABASE, HOSTS, NETWORK
+from center.network import Network
+from center.store import Store
+store = Store(DATABASE)
+for box in store.boxes():
+    if box["name"] == "test box":
+        store.remove_box(box["id"])
+Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
+END
+}
 clean_up() {
     docker rm -f "$client" >/dev/null 2>&1 || true
     compose exec -T center python -m center device remove "test laptop" || true
+    remove_box || true
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
@@ -52,8 +65,12 @@ public=$(echo "$key" | inside wg pubkey)
 printed=$(compose exec -T center python -m center device add "test laptop" "$public")
 echo "$printed"
 value() { echo "$printed" | sed -n "s/^$1 = //p"; }
-echo "$key" | inside wg set wg0 private-key /dev/stdin peer "$(value PublicKey)" \
-    endpoint "$(value Endpoint)" allowed-ips 10.77.0.0/24
+add_server() {
+    inside wg set wg0 peer "$(value PublicKey)" endpoint "$(value Endpoint)" \
+        allowed-ips 10.77.0.0/24
+}
+echo "$key" | inside wg set wg0 private-key /dev/stdin
+add_server
 address=$(value Address)
 connect "${address%/32}"
 sleep 2
@@ -85,18 +102,12 @@ from center.store import Store
 print(Store(DATABASE).peers()[sys.argv[1]])
 END
 )
+# A new box has no session yet. With the old one, WireGuard would first wait for
+# answers that cannot come, up to 15 seconds.
+inside wg set wg0 peer "$(value PublicKey)" remove
+add_server
 connect "10.77.0.$host"
 sleep 2
 reaches 7443 /v1/ca || fail "the box does not reach the gate"
 ! reaches 8089 / || fail "the box reaches the dashboard"
-compose exec -T center python - <<'END'
-from center.__main__ import DATABASE, HOSTS, NETWORK
-from center.network import Network
-from center.store import Store
-store = Store(DATABASE)
-for box in store.boxes():
-    if box["name"] == "test box":
-        store.remove_box(box["id"])
-Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
-END
 echo "Devices reach the dashboard only, and boxes the gate only."
