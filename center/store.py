@@ -6,6 +6,8 @@ import os
 import sqlite3
 from collections.abc import Iterator
 
+from .network import BOXES, DEVICES
+
 # Each entry brings the database from one version to the next.
 _VERSIONS = (
     (
@@ -30,11 +32,24 @@ _VERSIONS = (
         "ALTER TABLE boxes ADD COLUMN seen REAL",
         "ALTER TABLE boxes ADD COLUMN report TEXT NOT NULL DEFAULT 'null'",
     ),
+    (
+        # The last part of its address in the WireGuard network, if it is in there.
+        "ALTER TABLE boxes ADD COLUMN host INTEGER",
+        """UPDATE boxes SET host = 15 + (
+            SELECT count(*) FROM boxes AS other
+            WHERE other.way = 'wireguard' AND other.id <= boxes.id
+        ) WHERE way = 'wireguard'""",
+        # What you open the dashboard with.
+        """CREATE TABLE devices (
+        name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE,
+        key TEXT NOT NULL UNIQUE, host INTEGER NOT NULL UNIQUE
+    ) STRICT""",
+    ),
 )
 
 
 class Taken(Exception):
-    """There is a box with that name or key already."""
+    """There is one with that name or key already, or no room for another."""
 
 
 class Store:
@@ -105,35 +120,74 @@ class Store:
 
     def add_box(
         self, name: str, way: str, key: str, now: float, code_hash: str, expires: float
-    ) -> None:
-        """Raise Taken, worded for the dashboard, if it cannot be told from another."""
+    ) -> int | None:
+        """Raise Taken, worded for the dashboard, if it cannot be told from another.
+
+        Returns the last part of its address in the WireGuard network, if it uses that.
+        """
         folded = name.casefold()
         with self._transaction() as db:
             if db.execute("SELECT 1 FROM boxes WHERE folded = ?", (folded,)).fetchone():
                 raise Taken(f"There is already a box “{name}”.")
-            other = db.execute(
-                "SELECT name FROM boxes WHERE key = ? AND key != ''", (key,)
-            ).fetchone()
-            if other:
-                raise Taken(f"The box “{other['name']}” has this key already.")
+            _refuse_known(db, key)
+            host = _free_host(db, "boxes", BOXES) if way == "wireguard" else None
             db.execute(
                 "INSERT INTO boxes "
-                "(name, folded, way, key, added, code_hash, code_expires) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (name, folded, way, key, now, code_hash, expires),
+                "(name, folded, way, key, added, code_hash, code_expires, host) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (name, folded, way, key, now, code_hash, expires, host),
             )
+        return host
 
-    def replace_code(self, box: int, code_hash: str, expires: float) -> str:
-        """The old code stops working. Returns how the box connects, or "" if gone."""
+    def replace_code(
+        self, box: int, code_hash: str, expires: float
+    ) -> tuple[str, int | None]:
+        """The old code stops working. Returns how the box connects, or "" if gone, and
+        the last part of its address in the WireGuard network, if it uses that."""
         row = self._db.execute(
             "UPDATE boxes SET code_hash = ?, code_expires = ?, used_with = '' "
-            "WHERE id = ? RETURNING way",
+            "WHERE id = ? RETURNING way, host",
             (code_hash, expires, box),
         ).fetchone()
-        return row["way"] if row else ""
+        return (row["way"], row["host"]) if row else ("", None)
 
     def remove_box(self, box: int) -> None:
         self._db.execute("DELETE FROM boxes WHERE id = ?", (box,))
+
+    def devices(self) -> list[dict]:
+        rows = self._db.execute("SELECT name, key, host FROM devices ORDER BY folded")
+        return [dict(row) for row in rows]
+
+    def add_device(self, name: str, key: str) -> int:
+        """Return the last part of its address, or raise Taken."""
+        folded = name.casefold()
+        with self._transaction() as db:
+            if db.execute(
+                "SELECT 1 FROM devices WHERE folded = ?", (folded,)
+            ).fetchone():
+                raise Taken(f"There is already a device “{name}”.")
+            _refuse_known(db, key)
+            host = _free_host(db, "devices", DEVICES)
+            db.execute(
+                "INSERT INTO devices VALUES (?, ?, ?, ?)", (name, folded, key, host)
+            )
+        return host
+
+    def remove_device(self, name: str) -> bool:
+        """Whether there was one with that name."""
+        changed = self._db.execute(
+            "DELETE FROM devices WHERE folded = ?", (name.casefold(),)
+        )
+        return changed.rowcount > 0
+
+    def peers(self) -> dict[str, int]:
+        """Who belongs into the WireGuard network: the last part of the address, by key."""
+        return dict(
+            self._db.execute(
+                "SELECT key, host FROM boxes WHERE host IS NOT NULL "
+                "UNION ALL SELECT key, host FROM devices"
+            ).fetchall()
+        )
 
     def join(
         self, code_hash: str, request_hash: str, now: float
@@ -187,3 +241,24 @@ class Store:
         self._db.execute(
             "UPDATE boxes SET seen = ?, report = ? WHERE id = ?", (now, report, box)
         )
+
+
+def _refuse_known(db: sqlite3.Connection, key: str) -> None:
+    """Two with one key would take the connection away from each other."""
+    other = db.execute(
+        "SELECT name FROM boxes WHERE key = :key AND key != '' "
+        "UNION ALL SELECT name FROM devices WHERE key = :key",
+        {"key": key},
+    ).fetchone()
+    if other:
+        raise Taken(f"“{other['name']}” has this key already.")
+
+
+def _free_host(db: sqlite3.Connection, table: str, hosts: range) -> int:
+    used = {host for (host,) in db.execute(f"SELECT host FROM {table}")}
+    for host in hosts:
+        if host not in used:
+            return host
+    raise Taken(
+        f"The WireGuard network has no room for more than {len(hosts)} {table}."
+    )

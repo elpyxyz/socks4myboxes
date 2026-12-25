@@ -1,0 +1,74 @@
+"""The addresses in the WireGuard network, and the files its two parts share.
+
+The part with the rights to change the network (tunnel.py) knows nothing but what is in
+these files. It cannot see the database.
+"""
+
+import ipaddress
+import json
+import os
+
+PORT = 51820
+# The last part of an address says what it is for, and tunnel.py what it may reach.
+DEVICES = range(2, 16)
+BOXES = range(16, 255)
+
+
+class Network:
+    def __init__(self, address: str, server: str, folder: str) -> None:
+        """``address`` is the control center's own in the network, and ``server`` where
+        the internet finds it, or "" if nobody said."""
+        self.address = address
+        self.server = server
+        own = ipaddress.IPv4Address(address)
+        if not own.is_private or own.packed[-1] != 1:
+            raise ValueError(
+                "CENTER_WIREGUARD_ADDRESS has to be private and end in .1, such as "
+                "10.77.0.1."
+            )
+        self._start = int(own) - 1
+        self._peers = os.path.join(folder, "peers.json")
+        self._public_key = os.path.join(folder, "public.key")
+
+    def address_of(self, host: int) -> str:
+        return str(ipaddress.IPv4Address(self._start + host))
+
+    def public_key(self) -> str:
+        """The control center's, or "" as long as the tunnel has never started."""
+        try:
+            with open(self._public_key) as file:
+                return file.read().strip()
+        except FileNotFoundError:
+            return ""
+
+    def save_public_key(self, key: str) -> None:
+        _replace(self._public_key, key + "\n")
+
+    def way_in(self, host: int) -> dict[str, str]:
+        """What a box or a device needs to know, besides its own key."""
+        server = f"[{self.server}]" if ":" in self.server else self.server
+        return {
+            "address": self.address_of(host),
+            "center_address": self.address,
+            "center_key": self.public_key(),
+            "center_endpoint": f"{server}:{PORT}",
+        }
+
+    def save_peers(self, peers: dict[str, int]) -> None:
+        """Let in these and no others: the last part of the address, by public key."""
+        _replace(self._peers, json.dumps(peers))
+
+    def peers(self) -> dict[str, int]:
+        try:
+            with open(self._peers) as file:
+                return json.load(file)
+        except FileNotFoundError:
+            return {}
+
+
+def _replace(path: str, content: str) -> None:
+    """In one step, so that nobody reads half of it."""
+    with open(path + ".new", "w") as file:
+        file.write(content)
+    os.chmod(path + ".new", 0o644)  # the other part runs as another user
+    os.replace(path + ".new", path)

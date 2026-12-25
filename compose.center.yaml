@@ -19,9 +19,10 @@ x-hardened: &hardened
 services:
   center:
     <<: *hardened
-    build:
+    build: &center
       context: .
       dockerfile: center/Dockerfile
+      target: center
     # It listens on a socket only, and calls nobody.
     network_mode: none
     environment:
@@ -30,6 +31,7 @@ services:
     volumes:
       - data:/data
       - api:/run/center
+      - network:/network
     healthcheck:
       test:
         - CMD
@@ -52,17 +54,13 @@ services:
   # this part can be open to the internet.
   gate:
     <<: *hardened
-    build:
-      context: .
-      dockerfile: center/Dockerfile
+    build: *center
     command: gate
+    # The tunnel leads to both of them, so they share a network. See the dashboard's ports.
+    network_mode: service:dashboard
     environment:
       CENTER_HOST: ${CENTER_HOST:-}
       CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
-    ports:
-      # For this machine only, which is enough for boxes that come through your own SSH
-      # tunnel. With 0.0.0.0, boxes on the internet can reach it too.
-      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
     volumes:
       - data:/data
       - authority:/authority
@@ -86,6 +84,28 @@ services:
       start_interval: 1s
     init: true
 
+  # The WireGuard network. The dashboard and the gate are in it, but not this machine.
+  tunnel:
+    <<: *hardened
+    build:
+      <<: *center
+      target: tunnel
+    command: tunnel
+    network_mode: service:dashboard
+    cap_add: [NET_ADMIN]
+    environment:
+      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
+    volumes:
+      - tunnel:/tunnel
+      - network:/network
+    healthcheck:
+      test: ["CMD", "wg", "show", "wg0", "public-key"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    init: true
+
   dashboard:
     <<: *hardened
     build: .
@@ -94,8 +114,13 @@ services:
     environment:
       API_SOCKET: /run/center/api.sock
     ports:
-      # Only for this machine, until the control center has WireGuard and HTTPS.
+      # The dashboard, for this machine only. Your devices come through WireGuard.
       - "127.0.0.1:${CENTER_PORT:-8090}:8089"
+      # The gate, for this machine only, which is enough for boxes that come through your
+      # own SSH tunnel. With 0.0.0.0, boxes on the internet can reach it too.
+      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
+      # WireGuard, for everyone. It does not answer those it does not know.
+      - "51820:51820/udp"
     volumes:
       - api:/run/center:ro
     tmpfs: [/data, /config]
@@ -110,4 +135,6 @@ services:
 volumes:
   data: # the database
   authority: # what the boxes trust; without it, all have to join again
+  tunnel: # the private key of the WireGuard network
+  network: # who may connect to it, and its public key
   api: # the socket between the two

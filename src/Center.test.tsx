@@ -25,6 +25,12 @@ const REPORT = {
   needs_login: true,
   local: false,
 };
+const TUNNEL = {
+  address: "10.77.0.16",
+  center_address: "10.77.0.1",
+  center_key: "KEY=",
+  center_endpoint: "control.example.com:51820",
+};
 let center: Center;
 let posted: { path: string; body: unknown }[];
 
@@ -42,7 +48,11 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
         ...center,
         boxes: [...center.boxes, { ...HOME, id: 2, name: body.name, way: body.way }],
       };
-      return answer(200, { code: "s4mb1-AAAA", host: "control.example.com" });
+      return answer(200, {
+        code: "s4mb1-AAAA",
+        host: "control.example.com",
+        tunnel: body.way === "wireguard" ? TUNNEL : undefined,
+      });
     case "/api/boxes/code":
       return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
@@ -128,8 +138,16 @@ test("each way to connect asks for what it needs", async () => {
   fireEvent.click(dialog.getByRole("radio", { name: "WireGuard" }));
   type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
   fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
-  await screen.findByText(/s4mb1-AAAA/);
+  await screen.findByRole("heading", { name: "Tunnel for office" });
   expect(posted[0]!.body).toEqual({ name: "office", way: "wireguard", key: "a key" });
+  screen.getByText(
+    "sudo ./deploy/wireguard.sh --address 10.77.0.16 --center-address 10.77.0.1 " +
+      "--center-key KEY= --center-endpoint control.example.com:51820",
+  );
+  expect(screen.queryByText(/s4mb1/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByText(/s4mb1-AAAA/);
+  await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
 });
 
 test("a box that is refused keeps the dialog open, and says why", async () => {

@@ -35,7 +35,10 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/api/health)" = 502
       - name: The control center runs, and lets nobody in before it has a password
         run: |
+          echo CENTER_HOST=172.17.0.1 >.env
           docker compose -f compose.center.yaml up -d --build --wait
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/health)" = 200
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/state)" = 401
           curl -sS -H 'Content-Type: application/json' -d '{"password":""}' http://127.0.0.1:8090/api/login | grep 'No password is set yet'
+      - name: Devices and boxes reach what they should through WireGuard, and nothing else
+        run: sh tests/wireguard.sh
