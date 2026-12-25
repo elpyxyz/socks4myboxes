@@ -1,0 +1,39 @@
+# The control center. It needs SOCKS4MyBOX installed on this machine with Docker, and
+# uses the API of that proxy:
+#
+#   docker compose up -d --build
+
+name: socks4mybox-dashboard
+
+services:
+  dashboard:
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    # Caddy's program has this one set and does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 200
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    ports:
+      # Only for this machine, as it has no HTTPS yet.
+      - "127.0.0.1:${DASHBOARD_PORT:-8089}:8089"
+    volumes:
+      - control:/run/socks4mybox:ro
+    tmpfs: [/data, /config]
+    healthcheck:
+      # Not the API: this container is fine while the proxy is down.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8089/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+volumes:
+  control: # the socket of the proxy's API, which its compose.yaml creates
+    name: socks4mybox_control
+    external: true

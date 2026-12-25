@@ -1,0 +1,50 @@
+# The control center: serves the page, and passes /api/ to the proxy over a Unix socket.
+{
+	admin off
+	persist_config off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+		}
+	}
+}
+
+http://:8089 {
+	encode
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+	}
+
+	handle /api/* {
+		# The proxy takes no larger requests either.
+		request_body {
+			max_size 16KiB
+		}
+		reverse_proxy unix//run/socks4mybox/control.sock {
+			# The proxy limits wrong passwords by this. It replaces whatever the
+			# visitor sent, so nobody can claim to be someone else.
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		root /srv
+		# Files in assets/ have a new name when they change. Others are checked on
+		# every load, so an upgrade shows at once.
+		@asset {
+			path /assets/*
+			file
+		}
+		@other not {
+			path /assets/*
+			file
+		}
+		header @other Cache-Control no-cache
+		header @asset Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+}
