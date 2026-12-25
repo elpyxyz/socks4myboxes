@@ -172,8 +172,8 @@ Whoever takes over the control center must not be able to take over the boxes:
 
 - **Four actions:** end a connection, add a user, change a password, remove a user. The proxy's
   settings stay in its own web UI.
-- **Off by default.** `CONTROL_CENTER_ORDERS=allow` in the box's `.env` allows it. It also needs
-  the second factor for the login.
+- **Off by default.** The settings page of the box's web UI allows it, or
+  `CONTROL_CENTER_ORDERS=allow` in its `.env`. It also needs the second factor for the login.
 - **The box fetches its orders.** It asks over the connection that it opens itself, and the
   control center holds back the answer until there is an order. So no port opens on the box, and
   an order arrives within a second or so.

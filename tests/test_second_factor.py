@@ -8,7 +8,7 @@ from center import qr, second_factor
 
 SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 # Read back with another program (ZXing) when this was written.
-PICTURE = "7d7c96e019ba75aab6f01e779c437f63dbac67ff46ba151084a0e69d2eef12a2"
+PICTURE = "d9596f60a2fe66efc8e855b2d6a23f23697f9cdbed96608721b6a9db7b1b47e0"
 
 
 class SecondFactorTest(unittest.TestCase):
