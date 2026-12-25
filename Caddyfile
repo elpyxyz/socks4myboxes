@@ -1,4 +1,5 @@
-# The control center: serves the page, and passes /api/ to the proxy over a Unix socket.
+# The control center: serves the page, and passes /api/ over a Unix socket to the
+# proxy on this machine, or to the control center (see compose.center.yaml).
 {
 	admin off
 	persist_config off
@@ -20,12 +21,12 @@ http://:8089 {
 	}
 
 	handle /api/* {
-		# The proxy takes no larger requests either.
+		# Neither of them takes larger requests.
 		request_body {
 			max_size 16KiB
 		}
-		reverse_proxy unix//run/socks4mybox/control.sock {
-			# The proxy limits wrong passwords by this. It replaces whatever the
+		reverse_proxy unix/{$API_SOCKET:/run/socks4mybox/control.sock} {
+			# Wrong passwords are limited by this. It replaces whatever the
 			# visitor sent, so nobody can claim to be someone else.
 			header_up X-Real-IP {remote_host}
 		}

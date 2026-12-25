@@ -1,0 +1,71 @@
+# The control center on its own server, without a proxy:
+#
+#   docker compose -f compose.center.yaml up -d --build
+#   docker compose -f compose.center.yaml exec center python -m center password
+
+name: socks4myboxes-center
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  mem_limit: 256m
+  pids_limit: 200
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  center:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: center/Dockerfile
+    # It listens on a socket only, and calls nobody.
+    network_mode: none
+    volumes:
+      - data:/data
+      - api:/run/center
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import socket
+          s = socket.socket(socket.AF_UNIX)
+          s.settimeout(3)
+          s.connect("/run/center/api.sock")
+          s.sendall(b"GET /api/health HTTP/1.1\r\n\r\n")
+          assert b" 200 " in s.recv(64)
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    init: true
+
+  dashboard:
+    <<: *hardened
+    build: .
+    # Caddy's program has this one set and does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      API_SOCKET: /run/center/api.sock
+    ports:
+      # Only for this machine, until the control center has WireGuard and HTTPS.
+      - "127.0.0.1:${CENTER_PORT:-8090}:8089"
+    volumes:
+      - api:/run/center:ro
+    tmpfs: [/data, /config]
+    healthcheck:
+      # Not the API: this container is fine while the other one is down.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8089/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+volumes:
+  data: # the database
+  api: # the socket between the two

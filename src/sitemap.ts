@@ -1,4 +1,4 @@
-// Every page of the dashboard: what is on it, and what it asks the proxy for. The site map
+// Every page of the dashboard: what is on it, and what it asks the server for. The site map
 // page shows this list, so this is the only place to change when a page changes.
 
 export interface SitePage {
@@ -10,6 +10,7 @@ export interface SitePage {
   calls: string[];
 }
 
+/** The dashboard of the proxy on this machine. */
 export const SITE: SitePage[] = [
   {
     name: "Log in",
@@ -61,6 +62,45 @@ export const SITE: SitePage[] = [
     hash: "sitemap",
     about: "This page.",
     holds: ["Every page, what is on it, and what it asks the proxy for"],
+    calls: [],
+  },
+];
+
+/** The control center. */
+export const CENTER_SITE: SitePage[] = [
+  {
+    name: "Log in",
+    about: "The first page, until the browser has logged in, and again after Log out.",
+    holds: ["The password of the control center"],
+    calls: ["POST /api/login"],
+  },
+  {
+    name: "Overview",
+    hash: "",
+    about: "Your boxes, and how each one connects.",
+    holds: [
+      "Each box, and how long its join code can still be used",
+      "Dialogs to add a box, get another join code and remove a box",
+    ],
+    calls: [
+      "GET /api/state",
+      "POST /api/boxes/add",
+      "POST /api/boxes/code",
+      "POST /api/boxes/remove",
+    ],
+  },
+  {
+    name: "Settings",
+    hash: "settings",
+    about: "What the control center itself can be set to.",
+    holds: ["The password of the control center"],
+    calls: ["POST /api/password"],
+  },
+  {
+    name: "Site map",
+    hash: "sitemap",
+    about: "This page.",
+    holds: ["Every page, what is on it, and what it asks the server for"],
     calls: [],
   },
 ];

@@ -1,11 +1,13 @@
-// Calls to the proxy's API, which is socks4mybox/control.py in the socks4mybox repository.
+// Calls to the server behind this page. That is either the proxy on this machine
+// (socks4mybox/control.py in the socks4mybox repository) or the control center (center/api.py
+// here). Logging in and out and the password work the same way in both.
 
 import type { Traffic } from "./cloth";
 
 const TIMEOUT = 10_000;
 
 export class ApiError extends Error {
-  /** `status` is the HTTP status, or 0 if no answer came from the proxy. */
+  /** `status` is the HTTP status, or 0 if no answer came. */
   constructor(
     readonly status: number,
     message: string,
@@ -14,7 +16,7 @@ export class ApiError extends Error {
   }
 }
 
-const NOT_ANSWERING = "The proxy is not answering. Check that its container is running.";
+const NOT_ANSWERING = "The server is not answering. Check that its container is running.";
 
 /** What the proxy is doing now. Times are in seconds since 1970, amounts in bytes. */
 export interface State {
@@ -84,6 +86,26 @@ export interface Day {
   received: number;
 }
 
+/** What the control center knows. Times are in seconds since 1970. */
+export interface Center {
+  now: number;
+  started: number;
+  /** By name. */
+  boxes: Box[];
+}
+
+/** How a box reaches the control center: by itself, or through a tunnel of yours. */
+export type Way = "wireguard" | "ssh" | "tunnel";
+
+export interface Box {
+  id: number;
+  name: string;
+  way: Way;
+  added: number;
+  /** Until when its join code can be used. */
+  code_expires: number;
+}
+
 export interface Settings {
   /** What the proxy was started with in Docker. */
   docker: { UI_BIND: string; UI_PORT: string; UI_DOMAIN: string };
@@ -113,13 +135,13 @@ async function call(path: string, data?: object): Promise<unknown> {
 
 function errorIn(answer: unknown): string {
   if (answer && typeof answer === "object" && "error" in answer) return String(answer.error);
-  return "The proxy gave an answer that makes no sense here.";
+  return "The server gave an answer that makes no sense here.";
 }
 
-/** What the proxy is doing now, or null if this browser is not logged in. */
-export async function getState(): Promise<State | null> {
+/** What the proxy or the control center says now, or null if not logged in. */
+export async function getState(): Promise<State | Center | null> {
   try {
-    return (await call("state")) as State;
+    return (await call("state")) as State | Center;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
@@ -128,7 +150,7 @@ export async function getState(): Promise<State | null> {
 
 export const getSettings = async () => (await call("settings")) as Settings;
 
-/** Change the password of this dashboard, which is also the one of the web UI. */
+/** Change the password of this dashboard. A proxy's web UI has the same one. */
 export async function changeOwnPassword(current: string, chosen: string): Promise<void> {
   await call("password", { current, new: chosen });
 }
@@ -155,6 +177,20 @@ export async function changePassword(name: string, password: string): Promise<vo
 /** Also ends the open connections of that user. */
 export async function removeUser(name: string): Promise<void> {
   await call("users/remove", { name });
+}
+
+/** Returns the join code, which cannot be asked for again. */
+export async function addBox(name: string, way: Way, key: string): Promise<string> {
+  return ((await call("boxes/add", { name, way, key })) as { code: string }).code;
+}
+
+/** Returns another join code. The one before stops working. */
+export async function newCode(id: number): Promise<string> {
+  return ((await call("boxes/code", { id })) as { code: string }).code;
+}
+
+export async function removeBox(id: number): Promise<void> {
+  await call("boxes/remove", { id });
 }
 
 /** Also fine if the login had ended by itself. */

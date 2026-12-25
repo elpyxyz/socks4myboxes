@@ -60,7 +60,7 @@
 @custom-variant mobile (@media (max-width: 860px));
 /* As in the web UI: a phone has no room for cards, and gets tabs at the bottom. */
 @custom-variant phone (@media (max-width: 639px));
-@custom-variant touch (@media (max-width: 639px), (pointer: coarse));
+@custom-variant touch (@media ((max-width: 639px) or (pointer: coarse)));
 
 @font-face {
   font-family: "Funnel Sans";

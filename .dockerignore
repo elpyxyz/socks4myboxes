@@ -8,3 +8,5 @@
 !Caddyfile
 !public
 !src
+!center
+center/__pycache__
