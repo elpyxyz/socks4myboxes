@@ -6,8 +6,13 @@ export type IconName =
   | "copy"
   | "dashboard"
   | "days"
+  | "export"
   | "leave"
+  | "lock"
   | "now"
+  | "ports"
+  | "settings"
+  | "shield"
   | "total"
   | "users";
 

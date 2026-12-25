@@ -2,8 +2,9 @@
 
 A dashboard for [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox) proxies, written in
 React and TypeScript. It will manage all of them from one place. So far it shows what the
-proxy on the same machine is doing, closes its connections, and adds, changes and removes
-its users. To change anything else, its Manage button opens the proxy's own web UI. See the [plan](docs/plan.md).
+proxy on the same machine is doing, closes its connections, manages its users and changes
+its settings. Its Manage button opens the proxy's own web UI, which also helps to connect a
+program. See the [plan](docs/plan.md).
 
 ## Start
 
@@ -41,6 +42,7 @@ Where things are:
 | `src/overview/` | the four cards of the overview |
 | `src/connections/` | the table of open connections |
 | `src/users/` | the list of users, and the dialogs that change it |
+| `src/settings/` | the cards of the settings page, one file for each |
 | `src/components/` | parts that pages share, such as the button |
 | `src/cloth.ts` | draws the knitted charts, as the web UI does |
 

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { TextField } from "../components/TextField";
@@ -20,13 +21,7 @@ export function PasswordField() {
 
   async function copy() {
     if (!field().value) return;
-    try {
-      // Browsers offer the clipboard only over HTTPS and on localhost.
-      await navigator.clipboard.writeText(field().value);
-      setCopied("Copied");
-    } catch {
-      setCopied("Not copied");
-    }
+    setCopied((await copyText(field().value)) ? "Copied" : "Not copied");
   }
 
   return (
@@ -42,7 +37,7 @@ export function PasswordField() {
         >
           Generate password
         </Button>
-        <Button look="small" onClick={copy}>
+        <Button look="smallQuiet" onClick={copy}>
           <Icon name="copy" className="size-4" />
           <span aria-live="polite">{copied || "Copy password"}</span>
         </Button>

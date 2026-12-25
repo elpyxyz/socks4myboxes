@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { getSettings, type Settings, type State } from "../api";
+import { getSettings, type State } from "../api";
 import { ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
 import { lastDays } from "../days";
 import { bytes, duration } from "../format";
+import { webUiAddress } from "../webUi";
 
 // The columns, in the header and in each box. On a phone every value has its label instead.
 const WIDTHS = {
@@ -103,12 +104,4 @@ function useWebUi(): string | undefined {
     );
   }, []);
   return address;
-}
-
-/** `here` is the host name this dashboard was opened at. */
-export function webUiAddress({ UI_DOMAIN, UI_BIND, UI_PORT }: Settings["docker"], here: string) {
-  if (UI_DOMAIN) return `https://${UI_DOMAIN}`;
-  // Listening everywhere, or only on this machine, where the dashboard is too.
-  const anywhere = /^(0\.0\.0\.0|\[?::1?\]?|127\..*|localhost)$/.test(UI_BIND);
-  return `http://${anywhere ? here : UI_BIND}:${UI_PORT}`;
 }
