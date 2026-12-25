@@ -63,8 +63,8 @@ sequenceDiagram
     participant C as Control center
     participant A as Agent on a box
     You->>C: Add a box
-    C-->>You: Join code, works once, for 15 minutes
-    You->>A: Enter the control center's address and the code
+    C-->>You: One command with a join code, works once, for 15 minutes
+    You->>A: Run the command on the box
     A->>C: Which certificate authority are you?
     C-->>A: Its certificate, which the agent checks against the code
     A->>A: Make a private key, which never leaves the box
@@ -85,7 +85,8 @@ travel:
 | **SSH, or a tunnel you already have** | works where WireGuard cannot be installed | one more public port on the rented server, which answers strangers once a box uses SSH; your own tunnel needs none |
 | **WireGuard** | one WireGuard port is open, only on the rented server, and it does not answer strangers; boxes open no port | one more thing to install and run on every box |
 
-The port for boxes, 7443, handles only joining, reports and renewal, and the dashboard is not
+The port for boxes, 7443, handles only joining, reports, renewal and orders that a
+box fetches, and the dashboard is not
 on it. It is closed to the internet until you open it. A stranger who reaches it gets no
 further without a join code or a box's certificate. Removing a box ends its access at once.
 

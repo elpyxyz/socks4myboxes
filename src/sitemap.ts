@@ -81,7 +81,7 @@ export const CENTER_SITE: SitePage[] = [
     holds: [
       "Each box: whether it reports, how long it has been running, its connections, users and traffic",
       "How long a join code can still be used",
-      "Dialogs to add a box, get another join code and remove a box",
+      "Dialogs to add a box, with the command to run on it, get another join code and remove a box",
     ],
     calls: [
       "GET /api/state",

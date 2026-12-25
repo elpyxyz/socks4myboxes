@@ -1,13 +1,6 @@
 import { useState } from "react";
 import type { Box, Center, Invitation } from "../api";
-import {
-  AddDialog,
-  CodeDialog,
-  needsSetUp,
-  NewCodeDialog,
-  RemoveDialog,
-  SetUpDialog,
-} from "../boxes/BoxDialogs";
+import { AddDialog, JoinDialog, NewCodeDialog, RemoveDialog } from "../boxes/BoxDialogs";
 import { BoxList } from "../boxes/BoxList";
 import { Button } from "../components/Button";
 import { Card, Tray } from "../components/Card";
@@ -19,22 +12,18 @@ import type { Proxy } from "../useProxy";
 /** Which dialog is open, and for what. */
 type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
 
-type Code = { name: string; invitation: Invitation };
-
 /** The first page of the control center: all boxes. */
 export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
   const [open, setOpen] = useState<Open>();
-  /** The join code to show. It takes the place of the dialog that asked for it. */
-  const [code, setCode] = useState<Code>();
-  /** The same, while you set up the way in that the box needs first. */
-  const [before, setBefore] = useState<Code>();
+  /** The box that is to join. This takes the place of the dialog that asked for it. */
+  const [joining, setJoining] = useState<{ name: string; invitation: Invitation }>();
   const [toast, say] = useToast();
   const onClose = () => setOpen(undefined);
 
   async function showCode(name: string, invitation: Invitation) {
+    await proxy.check(); // so that the list has the new code, which is not used yet
     setOpen(undefined);
-    (needsSetUp(invitation) ? setBefore : setCode)({ name, invitation });
-    await proxy.check();
+    setJoining({ name, invitation });
   }
   async function removed(name: string) {
     say(`Removed ${name}`);
@@ -65,14 +54,15 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
       {open?.what === "new code" && (
         <NewCodeDialog box={open.box} onCode={showCode} onClose={onClose} />
       )}
-      {before && (
-        <SetUpDialog
-          {...before}
-          onNext={() => setCode(before)}
-          onClose={() => setBefore(undefined)}
+      {joining && (
+        <JoinDialog
+          {...joining}
+          joined={center.boxes.some(
+            ({ name, code_expires }) => name === joining.name && code_expires === 0,
+          )}
+          onClose={() => setJoining(undefined)}
         />
       )}
-      {code && <CodeDialog {...code} onClose={() => setCode(undefined)} />}
       {open?.what === "remove" && (
         <RemoveDialog box={open.box} onRemoved={removed} onClose={onClose} />
       )}

@@ -196,6 +196,8 @@ export interface Visits {
   visits: Visit[];
   /** Whether there are older ones. */
   more: boolean;
+  /** How many are stored, on all pages. */
+  total: number;
 }
 export type Visit = Omit<ProxyEvent, "user"> & { number: number };
 
@@ -356,8 +358,8 @@ export async function giveOrder(
 }
 
 /** The latest, or those before one that you have. The server writes down that you looked. */
-export const getVisits = async (box: number, user: string, before = 0) =>
-  (await call("details/visits", { box, user, before })) as Visits;
+export const getVisits = async (box: number, user: string, most: number, before = 0) =>
+  (await call("details/visits", { box, user, most, before })) as Visits;
 
 /** Of one user of a box, of all users of a box, or of all boxes. */
 export async function deleteDetails(whose: { box?: number; user?: string }): Promise<void> {
