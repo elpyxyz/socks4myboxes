@@ -4,6 +4,8 @@ import base64
 import hashlib
 import secrets
 
+from .details import has_details
+
 LONGEST_NAME = 40
 CODE_SECONDS = 15 * 60
 
@@ -74,7 +76,7 @@ def _decoded(text: str) -> bytes:
 
 
 def new_secret() -> str:
-    """The part of a join code that proves the box was invited: 256 random bits."""
+    """256 random bits, for a join code or a login."""
     return secrets.token_urlsafe(32)
 
 
@@ -83,7 +85,7 @@ def join_code(fingerprint: str, secret: str) -> str:
     return f"s4mb1-{fingerprint}-{secret}"
 
 
-def hash_code(secret: str) -> str:
+def hash_secret(secret: str) -> str:
     """Fast is enough: nobody can try 2**256 secrets."""
     return hashlib.sha256(secret.encode()).hexdigest()
 
@@ -111,8 +113,7 @@ def check_report(data: dict) -> dict:
     also say who connects to what, unless they are set to send only totals. That is only
     counted here. See details.py for the rest.
     """
-    names = isinstance(data.get("users"), list) and data.get("report") != "totals"
-    data = data | {"detailed": names}
+    data = data | {"detailed": has_details(data)}
     if "user_count" in data:
         data = data | {"users": data["user_count"]}
     elif isinstance(data.get("users"), list):

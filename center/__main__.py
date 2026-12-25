@@ -62,9 +62,8 @@ async def stopped() -> None:
 
 
 async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
-    wireguard.save_peers(store.peers())
-    ssh.save_keys(store.ssh_keys())
     api = Api(store, HOSTS, wireguard, ssh)
+    api.let_in()
     await api.start(SOCKET)
     logging.info("ready")
     if not store.password():

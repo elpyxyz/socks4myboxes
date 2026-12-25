@@ -6,10 +6,8 @@ login page for both.
 """
 
 import asyncio
-import hashlib
 import logging
 import os
-import secrets
 import time
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -20,7 +18,7 @@ from .boxes import (
     check_key,
     check_name,
     fingerprint_of,
-    hash_code,
+    hash_secret,
     join_code,
     new_secret,
 )
@@ -91,7 +89,7 @@ class Api:
                 return {"needs_code": True}, None
             return {}, _cookie(token, SESSION_SECONDS, headers)
 
-        session = _hash_token(_read_cookie(headers))
+        session = hash_secret(_read_cookie(headers))
         ends, took = self._sessions.get(session, (0, None))
         if ends < time.time() or took != self._takes():
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Log in first.")
@@ -120,7 +118,7 @@ class Api:
             case "POST", "/api/boxes/remove":
                 box = number(data, "id")
                 self._store.remove_box(box)
-                self._let_in()
+                self.let_in()
                 log.info("removed box %d", box)
             case "POST", "/api/details":
                 return self._details(number(data, "box")), None
@@ -143,7 +141,7 @@ class Api:
     async def _log_in(self, data: dict, headers: dict[str, str]) -> str:
         """Return the cookie's value, or "" if the code is still missing."""
         await self._check_password(text(data, "password"), headers)
-        if self._store.second_factor()[0]:
+        if self._store.has_second_factor():
             if "code" not in data:
                 return ""
             self._check_code(text(data, "code"))
@@ -158,8 +156,8 @@ class Api:
             for token, secret in self._offered.items()
             if token in self._sessions
         }
-        token = secrets.token_urlsafe(32)
-        self._sessions[_hash_token(token)] = (now + SESSION_SECONDS, takes)
+        token = new_secret()
+        self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
         return token
 
     def _check_code(self, code: str) -> None:
@@ -191,7 +189,7 @@ class Api:
     ) -> dict:
         """Needs the password, so that an unattended browser is not enough."""
         await self._check_password(text(data, "password"), headers)
-        if self._store.second_factor()[0]:
+        if self._store.has_second_factor():
             raise HTTPError(HTTPStatus.CONFLICT, "There is a second factor already.")
         secret = self._offered[session] = second_factor.new_secret()
         return {"secret": secret, "qr": qr.squares(second_factor.link(secret))}
@@ -199,7 +197,7 @@ class Api:
     def _turn_on_second_factor(self, data: dict, session: str) -> None:
         """Only with a code, which shows that the app has the secret."""
         secret = self._offered.get(session)
-        if not secret or self._store.second_factor()[0]:
+        if not secret or self._store.has_second_factor():
             raise HTTPError(HTTPStatus.CONFLICT, "Start again with Set up.")
         step = self._step_of(secret, text(data, "code"), 0)
         self._store.save_second_factor(secret, step)
@@ -247,7 +245,7 @@ class Api:
         return {
             "now": time.time(),
             "started": self._started,
-            "second_factor": bool(self._store.second_factor()[0]),
+            "second_factor": self._store.has_second_factor(),
             "boxes": self._store.boxes(),
         }
 
@@ -257,7 +255,7 @@ class Api:
         if not details or not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         stored = bool(details["users"])
-        if not self._store.second_factor()[0]:
+        if not self._store.has_second_factor():
             details = {"users": [], "days": [], "looks": []}
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
@@ -265,7 +263,7 @@ class Api:
         return details | {"stored": stored, "connection": connection}
 
     def _visits(self, data: dict) -> dict:
-        if not self._store.second_factor()[0]:
+        if not self._store.has_second_factor():
             raise HTTPError(
                 HTTPStatus.FORBIDDEN,
                 "Turn on the second factor in Settings first. Visited sites are not "
@@ -298,43 +296,39 @@ class Api:
         with refusing():
             name = check_name(text(data, "name"))
             key = check_key(way, text(data, "key"))
+        self._check_ready(way)
         secret, now = new_secret(), time.time()
-        answer = self._join_with(secret, way)
         try:
             host = self._store.add_box(
-                name, way, key, now, hash_code(secret), now + CODE_SECONDS
+                name, way, key, now, hash_secret(secret), now + CODE_SECONDS
             )
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
-        if host is not None:
-            answer["tunnel"] = self._wireguard.way_in(host)
-        self._let_in()
-        return answer
+        self.let_in()
+        return self._invitation(secret, way, host)
 
     def _replace_code(self, box: int) -> dict:
+        connection = self._store.connection(box)
+        if not connection:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
+        self._check_ready(connection["way"])  # or the old code would stop for nothing
         secret = new_secret()
         way, host = self._store.replace_code(
-            box, hash_code(secret), time.time() + CODE_SECONDS
+            box, hash_secret(secret), time.time() + CODE_SECONDS
         )
-        if not way:
-            raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         log.info("new join code for box %d", box)
-        answer = self._join_with(secret, way)
-        if host is not None:
-            answer["tunnel"] = self._wireguard.way_in(host)
-        return answer
+        return self._invitation(secret, way, host)
 
-    def _let_in(self) -> None:
+    def let_in(self) -> None:
         """Tell the parts that boxes connect to who is known now."""
         self._wireguard.save_peers(self._store.peers())
         self._ssh.save_keys(self._store.ssh_keys())
 
-    def _join_with(self, secret: str, way: str) -> dict:
-        """What to enter on the box."""
-        fingerprint = self._store.fingerprint()
+    def _check_ready(self, way: str) -> None:
+        """Raise HTTPError if a box could not join this way."""
         if (
-            not fingerprint
+            not self._store.fingerprint()
             or (way == "wireguard" and not self._wireguard.public_key())
             or (way == "ssh" and not self._ssh.host_key())
         ):
@@ -342,23 +336,22 @@ class Api:
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "The part that boxes connect to has not started yet. See its log.",
             )
-        if (
-            not self._hosts[way]
-            or (way == "wireguard" and not self._wireguard.server)
-            or (way == "ssh" and not self._ssh.server)
-        ):
+        # All but your own tunnel come over the internet.
+        if way != "tunnel" and not self._hosts["https"]:
             raise HTTPError(
                 HTTPStatus.CONFLICT,
                 "Set CENTER_HOST on the server first, as the README says.",
             )
-        answer = {"code": join_code(fingerprint, secret), "host": self._hosts[way]}
+
+    def _invitation(self, secret: str, way: str, host: int | None) -> dict:
+        """What to enter on the box, and what to set up on it before."""
+        code = join_code(self._store.fingerprint(), secret)
+        answer = {"code": code, "host": self._hosts[way]}
+        if way == "wireguard":
+            answer["tunnel"] = self._wireguard.way_in(host)
         if way == "ssh":
             answer["ssh"] = self._ssh.way_in()
         return answer
-
-
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _read_cookie(headers: dict[str, str]) -> str:

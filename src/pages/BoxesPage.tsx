@@ -3,10 +3,10 @@ import type { Box, Center, Invitation } from "../api";
 import {
   AddDialog,
   CodeDialog,
+  needsSetUp,
   NewCodeDialog,
   RemoveDialog,
-  SshDialog,
-  TunnelDialog,
+  SetUpDialog,
 } from "../boxes/BoxDialogs";
 import { BoxList } from "../boxes/BoxList";
 import { Button } from "../components/Button";
@@ -33,7 +33,7 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
 
   async function showCode(name: string, invitation: Invitation) {
     setOpen(undefined);
-    (invitation.tunnel || invitation.ssh ? setBefore : setCode)({ name, invitation });
+    (needsSetUp(invitation) ? setBefore : setCode)({ name, invitation });
     await proxy.check();
   }
   async function removed(name: string) {
@@ -65,18 +65,9 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
       {open?.what === "new code" && (
         <NewCodeDialog box={open.box} onCode={showCode} onClose={onClose} />
       )}
-      {before?.invitation.tunnel && (
-        <TunnelDialog
-          name={before.name}
-          tunnel={before.invitation.tunnel}
-          onNext={() => setCode(before)}
-          onClose={() => setBefore(undefined)}
-        />
-      )}
-      {before?.invitation.ssh && (
-        <SshDialog
-          name={before.name}
-          login={before.invitation.ssh}
+      {before && (
+        <SetUpDialog
+          {...before}
           onNext={() => setCode(before)}
           onClose={() => setBefore(undefined)}
         />

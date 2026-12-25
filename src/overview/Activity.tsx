@@ -1,5 +1,6 @@
 import type { ProxyEvent, State } from "../api";
 import { Card } from "../components/Card";
+import { Line } from "../components/Line";
 import { describe } from "../events";
 import { bytes, clock, NO_LOGIN, withoutPort } from "../format";
 
@@ -15,15 +16,13 @@ export function Activity({ state }: { state: State }) {
         {events.map((event) => {
           const [color, what] = describe(event);
           return (
-            <li key={`${event.time} ${event.client}`} className="flex gap-4 py-2.5">
-              <div className="min-w-0 grow">
-                <p className={`wrap-anywhere ${color}`}>{what}</p>
-                <p className="wrap-anywhere text-new-small text-text-muted">{details(event)}</p>
-              </div>
-              <time className="max-w-24 flex-none text-right text-new-small text-text-muted">
-                {clock(event.time, state.now)}
-              </time>
-            </li>
+            <Line
+              key={`${event.time} ${event.client}`}
+              color={color}
+              what={what}
+              more={details(event)}
+              when={clock(event.time, state.now)}
+            />
           );
         })}
       </ul>

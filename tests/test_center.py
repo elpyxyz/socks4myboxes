@@ -14,7 +14,7 @@ from unittest import mock
 
 from center import second_factor
 from center.api import Api
-from center.boxes import CODE_SECONDS, hash_code
+from center.boxes import CODE_SECONDS, hash_secret
 from center.network import Network
 from center.passwords import hash_password
 from center.ssh import Ssh, authorized
@@ -257,7 +257,7 @@ class CenterTest(CenterCase):
             content = file.read()
         secret = secret_of(answer)
         self.assertNotIn(secret.encode(), content)
-        self.assertIn(hash_code(secret).encode(), content)
+        self.assertIn(hash_secret(secret).encode(), content)
 
     async def test_a_new_code_replaces_the_old_one(self):
         await self.log_in()
@@ -268,7 +268,7 @@ class CenterTest(CenterCase):
         self.assertNotEqual(answer["code"], first)
         with opened(self.path) as db:
             hashes = db.execute("SELECT code_hash FROM boxes").fetchall()
-        self.assertEqual(hashes, [(hash_code(secret_of(answer)),)])
+        self.assertEqual(hashes, [(hash_secret(secret_of(answer)),)])
         self.assertEqual((await self.call("boxes/code", {"id": 99}))[0], 404)
 
     async def test_no_codes_before_boxes_can_use_them(self):
@@ -316,9 +316,9 @@ class CenterTest(CenterCase):
 
     async def test_wireguard_needs_its_key_and_the_servers_name(self):
         await self.log_in()
-        self.network.server = ""
+        self.api._hosts["https"] = ""
         self.assertEqual((await self.add())[0], 409)
-        self.network.server = "2001:db8::1"
+        self.api._hosts["https"] = self.network.server = "2001:db8::1"
         os.remove(self.network._public_key)
         self.assertEqual((await self.add())[0], 503)
         self.assertEqual(await self.boxes(), [])
@@ -351,7 +351,7 @@ class CenterTest(CenterCase):
         self.ssh.save_host_key("")
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 503)
         self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
-        self.ssh.server = ""
+        self.api._hosts["https"] = ""
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 409)
         self.assertEqual(await self.boxes(), [])
 

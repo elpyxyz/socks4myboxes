@@ -13,7 +13,7 @@ import time
 from http import HTTPStatus
 
 from .authority import Authority, AuthorityError, box_of, end_of
-from .boxes import check_report, hash_code
+from .boxes import check_report, hash_secret
 from .details import check_details
 from .network import seen_address
 from .store import Store
@@ -113,7 +113,7 @@ class Gate:
     async def _join(self, data: dict) -> dict:
         request = _request(data)
         joined = self._store.join(
-            hash_code(text(data, "secret")), hash_code(request), time.time()
+            hash_secret(text(data, "secret")), hash_secret(request), time.time()
         )
         if not joined:
             log.warning("refused a join code")

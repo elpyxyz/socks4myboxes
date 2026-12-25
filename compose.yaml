@@ -1,7 +1,7 @@
-# The control center. It needs SOCKS4MyBOX installed on this machine with Docker, and
+# The dashboard next to a single proxy. It needs SOCKS4MyBOX installed on this machine with Docker, and
 # uses the API of that proxy:
 #
-#   docker compose up -d --build
+#   docker compose -f compose.yaml up -d --build
 
 name: socks4mybox-dashboard
 

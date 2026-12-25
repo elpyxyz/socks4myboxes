@@ -147,6 +147,9 @@ class Store:
         """The secret, or "" if there is none, and the step of the last code used."""
         return self._setting("second_factor"), int(self._setting("last_step") or 0)
 
+    def has_second_factor(self) -> bool:
+        return bool(self.second_factor()[0])
+
     def save_second_factor(self, secret: str, step: int) -> None:
         with self._transaction():
             self._save_setting("second_factor", secret)
@@ -321,7 +324,7 @@ class Store:
                 "WHERE id = ? RETURNING cleared",
                 (now, json.dumps(report), box),
             ).fetchone()
-            if not row or not details or not self.second_factor()[0]:
+            if not row or not details or not self.has_second_factor():
                 return
             db.execute(
                 "UPDATE boxes SET users = ?, connections = ? WHERE id = ?",
@@ -331,7 +334,7 @@ class Store:
                     box,
                 ),
             )
-            if _count(db, "visits", box) < MOST_VISITS:
+            if details["visits"] and _count(db, "visits", box) < MOST_VISITS:
                 # The same one can come twice, if our answer got lost.
                 db.executemany(
                     "INSERT OR IGNORE INTO visits (box, started, id, user, kind, target, "

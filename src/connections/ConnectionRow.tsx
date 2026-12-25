@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import type { Connection } from "../api";
 import { Button } from "../components/Button";
+import { Detail } from "../components/Detail";
 import { NO_LOGIN, bytes, clock, duration, rate, withoutPort } from "../format";
 import { age, speed } from "./order";
 
@@ -124,14 +125,5 @@ export function NumberCell({ label, children }: { label: string; children: strin
       <PhoneLabel>{label}</PhoneLabel>
       {children}
     </td>
-  );
-}
-
-function Detail({ name, children }: { name: string; children: string }) {
-  return (
-    <div>
-      <dt className="text-new-small text-text-muted">{name}</dt>
-      <dd className="wrap-anywhere">{children}</dd>
-    </div>
   );
 }
