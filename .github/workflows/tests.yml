@@ -1,0 +1,34 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit signatures
+      - run: npm test
+      - run: npm run build
+      - name: The container serves the page, also without a proxy
+        run: |
+          docker volume create socks4mybox_control
+          docker compose up -d --build --wait
+          curl -sS --fail -D- -o /dev/null http://127.0.0.1:8089/ | grep -i '^content-security-policy:'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/api/health)" = 502
