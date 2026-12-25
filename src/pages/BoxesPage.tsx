@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Box, Center } from "../api";
+import type { Box, Center, Invitation } from "../api";
 import { AddDialog, CodeDialog, NewCodeDialog, RemoveDialog } from "../boxes/BoxDialogs";
 import { BoxList } from "../boxes/BoxList";
 import { Button } from "../components/Button";
@@ -16,13 +16,13 @@ type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
 export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
   const [open, setOpen] = useState<Open>();
   /** The join code to show. It takes the place of the dialog that asked for it. */
-  const [code, setCode] = useState<{ name: string; code: string }>();
+  const [code, setCode] = useState<{ name: string; invitation: Invitation }>();
   const [toast, say] = useToast();
   const onClose = () => setOpen(undefined);
 
-  async function showCode(name: string, code: string) {
+  async function showCode(name: string, invitation: Invitation) {
     setOpen(undefined);
-    setCode({ name, code });
+    setCode({ name, invitation });
     await proxy.check();
   }
   async function removed(name: string) {

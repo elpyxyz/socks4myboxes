@@ -14,8 +14,15 @@ import unittest
 from center.api import Api
 from center.boxes import CODE_SECONDS, hash_code
 from center.passwords import hash_password
-from center.store import Store
+from center.store import _VERSIONS, Store
 
+FINGERPRINT = "0f" * 32
+HOSTS = {
+    "ssh": "172.17.0.1",
+    "https": "control.example.com",
+    "wireguard": "10.77.0.1",
+    "tunnel": "172.17.0.1",
+}
 PASSWORD = "control password ž"
 HASHED = hash_password(PASSWORD)  # slow, so only once
 WIREGUARD_KEY = base64.b64encode(bytes(range(32))).decode()
@@ -35,7 +42,8 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.store = Store(self.path)
         self.addCleanup(self.store.close)
         self.store.save_password(HASHED)
-        self.api = Api(self.store)
+        self.store.save_fingerprint(FINGERPRINT)
+        self.api = Api(self.store, dict(HOSTS))
         await self.api.start(self.socket)
         self.addCleanup(self.api.close)
         self.cookie = ""
@@ -128,15 +136,16 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         await self.log_in()
         status, answer = await self.add(" home ")
         self.assertEqual(status, 200)
-        self.assertRegex(answer["code"], r"^([A-Z2-7]{4}-){4}[A-Z2-7]{4}$")
+        self.assertRegex(answer["code"], rf"^s4mb1-{FINGERPRINT}-[\w-]{{43}}$")
         (box,) = await self.boxes()
         self.assertEqual((box["name"], box["way"]), ("home", "wireguard"))
         self.assertAlmostEqual(box["code_expires"], time.time() + CODE_SECONDS, delta=5)
         self.assertNotIn("code_hash", box)
         with open(self.path, "rb") as file:
             content = file.read()
-        self.assertNotIn(answer["code"].encode(), content)
-        self.assertIn(hash_code(answer["code"]).encode(), content)
+        secret = secret_of(answer)
+        self.assertNotIn(secret.encode(), content)
+        self.assertIn(hash_code(secret).encode(), content)
 
     async def test_a_new_code_replaces_the_old_one(self):
         await self.log_in()
@@ -147,8 +156,48 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(answer["code"], first)
         with opened(self.path) as db:
             hashes = db.execute("SELECT code_hash FROM boxes").fetchall()
-        self.assertEqual(hashes, [(hash_code(answer["code"]),)])
+        self.assertEqual(hashes, [(hash_code(secret_of(answer)),)])
         self.assertEqual((await self.call("boxes/code", {"id": 99}))[0], 404)
+
+    async def test_no_codes_before_boxes_can_use_them(self):
+        await self.log_in()
+        self.store.save_fingerprint("")
+        self.assertEqual((await self.add())[0], 503)
+
+    async def test_a_code_comes_with_where_to_use_it(self):
+        await self.log_in()
+        for way, key in (("https", ""), ("wireguard", WIREGUARD_KEY), ("tunnel", "")):
+            status, answer = await self.add(way, way, key)
+            self.assertEqual((status, answer["host"]), (200, HOSTS[way]))
+        for box in await self.boxes():
+            _, answer = await self.call("boxes/code", {"id": box["id"]})
+            self.assertEqual(answer["host"], HOSTS[box["way"]])
+
+    async def test_https_needs_to_know_where_boxes_find_it(self):
+        await self.log_in()
+        self.api._hosts["https"] = ""
+        status, answer = await self.add("office", "https", "")
+        self.assertEqual(status, 409)
+        self.assertIn("CENTER_HOST", answer["error"])
+        self.assertEqual(await self.boxes(), [])
+
+    async def test_a_database_from_the_first_version_is_brought_up_to_date(self):
+        path = self.path + ".old"
+        with opened(path) as db:
+            for statement in _VERSIONS[0]:
+                db.execute(statement)
+            db.execute(
+                "INSERT INTO boxes (name, folded, way, key, added, code_hash, code_expires) "
+                "VALUES ('home', 'home', 'tunnel', '', 1, 'x', 2)"
+            )
+            db.execute("PRAGMA user_version = 1")
+            db.commit()
+        store = Store(path)
+        self.addCleanup(store.close)
+        (box,) = store.boxes()
+        self.assertEqual(
+            (box["name"], box["joined"], box["seen"]), ("home", False, None)
+        )
 
     async def test_only_public_keys_are_taken(self):
         await self.log_in()
@@ -174,7 +223,9 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         status, _ = await self.add(way="ssh", key=f"{SSH_KEY} me@box\nssh-rsa more")
         self.assertEqual(status, 200)
         with opened(self.path) as db:
-            self.assertEqual(db.execute("SELECT key FROM boxes").fetchall(), [(SSH_KEY,)])
+            self.assertEqual(
+                db.execute("SELECT key FROM boxes").fetchall(), [(SSH_KEY,)]
+            )
 
     async def test_names_and_keys_are_not_used_twice(self):
         await self.log_in()
@@ -223,6 +274,10 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
             writer.write(request)
             self.assertEqual(int((await reader.read()).split()[1]), status)
             writer.close()
+
+
+def secret_of(answer):
+    return answer["code"].split("-", 2)[2]
 
 
 def opened(path):

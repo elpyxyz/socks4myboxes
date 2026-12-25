@@ -6,42 +6,41 @@ login page for both.
 """
 
 import asyncio
-import contextlib
 import hashlib
-import json
 import logging
 import os
 import secrets
-import sqlite3
 import time
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
-from .boxes import CODE_SECONDS, check_key, check_name, hash_code, new_code
+from .boxes import (
+    CODE_SECONDS,
+    check_key,
+    check_name,
+    hash_code,
+    join_code,
+    new_secret,
+)
 from .passwords import check_new_password, hash_password, matches
 from .store import Store, Taken
 from .throttle import Throttle, network
+from .web import HTTPError, answer_one, json_object, number, refusing, text
 
 log = logging.getLogger(__name__)
 
 COOKIE = "socks4myboxes"
 SESSION_SECONDS = 12 * 60 * 60
-MAX_BODY = 16 * 1024
-READ_TIMEOUT = 10
 WRONG_PASSWORDS = 10
 # For all visitors together, in case one can pose as many.
 WRONG_PASSWORDS_IN_TOTAL = 100
 
 
-class HTTPError(Exception):
-    def __init__(self, status: HTTPStatus, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-
-
 class Api:
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, hosts: dict[str, str]) -> None:
+        """``hosts`` says where boxes find the control center, by how they connect."""
         self._store = store
+        self._hosts = hosts
         self._started = time.time()
         # By the hash of the cookie: when the login ends, and the password's hash at
         # that time. Another password, also one set on the server, ends the login.
@@ -62,41 +61,7 @@ class Api:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        """Answer one request, which is how Caddy talks to us."""
-        cookie = None
-        try:
-            async with asyncio.timeout(READ_TIMEOUT):
-                method, path, headers, body = await _read_request(reader)
-            answer, cookie = await self._route(method, path, headers, body)
-            status = HTTPStatus.OK
-        except HTTPError as error:
-            status, answer = error.status, {"error": str(error)}
-        except (TimeoutError, asyncio.IncompleteReadError, OSError):
-            writer.close()
-            return
-        except sqlite3.Error as error:
-            log.error("database: %s", error)
-            status = HTTPStatus.INTERNAL_SERVER_ERROR
-            answer = {"error": f"Nothing changed: the database failed ({error})."}
-        except Exception:
-            log.exception("request failed")
-            status = HTTPStatus.INTERNAL_SERVER_ERROR
-            answer = {"error": "The control center hit an unexpected error. See its log."}
-
-        content = json.dumps(answer).encode()
-        lines = [
-            f"HTTP/1.1 {status.value} {status.phrase}",
-            "Content-Type: application/json",
-            f"Content-Length: {len(content)}",
-            "Cache-Control: no-store",
-            "Connection: close",
-        ]
-        if cookie is not None:
-            lines.append(f"Set-Cookie: {cookie}")
-        with contextlib.suppress(OSError):
-            writer.write("\r\n".join(lines).encode() + b"\r\n\r\n" + content)
-            await writer.drain()
-        writer.close()
+        await answer_one(reader, writer, self._route)
 
     async def _route(
         self, method: str, path: str, headers: dict[str, str], body: bytes
@@ -104,7 +69,7 @@ class Api:
         """Return the answer, and the cookie to set, if any."""
         if (method, path) == ("GET", "/api/health"):
             return {"ok": True}, None
-        data = _json(headers, body) if method == "POST" else {}
+        data = json_object(headers, body) if method == "POST" else {}
         if (method, path) == ("POST", "/api/login"):
             token = await self._log_in(data, headers)
             return {}, _cookie(token, SESSION_SECONDS, headers)
@@ -125,9 +90,9 @@ class Api:
             case "POST", "/api/boxes/add":
                 return self._add_box(data), None
             case "POST", "/api/boxes/code":
-                return self._replace_code(_number(data, "id")), None
+                return self._replace_code(number(data, "id")), None
             case "POST", "/api/boxes/remove":
-                box = _number(data, "id")
+                box = number(data, "id")
                 self._store.remove_box(box)
                 log.info("removed box %d", box)
             case _:
@@ -135,7 +100,7 @@ class Api:
         return {}, None
 
     async def _log_in(self, data: dict, headers: dict[str, str]) -> str:
-        hashed = await self._check_password(_text(data, "password"), headers)
+        hashed = await self._check_password(text(data, "password"), headers)
         now = time.time()
         self._sessions = {
             token: (ends, password)
@@ -174,10 +139,10 @@ class Api:
         self, data: dict, headers: dict[str, str], session: str
     ) -> None:
         """Needs the current one, so that an unattended browser is not enough."""
-        new = _text(data, "new")
-        with _refusing():
+        new = text(data, "new")
+        with refusing():
             check_new_password(new)
-        await self._check_password(_text(data, "current"), headers)
+        await self._check_password(text(data, "current"), headers)
         hashed = await asyncio.to_thread(hash_password, new)
         self._store.save_password(hashed)
         # The others end by themselves, as they were for the old password.
@@ -192,83 +157,45 @@ class Api:
         }
 
     def _add_box(self, data: dict) -> dict:
-        way = _text(data, "way")
-        with _refusing():
-            name = check_name(_text(data, "name"))
-            key = check_key(way, _text(data, "key"))
-        code, now = new_code(), time.time()
+        way = text(data, "way")
+        with refusing():
+            name = check_name(text(data, "name"))
+            key = check_key(way, text(data, "key"))
+        secret, now = new_secret(), time.time()
+        answer = self._join_with(secret, way)
         try:
-            self._store.add_box(name, way, key, now, hash_code(code), now + CODE_SECONDS)
+            self._store.add_box(
+                name, way, key, now, hash_code(secret), now + CODE_SECONDS
+            )
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
-        return {"code": code}
+        return answer
 
     def _replace_code(self, box: int) -> dict:
-        code = new_code()
-        if not self._store.replace_code(box, hash_code(code), time.time() + CODE_SECONDS):
+        secret = new_secret()
+        way = self._store.replace_code(
+            box, hash_code(secret), time.time() + CODE_SECONDS
+        )
+        if not way:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         log.info("new join code for box %d", box)
-        return {"code": code}
+        return self._join_with(secret, way)
 
-
-@contextlib.contextmanager
-def _refusing():
-    """Turn a ValueError, worded for the dashboard, into an answer."""
-    try:
-        yield
-    except ValueError as error:
-        raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-
-
-async def _read_request(
-    reader: asyncio.StreamReader,
-) -> tuple[str, str, dict[str, str], bytes]:
-    try:
-        head = await reader.readuntil(b"\r\n\r\n")
-        request, *lines = head.decode("latin-1").split("\r\n")
-        method, path, _version = request.split(" ")
-        headers = {}
-        for line in filter(None, lines):
-            name, _, value = line.partition(":")
-            headers[name.lower()] = value.strip()
-        length = int(headers.get("content-length", 0))
-        if length < 0:
-            raise ValueError
-    except (ValueError, asyncio.LimitOverrunError):
-        raise HTTPError(HTTPStatus.BAD_REQUEST, "Malformed request.") from None
-    if length > MAX_BODY:
-        raise HTTPError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Request too large.")
-    return method, path, headers, await reader.readexactly(length)
-
-
-def _json(headers: dict[str, str], body: bytes) -> dict:
-    # Another site cannot send this type without the browser asking us first, so it
-    # cannot act through a logged-in browser.
-    if headers.get("content-type") != "application/json":
-        raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
-    try:
-        data = json.loads(body)
-    except (ValueError, RecursionError):
-        data = None
-    if not isinstance(data, dict):
-        raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
-    return data
-
-
-def _text(data: dict, name: str) -> str:
-    value = data.get(name)
-    if not isinstance(value, str):
-        raise HTTPError(HTTPStatus.BAD_REQUEST, f"“{name}” must be text.")
-    # JSON can hold half a character, which no file can.
-    return value.encode(errors="replace").decode()
-
-
-def _number(data: dict, name: str) -> int:
-    value = data.get(name)
-    if type(value) is not int or not 0 <= value < 2**63:
-        raise HTTPError(HTTPStatus.BAD_REQUEST, f"“{name}” must be a number.")
-    return value
+    def _join_with(self, secret: str, way: str) -> dict:
+        """What to enter on the box."""
+        fingerprint = self._store.fingerprint()
+        if not fingerprint:
+            raise HTTPError(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "The part that boxes connect to has not started yet. See its log.",
+            )
+        if not self._hosts[way]:
+            raise HTTPError(
+                HTTPStatus.CONFLICT,
+                "Set CENTER_HOST on the server first, as the README says.",
+            )
+        return {"code": join_code(fingerprint, secret), "host": self._hosts[way]}
 
 
 def _hash_token(token: str) -> str:
@@ -284,7 +211,9 @@ def _read_cookie(headers: dict[str, str]) -> str:
 
 
 def _cookie(token: str, seconds: int, headers: dict[str, str]) -> str:
-    cookie = f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
+    cookie = (
+        f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
+    )
     # Set by Caddy when the browser came over HTTPS.
     if headers.get("x-forwarded-proto") == "https":
         cookie += "; Secure"

@@ -5,7 +5,26 @@ import { App } from "./App";
 
 // Stands in for center/api.py, after the login.
 const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
-const HOME: Box = { id: 1, name: "home", way: "wireguard", added: NOW, code_expires: NOW + 700 };
+const HOME: Box = {
+  id: 1,
+  name: "home",
+  way: "wireguard",
+  code_expires: NOW + 700,
+  joined: false,
+  seen: null,
+  report: null,
+};
+const REPORT = {
+  version: "0.1.0",
+  started: NOW - 9000,
+  open: 12,
+  opened: 340,
+  sent: 1e6,
+  received: 73e6,
+  users: 3,
+  needs_login: true,
+  local: false,
+};
 let center: Center;
 let posted: { path: string; body: unknown }[];
 
@@ -23,9 +42,9 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
         ...center,
         boxes: [...center.boxes, { ...HOME, id: 2, name: body.name, way: body.way }],
       };
-      return answer(200, { code: "AAAA-BBBB" });
+      return answer(200, { code: "s4mb1-AAAA", host: "control.example.com" });
     case "/api/boxes/code":
-      return answer(200, { code: "CCCC-DDDD" });
+      return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
       center = { ...center, boxes: center.boxes.filter(({ id }) => id !== body.id) };
       return answer(200, {});
@@ -53,50 +72,69 @@ async function openAdd() {
   return within(screen.getByRole("dialog"));
 }
 
-test("the control center lists its boxes, and how long their codes work", async () => {
-  center.boxes.push({ ...HOME, id: 2, name: "office", way: "ssh", code_expires: NOW - 1 });
+test("the control center lists its boxes, and what is with each", async () => {
+  const joined = { ...HOME, way: "https" as const, joined: true, code_expires: 0 };
+  center.boxes = [
+    HOME,
+    { ...HOME, id: 2, name: "late", way: "tunnel", code_expires: NOW - 1 },
+    { ...joined, id: 3, name: "new" },
+    { ...joined, id: 4, name: "quiet", seen: NOW - 600, report: REPORT },
+    { ...joined, id: 5, name: "well", seen: NOW - 50, report: REPORT },
+  ];
   render(<App />);
   await screen.findByText("home");
-  const rows = [...document.querySelectorAll("li p")].map((row) => row.textContent);
+  const rows = screen.getAllByRole("listitem").map((row) => row.querySelector("p")!.textContent);
   expect(rows).toEqual([
-    "Over WireGuard. Has not joined yet. Its code works for 12 more minutes.",
-    "Over SSH. Has not joined, and its code has run out.",
+    "Waiting for it to join over WireGuard. Its code works for 12 more minutes.",
+    "Waiting for it to join over your SSH tunnel. Its code has run out.",
+    "Has joined over HTTPS. Its first report is on the way.",
+    "No report for 10 min, over HTTPS.",
+    "Connected over HTTPS",
   ]);
+  const numbers = [...screen.getAllByRole("listitem")[4]!.querySelectorAll("p")].slice(1);
+  expect(numbers.map((number) => number.textContent)).toEqual([
+    "Running for 2 h 30 min",
+    "Connections 12",
+    "Users 3",
+    "Traffic 74\u00a0MB",
+  ]);
+  screen.getByRole("button", { name: "New join code for quiet" });
+  expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
 });
 
-test("adding a box shows its join code once", async () => {
+test("adding a box shows once what to enter on it", async () => {
   const dialog = await openAdd();
   type(dialog.getByLabelText("Name"), "office");
-  type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
   fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
   await screen.findByRole("heading", { name: "Join code for office" });
-  screen.getByText("AAAA-BBBB");
+  expect(document.querySelector("pre")!.textContent).toBe(
+    "CONTROL_CENTER_HOST=control.example.com\n" +
+      "CONTROL_CENTER_PORT=7443\nCONTROL_CENTER_JOIN_CODE=s4mb1-AAAA\n",
+  );
   expect(posted).toEqual([
-    { path: "/api/boxes/add", body: { name: "office", way: "wireguard", key: "a key" } },
+    { path: "/api/boxes/add", body: { name: "office", way: "https", key: "" } },
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   screen.getByRole("button", { name: "Remove office" });
-  expect(screen.queryByText("AAAA-BBBB")).toBeNull();
+  expect(screen.queryByText(/s4mb1/)).toBeNull();
 });
 
-test("each way to connect asks for what it needs, and keeps no key of another", async () => {
+test("each way to connect asks for what it needs", async () => {
   const dialog = await openAdd();
   type(dialog.getByLabelText("Name"), "office");
-  type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
-  fireEvent.click(dialog.getByRole("radio", { name: "SSH" }));
-  expect(dialog.getByLabelText<HTMLInputElement>("SSH public key of the box").value).toBe("");
   fireEvent.click(dialog.getByRole("radio", { name: "My own SSH tunnel" }));
-  dialog.getByText("-L 127.0.0.1:7443:127.0.0.1:7443");
+  dialog.getByText("-L 172.17.0.1:7443:127.0.0.1:7443");
+  fireEvent.click(dialog.getByRole("radio", { name: "WireGuard" }));
+  type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
   fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
-  await screen.findByText("AAAA-BBBB");
-  expect(posted[0]!.body).toEqual({ name: "office", way: "tunnel", key: "" });
+  await screen.findByText(/s4mb1-AAAA/);
+  expect(posted[0]!.body).toEqual({ name: "office", way: "wireguard", key: "a key" });
 });
 
 test("a box that is refused keeps the dialog open, and says why", async () => {
   const dialog = await openAdd();
   type(dialog.getByLabelText("Name"), "home");
-  type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
   fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
   await dialog.findByText("There is already a box “home”.");
 });
@@ -105,7 +143,7 @@ test("a new code is asked for first, then shown", async () => {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "New join code for home" }));
   fireEvent.click(screen.getByRole("button", { name: "Get new code" }));
-  await screen.findByText("CCCC-DDDD");
+  await screen.findByText(/s4mb1-CCCC/);
   expect(posted).toEqual([{ path: "/api/boxes/code", body: { id: 1 } }]);
 });
 

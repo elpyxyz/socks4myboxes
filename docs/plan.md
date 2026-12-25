@@ -1,13 +1,12 @@
 # Plan for the control center
 
 One website to see and manage all your proxies. **Decided:** React, TypeScript, Vite and
-Tailwind, in its own repository. Clients connect back
-[through WireGuard](#how-clients-connect-back), with a key per client and then mutual TLS on
-top, or [over SSH](#clients-that-connect-over-ssh). The control center runs on a small rented
-server, the only machine with ports open to the public: WireGuard's, and one for SSH once a
-client needs it. Your browser reaches the dashboard only through WireGuard, so no web page is
-open to the internet and no public domain is needed. **Proposed, not decided:** the details of
-that, and the [security rules](#security-rules).
+Tailwind, in its own repository. Boxes [connect back](#how-boxes-connect-back) over HTTPS or
+WireGuard, with a key and mutual TLS from the start, or [over SSH](#boxes-that-connect-over-ssh).
+The control center runs on a small rented server. Your browser reaches the dashboard only
+through WireGuard, so the login page is not open to the internet. **Proposed, not decided:**
+the [security rules](#security-rules) and how
+[user names and visited sites](#user-names-and-visited-sites) are handled.
 
 ## From one proxy to many
 
@@ -28,119 +27,167 @@ flowchart LR
         C[Control center<br>dashboard + API + database]
     end
 
-    A1[Proxy + agent, home] -->|WireGuard, outgoing only| C
-    A2[Proxy + agent, office] -->|WireGuard, outgoing only| C
-    A3[Proxy + agent, elsewhere] -->|WireGuard, outgoing only| C
+    A1[Proxy + agent, home] -->|HTTPS, outgoing only| C
+    A2[Proxy + agent, office] -->|HTTPS in WireGuard, outgoing only| C
+    A3[Proxy + agent, elsewhere] -->|HTTPS in an SSH tunnel, outgoing only| C
 ```
 
-The **agent** is a small part of each proxy that reports to the control center and fetches
-changes from it. The control center never connects to a client, so clients need no open port
-and work behind a home router. A client that cannot use WireGuard
-[connects out over SSH](#clients-that-connect-over-ssh) instead.
+The **agent** is a small part of each proxy that reports to the control center. The control
+center never connects to a box, so boxes need no open port and work behind a home router.
 
 ## Steps
 
 | | Step | Result |
 | --- | --- | --- |
 | 1 | Login page on the proxy's existing API | done |
-| 2 | Overview, designed in Subframe first | done, for one client: this proxy |
-| 3 | Pages for one client: connections and users | done; the proxy's own settings stay in its web UI |
-| 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet. Login, database and list are done; WireGuard, SSH and HTTPS are next |
-| 5 | Agent in the proxy: join through WireGuard or SSH, get a key, report, leave | you see every client, and can change nothing |
-| 6 | A certificate per client (mutual TLS) | a stolen key alone lets nobody in |
-| 7 | Changes from the control center | you manage every client |
+| 2 | Overview, designed in Subframe first | done, for one box: this proxy |
+| 3 | Connections and users of this proxy | done; the proxy's own settings stay in its web UI |
+| 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done; until step 6, the dashboard can be reached only on the server itself |
+| 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
+| 6 | WireGuard network on the rented server, for your browser and for boxes | next, and after it the SSH service for boxes |
+| 7 | User names and visited sites in the reports | handled as described below |
+| 8 | Changes from the control center | under the security rules below |
 
-Seeing comes before changing, so that the risky part is last and rests on tested parts.
+Seeing comes before changing, so that the riskiest part is last.
 
-## How clients connect back
+## How boxes connect back
+
+A box reports once a minute. It always opens the connection. The control center never
+connects to a box and cannot change anything on one. The
+[guide in socks4mybox](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md)
+describes the protocol.
 
 ```mermaid
 sequenceDiagram
     actor You
     participant C as Control center
-    participant A as Agent on a client
-    You->>C: Add a client, with its WireGuard public key
+    participant A as Agent on a box
+    You->>C: Add a box
     C-->>You: Join code, works once, for 15 minutes
-    You->>A: Set up the tunnel to the rented server, and enter the code
-    A->>C: Join with the code, over HTTPS inside the tunnel
-    C-->>A: A secret key for this client only
-    loop While it is connected
-        A->>C: Status. Any changes for me?
-        C-->>A: For example: add user alice
-        A->>A: Is that allowed here? Then do it and log it
-        A->>C: Done, or refused
+    You->>A: Enter the control center's address and the code
+    A->>C: Which certificate authority are you?
+    C-->>A: Its certificate, which the agent checks against the code
+    A->>A: Make a private key, which never leaves the box
+    A->>C: Join with the code
+    C-->>A: A certificate for this box only, for 30 days
+    loop Every minute, over mutual TLS
+        A->>C: Report
     end
+    A->>C: Renew in good time, with a new key
 ```
 
-A client proves who it is in three layers. Each one still holds if the one before it fails.
-They are added in this order:
+Every box has its own key and certificate from the start. You choose only how its reports
+travel:
 
-| | Good | Bad |
+| Way | Strength | Cost |
 | --- | --- | --- |
-| **1. A private network** (WireGuard) | one port is open, only on the rented server, and it does not answer strangers; clients open no port | one more thing to install and run on every client, and rent for the server |
-| **2. A secret key per client** | needs no more packages; easy to run and to revoke | the key itself is sent, though only inside the tunnel and HTTPS |
-| **3. A certificate per client** (mutual TLS) | the private key never leaves the client | certificates to issue, renew and revoke; the agent needs a package or `openssl` |
+| **HTTPS** | nothing more to install on the box | one more public port on the rented server, which answers strangers |
+| **SSH, or a tunnel you already have** | works where WireGuard cannot be installed | your own tunnel works; the SSH service for boxes is still to be built |
+| **WireGuard** | one WireGuard port is open, only on the rented server, and it does not answer strangers; boxes open no port | one more thing to install and run on every box |
+
+The port for boxes, 7443, handles only joining, reports and renewal, and the dashboard is not
+on it. It is closed to the internet until you open it. A stranger who reaches it gets no
+further without a join code or a box's certificate. Removing a box ends its access at once.
 
 WireGuard runs on the machine, not in the proxy's container, so the container needs no more
 rights than it has now.
 
-### Clients that connect over SSH
+### Boxes that connect over SSH
 
-When you add a client, you choose WireGuard or SSH. Only the path changes: the join code, the
-key per client, mutual TLS and the agent stay the same.
+SSH is a further way in. Only the path changes: the join code, the box's own key and mutual
+TLS stay the same. The service for it is not built yet, so **Add box** does not offer it.
 
-**Decided:** the client opens the connection. It logs in to the rented server over SSH, and
-its agent reaches the control center through that login. The client opens no port, so this
-fits those that cannot use WireGuard but can connect out. In the join steps, its SSH public
-key takes the place of its WireGuard key.
+**Decided:** the box opens the connection. It logs in to the rented server over SSH, and its
+agent reaches the control center through that login. The box opens no port, so this fits those
+that cannot use WireGuard but can connect out. You enter the box's SSH public key when you add
+it.
 
-The cost is a second open port on the rented server, for SSH. Unlike WireGuard's, it answers
+The cost is one more open port on the rented server, for SSH. Unlike WireGuard's, it answers
 strangers, so it is locked down:
 
-- **Keys only.** Passwords are switched off. Every client has its own SSH key, and removing
-  the client removes the key.
+- **Keys only.** Passwords are switched off. Every box has its own SSH key, and removing the
+  box removes the key.
 - **A login that can do one thing.** It has no shell and no commands. It reaches only the
   address the agents use, not the dashboard or anything else on the server.
 - **A known server.** The server's SSH fingerprint comes with the join code. If it changes,
-  the client stops connecting. The proxy's users can never use this connection.
-- **Apart from your own SSH.** Clients use a separate SSH service. You manage the server
-  through WireGuard.
-- **Off until needed.** The port opens when you add the first SSH client.
+  the box stops connecting. The proxy's users can never use this connection.
+- **Apart from your own SSH.** Boxes use a separate SSH service. You manage the server through
+  WireGuard.
+- **Off until needed.** The port opens when you add the first SSH box.
 
 This login was tried on a test server with OpenSSH 9.6. The agents' address worked. Another
 port, a unix socket on the server, opening a port there, a command, an unknown key and a
 changed fingerprint were refused.
 
 **Using a tunnel you already have.** The agent only needs an address that leads to the control
-center, so an existing SSH tunnel can carry it. You add one port forward to that tunnel and
-give the agent the local address. Your client already opens a tunnel to the rented server, so
-there it is one more `-L` option on the client's ssh command. You keep running the tunnel
-yourself, and the control center does not manage it. The join code, the key per client and the
-certificate checks stay the same, so the tunnel itself does not have to be trusted.
+center, so an existing SSH tunnel can carry it. Your box already opens a tunnel to the rented
+server, so there it is one more `-L` option on the box's ssh command. You keep running the
+tunnel yourself, and the control center does not manage it.
+
+The proxy runs in Docker, where `127.0.0.1` is the container and not the box. So the option is
+`-L 172.17.0.1:7443:127.0.0.1:7443`, with the address the box has towards Docker, and the
+control center's certificate names it. Mutual TLS runs inside the tunnel, so the tunnel itself
+does not have to be trusted. This was tried with the real proxy and OpenSSH, on one test
+machine.
 
 ## Security rules
 
-Whoever takes over the control center could reach every client. These limit that:
+Whoever takes over the control center must not be able to take over the boxes:
 
-1. **A fixed list of actions.** The agent knows a few, such as "add user", and checks every
-   value. There is no way to send a command or a script.
-2. **The client has the last word.** Opening the proxy to other machines, or letting it
-   into the private network, has to be allowed on the client itself first.
-3. **HTTPS always,** also inside the tunnel. The agent accepts only the control center's own
-   certificate, whose fingerprint comes with the join code.
-4. **The tunnel is for agents and your browser only.** Clients cannot reach each other through it. Each proxy
-   always blocks the tunnel's addresses (`BLOCK_NETWORKS`), so the programs using it cannot
-   reach the control center, even where the private network is allowed.
-5. **Keys are stored as hashes** in the control center, so a stolen database lets nobody
-   pose as a client. Removing a client ends its access at once.
-6. **A second factor to log in,** besides being in the tunnel.
+1. **Fixed actions only.** Today a box only reports. If changes from the control center come
+   later, it can ask only for a set list of actions with checked values, never commands or
+   scripts.
+2. **The box has the last word.** Opening the proxy to other machines or to the private
+   network must first be allowed on the box itself.
+3. **HTTPS always,** also inside a tunnel. A box trusts only the control center's own
+   certificate authority, whose fingerprint is in the join code.
+4. **The tunnel is for agents and your browser only.** The proxy blocks private addresses by
+   default, so its users cannot reach the control center through the tunnel. A box that allows
+   the private network loses this protection.
+5. **Only hashes of join codes are stored** in the control center. A box's private key never
+   leaves the box. The key that signs certificates is kept apart from the dashboard.
+6. **A second factor to log in,** because the dashboard would show who visited what.
 7. **A log on both sides** of who changed what, and when.
-8. **Off by default.** A proxy has no agent running until you enter a join code, and can
-   leave without asking the control center.
+8. **Off by default.** No agent runs until a join code is entered, and a box can leave without
+   asking.
+
+## User names and visited sites
+
+The agent sends everything its web UI shows, except passwords and keys. Today the control
+center keeps only the totals and throws the rest away. With all of it, it would hold the
+browsing history of everyone who uses a box, so this is the proposal for handling it:
+
+- **What is stored.** User names, ended connections, failed requests and refused logins, each
+  with the site's name and port, the user's own address, the time and the traffic. Also the
+  box's settings. Open connections are shown but not kept as history. The proxy does not see
+  the pages inside an HTTPS site.
+- **How long.** Single entries for 30 days, which is not decided yet. Older ones are deleted
+  automatically every day. Daily totals per user, without sites, for a year, as each box
+  already does.
+- **Passwords typed as names.** Someone who types a password in place of their name sends it
+  as the name of a refused login. That name is stored only if it belongs to a user of that
+  box. Otherwise it is stored as "unknown name".
+- **Where.** In the control center's database on an encrypted disk, readable only by its own
+  system user. Backups are encrypted and leave out the single entries unless you choose
+  otherwise. None of it goes into the web server's logs.
+- **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
+  Visited sites are on a page of their own, for one user at a time, and every look at it is
+  logged.
+- **Deleting.** You can delete the visits of one user, one box or all boxes at any time.
+  Removing a box deletes its visits.
+- **Off per box.** You can set a box to totals only, and the control center then throws away
+  its names and sites on arrival. The box still sends them, as it has no switch of its own yet.
+- **Not trusted.** A box that was taken over can send anything, so every value is checked and
+  shown only as text.
+
+If other people use your boxes, tell them what is recorded and for how long. Depending on the
+country, the law may require it.
 
 ## Open questions
 
-- Will only you log in to the control center, or others too, with fewer rights? Step 4 assumes
-  that only you do at first.
+- How long are visited sites kept? 30 days are recommended: long enough to look into a
+  problem, and a break-in exposes one month at most.
+- Will only you log in to the control center, or others too, with fewer rights? So far only
+  you can.
 - How does your browser come to trust the control center's own certificate? Without a public
   domain, no public authority vouches for it.

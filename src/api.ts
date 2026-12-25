@@ -98,16 +98,43 @@ export interface Center {
 export const isCenter = (state: State | Center | null | undefined): state is Center =>
   !!state && "boxes" in state;
 
-/** How a box reaches the control center: by itself, or through a tunnel of yours. */
-export type Way = "wireguard" | "ssh" | "tunnel";
+/** How a box reaches the control center. "tunnel" is an SSH tunnel of yours. */
+export type Way = "https" | "wireguard" | "ssh" | "tunnel";
 
 export interface Box {
   id: number;
   name: string;
   way: Way;
-  added: number;
-  /** Until when its join code can be used. */
+  /** Until when its join code can be used, or 0 once it was. */
   code_expires: number;
+  /** Whether it has used one. */
+  joined: boolean;
+  /** When it reported last, and what. */
+  seen: number | null;
+  report: Report | null;
+}
+
+/** What a box says about itself. The counts are since it started. */
+export interface Report {
+  version: string;
+  started: number;
+  /** Connections that are open now. */
+  open: number;
+  opened: number;
+  sent: number;
+  received: number;
+  /** How many there are. */
+  users: number;
+  needs_login: boolean;
+  /** Only the box itself can reach the proxy. */
+  local: boolean;
+}
+
+/** What to enter on a box so that it joins. The code cannot be asked for again. */
+export interface Invitation {
+  code: string;
+  /** Where the box finds the control center. */
+  host: string;
 }
 
 export interface Settings {
@@ -183,14 +210,13 @@ export async function removeUser(name: string): Promise<void> {
   await call("users/remove", { name });
 }
 
-/** Returns the join code, which cannot be asked for again. */
-export async function addBox(name: string, way: Way, key: string): Promise<string> {
-  return ((await call("boxes/add", { name, way, key })) as { code: string }).code;
+export async function addBox(name: string, way: Way, key: string): Promise<Invitation> {
+  return (await call("boxes/add", { name, way, key })) as Invitation;
 }
 
-/** Returns another join code. The one before stops working. */
-export async function newCode(id: number): Promise<string> {
-  return ((await call("boxes/code", { id })) as { code: string }).code;
+/** The code before stops working. */
+export async function newCode(id: number): Promise<Invitation> {
+  return (await call("boxes/code", { id })) as Invitation;
 }
 
 export async function removeBox(id: number): Promise<void> {

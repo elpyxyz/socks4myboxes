@@ -24,6 +24,9 @@ services:
       dockerfile: center/Dockerfile
     # It listens on a socket only, and calls nobody.
     network_mode: none
+    environment:
+      CENTER_HOST: ${CENTER_HOST:-}
+      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
     volumes:
       - data:/data
       - api:/run/center
@@ -39,6 +42,44 @@ services:
           s.connect("/run/center/api.sock")
           s.sendall(b"GET /api/health HTTP/1.1\r\n\r\n")
           assert b" 200 " in s.recv(64)
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    init: true
+
+  # Where boxes join and report. Only this part has the key that lets boxes in, and only
+  # this part can be open to the internet.
+  gate:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: center/Dockerfile
+    command: gate
+    environment:
+      CENTER_HOST: ${CENTER_HOST:-}
+      CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
+    ports:
+      # For this machine only, which is enough for boxes that come through your own SSH
+      # tunnel. With 0.0.0.0, boxes on the internet can reach it too.
+      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
+    volumes:
+      - data:/data
+      - authority:/authority
+    # For making certificates.
+    tmpfs: [/tmp]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import ssl, urllib.request
+          urllib.request.urlopen(
+              "https://127.0.0.1:7443/v1/ca",
+              timeout=3,
+              context=ssl.create_default_context(cafile="/authority/ca.pem"),
+          )
       interval: 30s
       timeout: 5s
       start_period: 20s
@@ -68,4 +109,5 @@ services:
 
 volumes:
   data: # the database
+  authority: # what the boxes trust; without it, all have to join again
   api: # the socket between the two
