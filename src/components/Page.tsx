@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { logOut, messageOf } from "../api";
+import { isCenter, logOut, messageOf } from "../api";
 import { duration } from "../format";
 import type { Proxy } from "../useProxy";
 import { Button, ButtonLink } from "./Button";
@@ -33,7 +33,7 @@ export function Page({ proxy, page, toast = "", children }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { state, problem } = proxy;
-  const pages = state && "boxes" in state ? CENTER_PAGES : PAGES;
+  const pages = isCenter(state) ? CENTER_PAGES : PAGES;
 
   async function leave() {
     if (busy) return;

@@ -1,3 +1,4 @@
+import { isCenter } from "../api";
 import { Tray } from "../components/Card";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
@@ -7,7 +8,7 @@ import type { Proxy } from "../useProxy";
 /** The settings of this dashboard. Those of a proxy are in its own web UI. */
 export function SettingsPage({ proxy }: { proxy: Proxy }) {
   const [toast, say] = useToast();
-  const center = !!proxy.state && "boxes" in proxy.state;
+  const center = isCenter(proxy.state);
   return (
     <Page proxy={proxy} page="settings" toast={toast}>
       <div className="grid max-w-[40rem] gap-5 phone:max-w-none">

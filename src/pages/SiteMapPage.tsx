@@ -1,10 +1,11 @@
+import { isCenter } from "../api";
 import { Page } from "../components/Page";
 import { CENTER_SITE, SITE, type SitePage } from "../sitemap";
 import type { Proxy } from "../useProxy";
 
 /** Every page of the dashboard, as in the web UI. */
 export function SiteMapPage({ proxy }: { proxy: Proxy }) {
-  const site = proxy.state && "boxes" in proxy.state ? CENTER_SITE : SITE;
+  const site = isCenter(proxy.state) ? CENTER_SITE : SITE;
   return (
     <Page proxy={proxy} page="sitemap">
       <section className="grid gap-4" aria-labelledby="sitemap">

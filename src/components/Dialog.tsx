@@ -6,27 +6,22 @@ interface Props {
   title: string;
   /** What the button that does it says. */
   action: string;
-  /** Does it. If this throws, the dialog stays open and says why. */
-  onSubmit: (form: HTMLFormElement) => Promise<void>;
+  /** Does it. If this throws, the dialog stays open and says why. Left out if there is
+      nothing to decide, only to read: then there is no Cancel either. */
+  onSubmit?: (form: HTMLFormElement) => Promise<void>;
   /** The dialog has closed, whether anything was done or not. */
   onClose: () => void;
   /** As high as the others of this kind, so that nothing jumps from one to the next. */
   tall?: boolean;
-  /** There is nothing to decide, only to read. */
-  noCancel?: boolean;
   children: ReactNode;
 }
 
+/** What is in a field of the form, or "" if it has no such field. */
+export const valueOf = (form: HTMLFormElement, name: string) =>
+  (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
+
 /** A question in front of the page. It is open for as long as it is rendered. */
-export function Dialog({
-  title,
-  action,
-  onSubmit,
-  onClose,
-  tall = false,
-  noCancel = false,
-  children,
-}: Props) {
+export function Dialog({ title, action, onSubmit, onClose, tall, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [error, setError] = useState("");
@@ -42,7 +37,7 @@ export function Dialog({
     setBusy(true);
     setError("");
     try {
-      await onSubmit(event.currentTarget);
+      await onSubmit?.(event.currentTarget);
       dialog.current?.close(); // which also gives the focus back
     } catch (error) {
       setError(messageOf(error));
@@ -69,7 +64,7 @@ export function Dialog({
           {error}
         </p>
         <div className="mt-auto flex justify-end gap-2">
-          {!noCancel && (
+          {onSubmit && (
             <Button
               look="quiet"
               className="mobile:grow"

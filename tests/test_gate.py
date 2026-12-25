@@ -1,0 +1,242 @@
+"""What boxes connect to, over real TLS and with real certificates."""
+
+import asyncio
+import json
+import os
+import ssl
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from center import authority
+from center.authority import Authority
+from center.boxes import CODE_SECONDS, hash_code
+from center.gate import Gate
+from center.store import Store
+
+SECRET = "s" * 43
+REPORT = {
+    "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
+    "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
+}  # fmt: skip
+
+
+class Box:
+    """The box's side, as in socks4mybox/agent.py."""
+
+    def __init__(self, folder, name):
+        self.key = os.path.join(folder, f"{name}.key")
+        self.file = os.path.join(folder, f"{name}.pem")
+        self.request = subprocess.run(
+            ["openssl", "req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt",
+             "ec_paramgen_curve:prime256v1", "-subj", "/CN=box-1-1", "-keyout", self.key],
+            capture_output=True, text=True, check=True,
+        ).stdout  # fmt: skip
+
+    def keep(self, certificate):
+        with open(self.file, "w") as file:
+            file.write(certificate)
+
+
+class GateTest(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.folder = folder.name
+        cls.authority = Authority(cls.folder)
+        cls.box, cls.other = Box(cls.folder, "box"), Box(cls.folder, "other")
+
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.store = Store(os.path.join(folder.name, "center.db"))
+        self.addCleanup(self.store.close)
+        self.gate = Gate(
+            self.store, self.authority, ["control.example.com", "127.0.0.1"]
+        )
+        self.port = await self.gate.start("127.0.0.1", 0)
+        self.addCleanup(self.gate.close)
+        self.add("home", SECRET)
+
+    def add(self, name, secret, seconds=CODE_SECONDS):
+        now = time.time()
+        self.store.add_box(name, "https", "", now, hash_code(secret), now + seconds)
+
+    async def ask(self, path, data=None, box=None, host="127.0.0.1"):
+        """Return the status and the body. Checks the server as a box does."""
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        tls.load_verify_locations(cadata=self.authority.pem)
+        if box:
+            tls.load_cert_chain(box.file, box.key)
+        body = b"" if data is None else json.dumps(data).encode()
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", self.port, ssl=tls, server_hostname=host
+        )
+        writer.write(
+            f"{'GET' if data is None else 'POST'} /v1/{path} HTTP/1.0\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+            + body
+        )
+        try:
+            async with asyncio.timeout(10):
+                head, _, body = (await reader.read()).decode().partition("\r\n\r\n")
+        finally:
+            writer.close()
+        return int(head.split()[1]), body
+
+    async def join(self, box, secret=SECRET):
+        status, body = await self.ask(
+            "join", {"secret": secret, "request": box.request}
+        )
+        if status == 200:
+            box.keep(json.loads(body)["certificate"])
+        return status
+
+    async def report(self, box, **changed):
+        return (await self.ask("report", REPORT | changed, box))[0]
+
+    async def test_a_box_joins_and_reports(self):
+        self.assertEqual(await self.ask("ca"), (200, self.authority.pem))
+        self.assertFalse(self.store.boxes()[0]["joined"])
+        self.assertEqual(await self.join(self.box), 200)
+        (home,) = self.store.boxes()
+        self.assertTrue(home["joined"])
+        self.assertIsNone(home["report"])
+        self.assertEqual(await self.report(self.box, more="from a newer box"), 200)
+        (home,) = self.store.boxes()
+        self.assertEqual(home["report"], REPORT)
+        self.assertAlmostEqual(home["seen"], time.time(), delta=5)
+
+    async def test_of_a_detailed_report_only_the_totals_are_kept(self):
+        """As boxes send it once they say who connects to what."""
+        await self.join(self.box)
+        connection = {"client": "192.0.2.7:50312", "user": "alice", "host": "x" * 1000}
+        details = {"users": ["alice", "bob"], "connections": [connection] * 100}
+        status, _ = await self.ask(
+            "report", without(REPORT, "open") | details, self.box
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.store.boxes()[0]["report"], REPORT | {"users": 2, "open": 100}
+        )
+
+    async def test_strangers_cannot_send_much(self):
+        status, _ = await self.ask("join", {"secret": "x" * 20_000})
+        self.assertEqual(status, 413)
+
+    async def test_the_server_has_all_its_names_and_no_others(self):
+        self.assertEqual((await self.ask("ca", host="control.example.com"))[0], 200)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            await self.ask("ca", host="other.example.com")
+
+    async def test_which_box_it_is_does_not_come_from_the_request(self):
+        """Every request here says that it is box 1."""
+        self.add("office", "o" * 43)
+        self.assertEqual(await self.join(self.other, "o" * 43), 200)
+        self.assertEqual(await self.report(self.other), 200)
+        home, office = self.store.boxes()
+        self.assertIsNone(home["report"])
+        self.assertEqual(office["report"], REPORT)
+
+    async def test_a_code_is_good_for_one_key(self):
+        self.assertEqual(await self.join(self.box), 200)
+        self.assertEqual(await self.join(self.other), 403)
+        self.assertEqual(await self.join(self.box), 200)  # its answer may have got lost
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_wrong_and_old_codes(self):
+        self.add("late", "l" * 43, seconds=-1)
+        for secret in ("l" * 43, "x" * 43, "", hash_code(SECRET)):
+            self.assertEqual(await self.join(self.box, secret), 403, secret)
+
+    async def test_without_a_certificate_only_joining_works(self):
+        for path in ("report", "renew", "nonsense"):
+            self.assertEqual((await self.ask(path, {}))[0], 401, path)
+
+    async def test_a_removed_box_is_out(self):
+        await self.join(self.box)
+        self.store.remove_box(self.store.boxes()[0]["id"])
+        self.assertEqual(await self.report(self.box), 403)
+        renewal = {"request": self.box.request}
+        self.assertEqual((await self.ask("renew", renewal, self.box))[0], 403)
+        self.assertEqual(await self.join(self.box), 403)
+
+    async def test_renewing_ends_the_old_key_once_the_new_one_is_used(self):
+        await self.join(self.box)
+        status, body = await self.ask(
+            "renew", {"request": self.other.request}, self.box
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            await self.report(self.box), 200
+        )  # the answer may have got lost
+        self.other.keep(json.loads(body)["certificate"])
+        self.assertEqual(await self.report(self.other), 200)
+        self.assertEqual(await self.report(self.box), 403)
+
+    async def test_joining_with_a_new_code_puts_the_old_key_out(self):
+        await self.join(self.box)
+        home = self.store.boxes()[0]["id"]
+        self.store.replace_code(home, hash_code("n" * 43), time.time() + 60)
+        self.assertEqual(await self.report(self.box), 200)  # not before it is used
+        self.assertEqual(await self.join(self.other, "n" * 43), 200)
+        self.assertEqual(await self.report(self.box), 403)
+        self.assertEqual(await self.join(self.box), 403)
+
+    async def test_certificates_from_elsewhere_and_expired_ones_are_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.box.keep(Authority(folder).sign_box(self.box.request, 1, 1))
+        with self.assertRaises((ssl.SSLError, ConnectionError, IndexError)):
+            await self.report(self.box)
+        with mock.patch.object(authority, "BOX_DAYS", 0):
+            await self.join(self.box)
+        await asyncio.sleep(1.1)
+        with self.assertRaises((ssl.SSLError, ConnectionError, IndexError)):
+            await self.report(self.box)
+
+    async def test_a_box_cannot_pose_as_the_control_center(self):
+        await self.join(self.box)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(self.box.file, self.box.key)
+        server = await asyncio.start_server(lambda *_: None, "127.0.0.1", 0, ssl=tls)
+        self.addCleanup(server.close)
+        client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.load_verify_locations(cadata=self.authority.pem)
+        client.check_hostname = False
+        with self.assertRaisesRegex(ssl.SSLCertVerificationError, "purpose"):
+            await asyncio.open_connection(*server.sockets[0].getsockname(), ssl=client)
+
+    async def test_nonsense_is_refused(self):
+        await self.join(self.box)
+        for changed in (
+            {"version": "<b>\n"}, {"version": "x" * 101}, {"open": -1}, {"open": True},
+            {"sent": 1.5}, {"received": 2**53}, {"local": 0}, {"users": None},
+        ):  # fmt: skip
+            self.assertEqual(await self.report(self.box, **changed), 400, changed)
+        self.assertIsNone(self.store.boxes()[0]["report"])
+        broken = self.box.request.replace("MI", "MM", 1)
+        for request in ("", "x", "-config /etc/passwd", self.box.request * 2, broken):
+            status, _ = await self.ask("renew", {"request": request}, self.box)
+            self.assertEqual(status, 400, request)
+
+    async def test_the_authority_is_kept_and_its_key_private(self):
+        again = Authority(self.folder)
+        self.assertEqual(again.fingerprint, self.authority.fingerprint)
+        mode = os.stat(os.path.join(self.folder, "ca.key")).st_mode
+        self.assertEqual(mode & 0o777, 0o600)
+
+    async def test_only_names_and_addresses_get_into_the_certificate(self):
+        for wrong in ("a b", "x,IP:1.2.3.4", "a\nb", ""):
+            with self.assertRaises(ValueError):
+                self.authority.tls([wrong])
+
+
+def without(report, name):
+    return {key: value for key, value in report.items() if key != name}
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,34 +1,31 @@
 import { useState } from "react";
-import { addBox, newCode, removeBox, type Box, type Way } from "../api";
+import { addBox, newCode, removeBox, type Box, type Invitation, type Way } from "../api";
 import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
-import { Dialog } from "../components/Dialog";
+import { Dialog, valueOf } from "../components/Dialog";
 import { Icon } from "../components/Icon";
-import { TextField } from "../components/TextField";
+import { PLAIN, TextField } from "../components/TextField";
 
 const WAYS: { way: Way; title: string; about: string }[] = [
-  { way: "wireguard", title: "WireGuard", about: "The usual way." },
-  { way: "ssh", title: "SSH", about: "If WireGuard is not possible." },
+  { way: "https", title: "HTTPS", about: "Nothing more to set up on the box." },
+  { way: "wireguard", title: "WireGuard", about: "HTTPS inside a private network." },
   { way: "tunnel", title: "My own SSH tunnel", about: "One you already keep running." },
 ];
-/** For a tunnel of yours: where the control center will wait for boxes. */
-const FORWARD = "-L 127.0.0.1:7443:127.0.0.1:7443";
-const PLAIN = { autoComplete: "off", autoCapitalize: "none", spellCheck: false, required: true };
+/** Where the control center waits for boxes. */
+const PORT = 7443;
+/** For a tunnel of yours. The first address is the box's own, towards Docker. */
+const FORWARD = `-L 172.17.0.1:${PORT}:127.0.0.1:${PORT}`;
 
 interface Props {
   onClose: () => void;
 }
 interface WithCode extends Props {
   /** Shows the code, in place of this dialog. */
-  onCode: (name: string, code: string) => Promise<void>;
+  onCode: (name: string, invitation: Invitation) => Promise<void>;
 }
 
-/** What is in a field, or "" if the way that is chosen has no such field. */
-const valueOf = (form: HTMLFormElement, name: string) =>
-  (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
-
 export function AddDialog({ onCode, onClose }: WithCode) {
-  const [way, setWay] = useState<Way>("wireguard");
+  const [way, setWay] = useState<Way>("https");
 
   async function add(form: HTMLFormElement) {
     const name = valueOf(form, "name").trim();
@@ -60,8 +57,7 @@ export function AddDialog({ onCode, onClose }: WithCode) {
           </label>
         ))}
       </fieldset>
-      {/* The key makes a new field, so that no key of the other kind is left in it. */}
-      <Needs key={way} way={way} />
+      <Needs way={way} />
     </Dialog>
   );
 }
@@ -79,46 +75,49 @@ function Needs({ way }: { way: Way }) {
           <CopyButton text={FORWARD} />
         </div>
         <p className="text-new-small text-text-muted">
-          The box then finds the control center at 127.0.0.1:7443, through your tunnel.
+          172.17.0.1 is the box, as Docker sees it. Without Docker, write 127.0.0.1 there and in the
+          settings that follow.
         </p>
       </div>
     );
-  const [label, about] =
-    way === "wireguard"
-      ? [
-          "WireGuard public key of the box",
-          "Paste only the public key. The private key stays on the box and is never sent anywhere.",
-        ]
-      : [
-          "SSH public key of the box",
-          "An Ed25519 key, made for this box only. Paste the line from its .pub file.",
-        ];
+  if (way === "wireguard")
+    return (
+      <div className="grid gap-1.5">
+        <TextField label="WireGuard public key of the box" name="key" maxLength={1000} {...PLAIN} />
+        <p className="text-new-small text-text-muted">
+          sudo ./deploy/wireguard.sh on the box shows it. The private key stays there.
+        </p>
+      </div>
+    );
   return (
-    <div className="grid gap-1.5">
-      <TextField label={label} name="key" maxLength={1000} {...PLAIN} />
-      <p className="text-new-small text-text-muted">{about}</p>
-    </div>
+    <p className="text-text-muted">
+      The box connects to port {PORT} of this server over the internet. Both sides show each other a
+      certificate, so strangers get no further.
+    </p>
   );
 }
 
 /** The only time a code is shown. */
-export function CodeDialog({ name, code, onClose }: Props & { name: string; code: string }) {
+export function CodeDialog({
+  name,
+  invitation: { code, host },
+  onClose,
+}: Props & { name: string; invitation: Invitation }) {
+  const settings = `CONTROL_CENTER_HOST=${host}
+CONTROL_CENTER_PORT=${PORT}
+CONTROL_CENTER_JOIN_CODE=${code}
+`;
   return (
-    <Dialog
-      title={`Join code for ${name}`}
-      action="Done"
-      onSubmit={async () => {}}
-      onClose={onClose}
-      tall
-      noCancel
-    >
-      <p>Enter this code on the box. It works once, for 15 minutes.</p>
-      <div className="flex items-center gap-3 rounded-new-control bg-surface-2 p-4">
-        <code className="min-w-0 flex-1 font-sans text-new-large-bold">{code}</code>
-        <CopyButton text={code} />
+    <Dialog title={`Join code for ${name}`} action="Done" onClose={onClose} tall>
+      <p>On the box, put these lines into the proxy’s .env file in place of the ones there.</p>
+      <div className="grid justify-items-end gap-3 rounded-new-control bg-surface-2 p-4">
+        <pre className="w-full font-sans whitespace-pre-wrap wrap-anywhere">{settings}</pre>
+        <CopyButton text={settings} />
       </div>
+      <p>Then run ./deploy/run.sh there. The box joins and shows up here within a minute.</p>
       <p className="text-text-muted">
-        It is not shown again. If you lose it, or the time runs out, get another one with New code.
+        The code works once, for 15 minutes, and is not shown again. If you lose it, or the time
+        runs out, get another one with New code.
       </p>
     </Dialog>
   );
@@ -132,7 +131,10 @@ export function NewCodeDialog({ box, onCode, onClose }: WithCode & { box: Box })
       onSubmit={async () => onCode(box.name, await newCode(box.id))}
       onClose={onClose}
     >
-      <p>The code you got before stops working.</p>
+      <p>
+        The code you got before stops working.
+        {box.joined && " Once the box joins with the new one, its old key stops working too."}
+      </p>
     </Dialog>
   );
 }
@@ -149,7 +151,8 @@ export function RemoveDialog({
   return (
     <Dialog title={`Remove ${box.name}?`} action="Remove box" onSubmit={remove} onClose={onClose}>
       <p>
-        Its join code stops working now. The proxy on it keeps running, and you can add it again.
+        It can no longer report, and its join code stops working. The proxy on it keeps running, and
+        you can add it again.
       </p>
     </Dialog>
   );

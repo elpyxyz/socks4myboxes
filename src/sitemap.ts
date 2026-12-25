@@ -79,7 +79,8 @@ export const CENTER_SITE: SitePage[] = [
     hash: "",
     about: "Your boxes, and how each one connects.",
     holds: [
-      "Each box, and how long its join code can still be used",
+      "Each box: whether it reports, how long it has been running, its connections, users and traffic",
+      "How long a join code can still be used",
       "Dialogs to add a box, get another join code and remove a box",
     ],
     calls: [

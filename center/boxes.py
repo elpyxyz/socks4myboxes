@@ -1,17 +1,11 @@
-"""What can be said about a box when it is added, and the code it joins with."""
+"""What can be said about a box, the code it joins with, and what it can report."""
 
 import base64
-import binascii
 import hashlib
 import secrets
 
-WAYS = ("wireguard", "ssh", "tunnel")
 LONGEST_NAME = 40
 CODE_SECONDS = 15 * 60
-
-# Without 0, 1, 8 and 9, which look like letters.
-_CODE_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-_CODE_GROUPS = 5
 
 # An Ed25519 public key as SSH writes it: the length and name of its kind, then the
 # length of the key and the key.
@@ -25,8 +19,7 @@ def check_name(name: str) -> str:
         raise ValueError("Give the box a name.")
     if len(name) > LONGEST_NAME or not name.isprintable():
         raise ValueError(
-            f"A name can have at most {LONGEST_NAME} characters, "
-            "and no control characters."
+            f"A name can have at most {LONGEST_NAME} characters, and no control characters."
         )
     return name
 
@@ -59,28 +52,71 @@ def check_key(way: str, key: str) -> str:
                     "file, which starts with “ssh-ed25519”."
                 )
             return f"ssh-ed25519 {base64.b64encode(raw).decode()}"
-        case "tunnel":
-            return ""  # the tunnel is the owner's, and so is its key
+        case "https" | "tunnel":
+            return ""  # nothing around it, or the owner's own tunnel
         case _:
-            raise ValueError("A box connects over WireGuard, SSH or your own tunnel.")
+            raise ValueError(
+                "A box connects over HTTPS, WireGuard, SSH or your own tunnel."
+            )
 
 
 def _decoded(text: str) -> bytes:
     try:
         return base64.b64decode(text, validate=True)
-    except (binascii.Error, ValueError):
+    except ValueError:
         return b""
 
 
-def new_code() -> str:
-    """100 random bits, in groups that are easy to compare."""
-    groups = (
-        "".join(secrets.choice(_CODE_LETTERS) for _ in range(4))
-        for _ in range(_CODE_GROUPS)
-    )
-    return "-".join(groups)
+def new_secret() -> str:
+    """The part of a join code that proves the box was invited: 256 random bits."""
+    return secrets.token_urlsafe(32)
 
 
-def hash_code(code: str) -> str:
-    """Fast is enough: nobody can try 2**100 codes."""
-    return hashlib.sha256(code.encode()).hexdigest()
+def join_code(fingerprint: str, secret: str) -> str:
+    """In the form that the box expects. See ``JoinCode`` in socks4mybox/identity.py."""
+    return f"s4mb1-{fingerprint}-{secret}"
+
+
+def hash_code(secret: str) -> str:
+    """Fast is enough: nobody can try 2**256 secrets."""
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+# What we keep of a report. A new entry here also goes into ``Report`` in src/api.ts.
+_REPORT = {
+    "version": str,
+    "started": int,
+    "open": int,
+    "opened": int,
+    "sent": int,
+    "received": int,
+    "users": int,
+    "needs_login": bool,
+    "local": bool,
+}
+LONGEST_REPORTED_TEXT = 100
+
+
+def check_report(data: dict) -> dict:
+    """Return the totals in a report, or raise ValueError.
+
+    A box that was taken over can send anything, so this is what it claims. Newer boxes
+    also say who connects to what. That is only counted here and not kept.
+    """
+    if isinstance(data.get("users"), list):
+        data = data | {"users": len(data["users"])}
+    if isinstance(data.get("connections"), list):
+        data = data | {"open": len(data["connections"])}
+    report = {}
+    for name, kind in _REPORT.items():
+        value = data.get(name)
+        # A bool is an int in Python, but not here.
+        right = type(value) is kind
+        if right and kind is int:
+            right = 0 <= value < 2**53  # what the browser can count to
+        if right and kind is str:
+            right = value.isprintable() and len(value) <= LONGEST_REPORTED_TEXT
+        if not right:
+            raise ValueError(f"“{name}” is missing or wrong.")
+        report[name] = value
+    return report

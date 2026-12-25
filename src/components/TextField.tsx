@@ -4,6 +4,14 @@ interface Props extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
 }
 
+/** For what is no ordinary text, such as a name or a key: the browser leaves it alone. */
+export const PLAIN = {
+  autoComplete: "off",
+  autoCapitalize: "none",
+  spellCheck: false,
+  required: true,
+};
+
 export function TextField({ label, ...rest }: Props) {
   return (
     <label className="grid gap-1.5 text-new-body">
