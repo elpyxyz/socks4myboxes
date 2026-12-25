@@ -1,10 +1,10 @@
-import type { State } from "../api";
 import { Page } from "../components/Page";
-import { SITE, type SitePage } from "../sitemap";
+import { CENTER_SITE, SITE, type SitePage } from "../sitemap";
 import type { Proxy } from "../useProxy";
 
 /** Every page of the dashboard, as in the web UI. */
-export function SiteMapPage({ proxy }: { proxy: Proxy; state: State }) {
+export function SiteMapPage({ proxy }: { proxy: Proxy }) {
+  const site = proxy.state && "boxes" in proxy.state ? CENTER_SITE : SITE;
   return (
     <Page proxy={proxy} page="sitemap">
       <section className="grid gap-4" aria-labelledby="sitemap">
@@ -16,7 +16,7 @@ export function SiteMapPage({ proxy }: { proxy: Proxy; state: State }) {
           the row of tabs at the bottom.
         </p>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(19rem,100%),1fr))] gap-4">
-          {SITE.map((page) => (
+          {site.map((page) => (
             <PageCard key={page.name} {...page} />
           ))}
         </div>

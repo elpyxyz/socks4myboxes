@@ -1,0 +1,234 @@
+"""The control center's API over a real Unix socket, with a real database."""
+
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import sqlite3
+import stat
+import tempfile
+import time
+import unittest
+
+from center.api import Api
+from center.boxes import CODE_SECONDS, hash_code
+from center.passwords import hash_password
+from center.store import Store
+
+PASSWORD = "control password ž"
+HASHED = hash_password(PASSWORD)  # slow, so only once
+WIREGUARD_KEY = base64.b64encode(bytes(range(32))).decode()
+SSH_KEY = "ssh-ed25519 " + (
+    base64.b64encode(
+        b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
+    ).decode()
+)
+
+
+class CenterTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "center.db")
+        self.socket = os.path.join(folder.name, "api.sock")
+        self.store = Store(self.path)
+        self.addCleanup(self.store.close)
+        self.store.save_password(HASHED)
+        self.api = Api(self.store)
+        await self.api.start(self.socket)
+        self.addCleanup(self.api.close)
+        self.cookie = ""
+
+    async def call(self, path, data=None, visitor="10.0.0.2", kind="application/json"):
+        """Return the status and the answer. Keeps the cookie, as a browser does."""
+        body = b"" if data is None else json.dumps(data).encode()
+        head = [
+            f"{'GET' if data is None else 'POST'} /api/{path} HTTP/1.1",
+            f"X-Real-IP: {visitor}",
+            f"Cookie: {self.cookie}",
+            f"Content-Type: {kind}",
+            f"Content-Length: {len(body)}",
+        ]
+        reader, writer = await asyncio.open_unix_connection(self.socket)
+        writer.write("\r\n".join(head).encode() + b"\r\n\r\n" + body)
+        async with asyncio.timeout(5):
+            response = await reader.read()
+        writer.close()
+        head, _, body = response.decode().partition("\r\n\r\n")
+        for line in head.split("\r\n"):
+            if line.startswith("Set-Cookie: "):
+                self.set_cookie = line
+                self.cookie = line.split()[1].rstrip(";")
+        return int(head.split()[1]), json.loads(body)
+
+    async def log_in(self):
+        self.assertEqual(await self.call("login", {"password": PASSWORD}), (200, {}))
+
+    async def add(self, name="home", way="wireguard", key=WIREGUARD_KEY):
+        return await self.call("boxes/add", {"name": name, "way": way, "key": key})
+
+    async def boxes(self):
+        return (await self.call("state"))[1]["boxes"]
+
+    async def test_nothing_but_health_works_without_a_login(self):
+        self.assertEqual((await self.call("health"))[0], 200)
+        self.assertEqual((await self.call("state"))[0], 401)
+        for path in ("password", "boxes/add", "boxes/code", "boxes/remove", "logout"):
+            self.assertEqual((await self.call(path, {}))[0], 401, path)
+
+    async def test_login_and_logout(self):
+        await self.log_in()
+        self.assertIn("HttpOnly; SameSite=Strict", self.set_cookie)
+        cookie = self.cookie
+        self.assertEqual((await self.call("state"))[0], 200)
+        await self.call("logout", {})
+        self.cookie = cookie
+        self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_other_sites_cannot_post(self):
+        await self.log_in()
+        status, _ = await self.call("boxes/remove", {"id": 1}, kind="text/plain")
+        self.assertEqual(status, 415)
+
+    async def test_wrong_passwords_run_out_for_that_visitor_only(self):
+        for _ in range(10):
+            self.assertEqual((await self.call("login", {"password": "x"}))[0], 403)
+        self.assertEqual((await self.call("login", {"password": PASSWORD}))[0], 429)
+        status, _ = await self.call("login", {"password": PASSWORD}, visitor="10.0.0.3")
+        self.assertEqual(status, 200)
+
+    async def test_nobody_logs_in_before_a_password_is_set(self):
+        self.store.save_password("")
+        for guess in ("", PASSWORD):
+            status, answer = await self.call("login", {"password": guess})
+            self.assertEqual(status, 403)
+            self.assertIn("No password is set yet", answer["error"])
+
+    async def test_changing_the_password_logs_others_out(self):
+        await self.log_in()
+        other = self.cookie
+        await self.log_in()
+        wrong = {"current": "x", "new": "another password"}
+        self.assertEqual((await self.call("password", wrong))[0], 403)
+        short = {"current": PASSWORD, "new": "short"}
+        self.assertEqual((await self.call("password", short))[0], 400)
+        right = {"current": PASSWORD, "new": "another password"}
+        self.assertEqual((await self.call("password", right))[0], 200)
+        self.assertEqual((await self.call("state"))[0], 200)
+        self.cookie = other
+        self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_a_password_set_on_the_server_logs_everyone_out(self):
+        await self.log_in()
+        self.store.save_password(hash_password("set on the server"))
+        self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_adding_a_box_gives_a_code_that_is_not_kept(self):
+        await self.log_in()
+        status, answer = await self.add(" home ")
+        self.assertEqual((status, answer["name"]), (200, "home"))
+        self.assertRegex(answer["code"], r"^([A-Z2-7]{4}-){4}[A-Z2-7]{4}$")
+        (box,) = await self.boxes()
+        self.assertEqual((box["name"], box["way"]), ("home", "wireguard"))
+        self.assertAlmostEqual(box["code_expires"], time.time() + CODE_SECONDS, delta=5)
+        self.assertNotIn("code_hash", box)
+        with open(self.path, "rb") as file:
+            content = file.read()
+        self.assertNotIn(answer["code"].encode(), content)
+        self.assertIn(hash_code(answer["code"]).encode(), content)
+
+    async def test_a_new_code_replaces_the_old_one(self):
+        await self.log_in()
+        first = (await self.add())[1]["code"]
+        (box,) = await self.boxes()
+        status, answer = await self.call("boxes/code", {"id": box["id"]})
+        self.assertEqual(status, 200)
+        self.assertNotEqual(answer["code"], first)
+        with opened(self.path) as db:
+            hashes = db.execute("SELECT code_hash FROM boxes").fetchall()
+        self.assertEqual(hashes, [(hash_code(answer["code"]),)])
+        self.assertEqual((await self.call("boxes/code", {"id": 99}))[0], 404)
+
+    async def test_only_public_keys_are_taken(self):
+        await self.log_in()
+        cut = SSH_KEY[:-8]
+        for way, key in (
+            ("wireguard", ""),
+            ("wireguard", SSH_KEY),
+            ("wireguard", WIREGUARD_KEY[:-4]),
+            ("wireguard", WIREGUARD_KEY + "\nPostUp = reboot"),
+            ("ssh", ""),
+            ("ssh", "ssh-ed25519"),
+            ("ssh", WIREGUARD_KEY),
+            ("ssh", cut),
+            ("ssh", 'command="reboot" ' + SSH_KEY),
+            ("ssh", SSH_KEY.replace("ssh-ed25519", "ssh-rsa")),
+            ("telnet", ""),
+        ):
+            self.assertEqual((await self.add(way=way, key=key))[0], 400, (way, key))
+        self.assertEqual(await self.boxes(), [])
+
+    async def test_an_ssh_key_is_kept_without_what_follows_it(self):
+        await self.log_in()
+        status, _ = await self.add(way="ssh", key=f"{SSH_KEY} me@box\nssh-rsa more")
+        self.assertEqual(status, 200)
+        with opened(self.path) as db:
+            self.assertEqual(db.execute("SELECT key FROM boxes").fetchall(), [(SSH_KEY,)])
+
+    async def test_names_and_keys_are_not_used_twice(self):
+        await self.log_in()
+        self.assertEqual((await self.add("Home"))[0], 200)
+        self.assertEqual((await self.add("home", "tunnel", ""))[0], 409)
+        self.assertEqual((await self.add("office"))[0], 409)
+        # A tunnel of the owner's has no key here, so there can be several.
+        self.assertEqual((await self.add("office", "tunnel", ""))[0], 200)
+        self.assertEqual((await self.add("garage", "tunnel", ""))[0], 200)
+        names = [box["name"] for box in await self.boxes()]
+        self.assertEqual(names, ["garage", "Home", "office"])
+
+    async def test_names_that_are_refused(self):
+        await self.log_in()
+        for name in ("", "  ", "x" * 41, "a\nb"):
+            self.assertEqual((await self.add(name))[0], 400, name)
+        self.assertEqual((await self.add("half \ud800"))[0], 200)
+
+    async def test_a_removed_box_is_gone_and_its_number_not_used_again(self):
+        await self.log_in()
+        await self.add()
+        (box,) = await self.boxes()
+        self.assertEqual((await self.call("boxes/remove", {"id": box["id"]}))[0], 200)
+        self.assertEqual(await self.boxes(), [])
+        await self.add()
+        self.assertNotEqual((await self.boxes())[0]["id"], box["id"])
+        for wrong in ("1", True, -1, 2**63, None):
+            status, _ = await self.call("boxes/remove", {"id": wrong})
+            self.assertEqual(status, 400, wrong)
+
+    async def test_what_it_knows_survives_a_restart(self):
+        await self.log_in()
+        await self.add()
+        with_restart = Store(self.path)
+        self.addCleanup(with_restart.close)
+        self.assertEqual([box["name"] for box in with_restart.boxes()], ["home"])
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    async def test_nonsense_is_refused(self):
+        for request, status in (
+            (b"nonsense\r\n\r\n", 400),
+            (b"POST /api/login HTTP/1.1\r\nContent-Length: 99999\r\n\r\n", 413),
+            (b"POST /api/login HTTP/1.1\r\nContent-Length: -1\r\n\r\n", 400),
+        ):
+            reader, writer = await asyncio.open_unix_connection(self.socket)
+            writer.write(request)
+            self.assertEqual(int((await reader.read()).split()[1]), status)
+            writer.close()
+
+
+def opened(path):
+    """A second look at the file, from outside."""
+    return contextlib.closing(sqlite3.connect(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

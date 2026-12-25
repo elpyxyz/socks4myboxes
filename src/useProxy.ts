@@ -1,28 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getState, messageOf, type State } from "./api";
+import { getState, messageOf, type Center, type State } from "./api";
 
 const ASK_EVERY = 1000;
 const ASK_EVERY_LOGGED_OUT = 5000;
 
+/** The server behind this page: the proxy on this machine, or the control center. */
 export interface Proxy {
   /** The latest answer; null when logged out, undefined until the first answer. */
-  state: State | null | undefined;
-  /** Why the proxy cannot be used now, or "". */
+  state: State | Center | null | undefined;
+  /** Why it cannot be used now, or "". */
   problem: string;
-  /** Ask the proxy again now, such as after logging in or out. */
+  /** Ask again now, such as after logging in or out. */
   check: () => Promise<void>;
 }
 
-/** Keeps asking the proxy what it is doing. Stops while the page is not visible. */
+/** Keeps asking the server what is going on. Stops while the page is not visible. */
 export function useProxy(): Proxy {
-  const [state, setState] = useState<State | null>();
+  const [state, setState] = useState<State | Center | null>();
   const [problem, setProblem] = useState("");
   const latest = useRef(0);
   const loggedOut = !state;
 
   const check = useCallback(async () => {
     const mine = ++latest.current;
-    let answer: State | null | undefined;
+    let answer: State | Center | null | undefined;
     let failed = "";
     try {
       answer = await getState();

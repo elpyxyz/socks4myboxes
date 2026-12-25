@@ -10,11 +10,23 @@ interface Props {
   onSubmit: (form: HTMLFormElement) => Promise<void>;
   /** The dialog has closed, whether anything was done or not. */
   onClose: () => void;
+  /** As high as the others of this kind, so that nothing jumps from one to the next. */
+  tall?: boolean;
+  /** There is nothing to decide, only to read. */
+  noCancel?: boolean;
   children: ReactNode;
 }
 
 /** A question in front of the page. It is open for as long as it is rendered. */
-export function Dialog({ title, action, onSubmit, onClose, children }: Props) {
+export function Dialog({
+  title,
+  action,
+  onSubmit,
+  onClose,
+  tall = false,
+  noCancel = false,
+  children,
+}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [error, setError] = useState("");
@@ -48,7 +60,7 @@ export function Dialog({ title, action, onSubmit, onClose, children }: Props) {
       onCancel={(event) => busy && event.preventDefault()}
       onClose={onClose}
     >
-      <form className="grid gap-4" onSubmit={submit}>
+      <form className={`flex flex-col gap-4 ${tall ? "min-h-[37.5rem]" : ""}`} onSubmit={submit}>
         <h2 id={titleId} className="text-new-heading wrap-anywhere">
           {title}
         </h2>
@@ -56,15 +68,17 @@ export function Dialog({ title, action, onSubmit, onClose, children }: Props) {
         <p className="text-bad empty:hidden" role="alert">
           {error}
         </p>
-        <div className="flex justify-end gap-2">
-          <Button
-            look="quiet"
-            className="mobile:grow"
-            busy={busy}
-            onClick={() => busy || dialog.current!.close()}
-          >
-            Cancel
-          </Button>
+        <div className="mt-auto flex justify-end gap-2">
+          {!noCancel && (
+            <Button
+              look="quiet"
+              className="mobile:grow"
+              busy={busy}
+              onClick={() => busy || dialog.current!.close()}
+            >
+              Cancel
+            </Button>
+          )}
           <Button type="submit" className="mobile:grow" busy={busy}>
             {action}
           </Button>

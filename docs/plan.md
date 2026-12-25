@@ -45,7 +45,7 @@ and work behind a home router. A client that cannot use WireGuard
 | 1 | Login page on the proxy's existing API | done |
 | 2 | Overview, designed in Subframe first | done, for one client: this proxy |
 | 3 | Pages for one client: connections and users | done; the proxy's own settings stay in its web UI |
-| 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet |
+| 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet. Login, database and list are done; WireGuard, SSH and HTTPS are next |
 | 5 | Agent in the proxy: join through WireGuard or SSH, get a key, report, leave | you see every client, and can change nothing |
 | 6 | A certificate per client (mutual TLS) | a stolen key alone lets nobody in |
 | 7 | Changes from the control center | you manage every client |

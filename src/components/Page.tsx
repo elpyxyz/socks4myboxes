@@ -13,6 +13,8 @@ const PAGES: { hash: string; title: string; icon: IconName }[] = [
   { hash: "users", title: "Users", icon: "users" },
   { hash: "settings", title: "Settings", icon: "settings" },
 ];
+/** The control center has pages for all boxes, none for a single one yet. */
+const CENTER_PAGES = PAGES.filter(({ hash }) => hash === "" || hash === "settings");
 /** Used less, so on a phone it is not a tab but stays in the header. */
 const SITE_MAP: (typeof PAGES)[number] = { hash: "sitemap", title: "Site map", icon: "dashboard" };
 
@@ -31,6 +33,7 @@ export function Page({ proxy, page, toast = "", children }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { state, problem } = proxy;
+  const pages = state && "boxes" in state ? CENTER_PAGES : PAGES;
 
   async function leave() {
     if (busy) return;
@@ -57,7 +60,7 @@ export function Page({ proxy, page, toast = "", children }: Props) {
       >
         <div className="flex flex-none gap-1">
           <nav className="flex gap-1" aria-label="Pages">
-            {[...PAGES, SITE_MAP].map(({ hash, title, icon }) => (
+            {[...pages, SITE_MAP].map(({ hash, title, icon }) => (
               <ButtonLink
                 key={hash}
                 className={`${square} aria-[current]:bg-surface-2 ${hash === SITE_MAP.hash ? "" : "phone:hidden"}`}
@@ -91,10 +94,10 @@ export function Page({ proxy, page, toast = "", children }: Props) {
         {toast}
       </p>
       <nav
-        className="sticky bottom-0 hidden grid-cols-4 border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
+        className="sticky bottom-0 hidden auto-cols-fr grid-flow-col border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
         aria-label="Tabs"
       >
-        {PAGES.map(({ hash, title, icon }) => (
+        {pages.map(({ hash, title, icon }) => (
           <a
             key={hash}
             className="group grid min-h-16 place-content-center justify-items-center gap-0.5 border-t-3 border-transparent text-[0.8125rem] text-text-muted -outline-offset-4 aria-[current]:border-accent aria-[current]:font-semibold aria-[current]:text-text"

@@ -6,8 +6,14 @@ import { TextField } from "../components/TextField";
 
 const NEW = { type: "password", autoComplete: "new-password", required: true };
 
-/** The password of this dashboard, which is also the one of the web UI. */
-export function PasswordCard({ say }: { say: (text: string) => void }) {
+interface Props {
+  say: (text: string) => void;
+  /** What else to know about this password. */
+  note: string;
+}
+
+/** The password of this dashboard. */
+export function PasswordCard({ say, note }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -48,9 +54,7 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
         <TextField label="New password" name="new" minLength={12} maxLength={1000} {...NEW} />
         <TextField label="New password again" name="again" {...NEW} />
         <p className="text-text-muted">
-          At least 12 characters. The proxy’s web UI has the same password, so this changes both.
-          Other browsers are logged out. If you forget it, set a different UI_PASSWORD in the
-          proxy’s .env file.
+          At least 12 characters. Other browsers are logged out. {note}
         </p>
         <p className="text-bad empty:hidden" role="alert">
           {error}
