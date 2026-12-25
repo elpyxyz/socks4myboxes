@@ -4,8 +4,9 @@ One website to see and manage all your proxies. **Decided:** React, TypeScript, 
 Tailwind, in its own repository. Clients connect back
 [through WireGuard](#how-clients-connect-back), with a key per client and then mutual TLS on
 top. The control center runs on a small rented server, the only machine with a port open to
-the public. **Proposed, not decided:** the details of
-that, and the [security rules](#security-rules).
+the public: the one of WireGuard. Your browser reaches the dashboard only through WireGuard
+too, so no web page is open to the internet and no public domain is needed. **Proposed, not
+decided:** the details of that, and the [security rules](#security-rules).
 
 ## From one proxy to many
 
@@ -20,7 +21,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    B2[Your browser] -->|HTTPS, login| C
+    B2[Your browser] -->|WireGuard, HTTPS, login| C
 
     subgraph later [Later: a rented server]
         C[Control center<br>dashboard + API + database]
@@ -91,18 +92,19 @@ Whoever takes over the control center could reach every client. These limit that
    into the private network, has to be allowed on the client itself first.
 3. **HTTPS always,** also inside the tunnel. The agent accepts only the control center's own
    certificate, whose fingerprint comes with the join code.
-4. **The tunnel is for agents only.** Clients cannot reach each other through it. Each proxy
+4. **The tunnel is for agents and your browser only.** Clients cannot reach each other through it. Each proxy
    always blocks the tunnel's addresses (`BLOCK_NETWORKS`), so the programs using it cannot
    reach the control center, even where the private network is allowed.
 5. **Keys are stored as hashes** in the control center, so a stolen database lets nobody
    pose as a client. Removing a client ends its access at once.
-6. **A second factor to log in** once the control center is on the internet.
+6. **A second factor to log in,** besides being in the tunnel.
 7. **A log on both sides** of who changed what, and when.
 8. **Off by default.** A proxy has no agent running until you enter a join code, and can
    leave without asking the control center.
 
 ## Open questions
 
-- Will only you log in to the control center, or others too, with fewer rights?
-- Will your browser reach its page only through WireGuard too? That is recommended, and then
-  it needs no public domain. Otherwise: which domain?
+- Will only you log in to the control center, or others too, with fewer rights? Step 4 assumes
+  that only you do at first.
+- How does your browser come to trust the control center's own certificate? Without a public
+  domain, no public authority vouches for it.
