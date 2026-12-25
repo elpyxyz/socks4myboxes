@@ -5,6 +5,7 @@ import {
   removeBox,
   type Box,
   type Invitation,
+  type SshLogin,
   type Tunnel,
   type Way,
 } from "../api";
@@ -13,10 +14,12 @@ import { Button } from "../components/Button";
 import { Dialog, valueOf } from "../components/Dialog";
 import { Icon } from "../components/Icon";
 import { PLAIN, TextField } from "../components/TextField";
+import { keepLoggedIn, MAKE_KEY } from "./ssh";
 
 const WAYS: { way: Way; title: string; about: string }[] = [
   { way: "https", title: "HTTPS", about: "Nothing more to set up on the box." },
   { way: "wireguard", title: "WireGuard", about: "HTTPS inside a private network." },
+  { way: "ssh", title: "SSH", about: "If WireGuard is not possible." },
   { way: "tunnel", title: "My own SSH tunnel", about: "One you already keep running." },
 ];
 /** Where the control center waits for boxes. */
@@ -97,6 +100,18 @@ function Needs({ way }: { way: Way }) {
         </p>
       </div>
     );
+  if (way === "ssh")
+    return (
+      <div className="grid gap-1.5">
+        <TextField label="SSH public key of the box" name="key" maxLength={1000} {...PLAIN} />
+        <div className="flex items-center gap-2">
+          <p className="flex-1 text-new-small text-text-muted">
+            Copy the command that makes it. The private key stays on the box.
+          </p>
+          <CopyButton text={MAKE_KEY} />
+        </div>
+      </div>
+    );
   return (
     <p className="text-text-muted">
       The box connects to port {PORT} of this server over the internet. Both sides show each other a
@@ -128,6 +143,37 @@ export function TunnelDialog({
       <p className="text-text-muted">
         Only traffic to the control center goes through the tunnel. The box reaches nothing else
         there, and no other box.
+      </p>
+    </Dialog>
+  );
+}
+
+/** Before the code, for a box that joins through SSH. */
+export function SshDialog({
+  name,
+  login,
+  onNext,
+  onClose,
+}: Props & { name: string; login: SshLogin; onNext: () => void }) {
+  return (
+    <Dialog
+      title={`SSH login for ${name}`}
+      action="Next"
+      onSubmit={async () => onNext()}
+      onClose={onClose}
+      tall
+    >
+      <p>
+        First let the box log in here. Run this on it. It sets up a service that stays connected.
+      </p>
+      <ToCopy text={keepLoggedIn(login, PORT)} />
+      <p className="text-text-muted">
+        The box can only report through this login. It cannot run commands or reach anything else on
+        this server.
+      </p>
+      <p className="text-new-small text-text-muted">
+        It needs systemd. 172.17.0.1 is the box, as Docker sees it. Without Docker, write 127.0.0.1
+        there and in the settings that follow.
       </p>
     </Dialog>
   );
@@ -194,7 +240,9 @@ export function RemoveDialog({
 function ToCopy({ text }: { text: string }) {
   return (
     <div className="grid justify-items-end gap-3 rounded-new-control bg-surface-2 p-4">
-      <pre className="w-full font-sans whitespace-pre-wrap wrap-anywhere">{text}</pre>
+      <pre className="max-h-52 w-full overflow-y-auto font-sans whitespace-pre-wrap wrap-anywhere">
+        {text}
+      </pre>
       <CopyButton text={text} />
     </div>
   );

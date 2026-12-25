@@ -3,6 +3,7 @@
 python -m center             answer the dashboard until stopped
 python -m center gate        let boxes join and report until stopped
 python -m center tunnel      run the WireGuard network until stopped
+python -m center ssh         run the SSH login for boxes until stopped
 python -m center password    ask for a password and set it
 python -m center second-factor off    log in without a code, if you lost your phone
 
@@ -24,6 +25,8 @@ from .boxes import check_key, check_name
 from .gate import Gate
 from .network import Network
 from .passwords import check_new_password, hash_password
+from .ssh import Ssh
+from .ssh import run as run_ssh
 from .store import Store, Taken
 from .tunnel import run as run_tunnel
 
@@ -32,6 +35,8 @@ SOCKET = os.environ.get("CENTER_SOCKET", "/run/center/api.sock")
 AUTHORITY = os.environ.get("CENTER_AUTHORITY", "/authority")
 TUNNEL = os.environ.get("CENTER_TUNNEL", "/tunnel")
 NETWORK = os.environ.get("CENTER_NETWORK", "/network")
+SSH = os.environ.get("CENTER_SSH", "/ssh")
+SSH_PORT = os.environ.get("CENTER_SSH_PORT") or "2222"
 GATE_PORT = 7443
 DASHBOARD_PORT = 8089  # as in the Caddyfile
 
@@ -54,9 +59,10 @@ async def stopped() -> None:
     await stop.wait()
 
 
-async def serve(store: Store, wireguard: Network) -> None:
+async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     wireguard.save_peers(store.peers())
-    api = Api(store, HOSTS, wireguard)
+    ssh.save_keys(store.ssh_keys())
+    api = Api(store, HOSTS, wireguard, ssh)
     await api.start(SOCKET)
     logging.info("ready")
     if not store.password():
@@ -129,13 +135,16 @@ def main() -> None:
         if sys.argv[1:] == ["tunnel"]:
             # Without the database, which it cannot see.
             run_tunnel(wireguard, TUNNEL, DASHBOARD_PORT, GATE_PORT)
+        ssh = Ssh(HOSTS["https"], int(SSH_PORT), NETWORK)
+        if sys.argv[1:] == ["ssh"]:
+            run_ssh(ssh, SSH, "/tmp", GATE_PORT)  # without it too
     except ValueError as error:
         sys.exit(str(error))
     store = Store(DATABASE)
     try:
         match sys.argv[1:]:
             case []:
-                asyncio.run(serve(store, wireguard))
+                asyncio.run(serve(store, wireguard, ssh))
             case ["gate"]:
                 asyncio.run(serve_boxes(store))
             case ["password"]:

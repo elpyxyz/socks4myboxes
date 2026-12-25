@@ -90,11 +90,13 @@ ssh -L 8090:127.0.0.1:8090 you@your-server
 | Port | For | Open to |
 | --- | --- | --- |
 | 51820, UDP | WireGuard: your devices, and boxes that use it | everyone, but it does not answer strangers |
+| 2222, TCP | the SSH login for boxes that use it, not the one you manage the server with | everyone, but it answers nobody until you add such a box |
 | 7443, TCP | boxes that join and report | this server only, until you set `CENTER_BOXES_BIND` |
 | 8090, TCP | the dashboard | this server only |
 
 Docker opens ports past firewalls such as ufw. If your provider has a firewall of its own,
-open UDP port 51820 there.
+open UDP port 51820 there, and TCP port 2222 if a box uses SSH. `CENTER_SSH_PORT` sets another
+port for SSH. Choose it before you add such a box, because the box keeps using the old one.
 
 In the WireGuard network your devices reach the dashboard and boxes reach port 7443. Nobody
 reaches anything else, neither each other nor the server itself.
@@ -107,6 +109,8 @@ reaches anything else, neither each other nor the server itself.
   second factor.
 - `socks4myboxes-center_tunnel` has the private key of the WireGuard network. Without it, every
   device and box needs the new public key.
+- `socks4myboxes-center_ssh` has the private key of the SSH login. Without it, boxes that use SSH
+  stop connecting until they get the new public key.
 - `socks4myboxes-center_authority` has the key that signs the boxes' certificates. Whoever has
   it can pose as the control center or as a box, and without it every box has to join again.
 
@@ -115,7 +119,7 @@ reaches anything else, neither each other nor the server itself.
 Choose **Add box** on the page. It shows three lines for the `.env` file of the
 [proxy on the box](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md).
 A box always opens the connection itself, to port 7443 of the control center, and both sides
-show each other a certificate. The dashboard is not on that port. There are three ways to it:
+show each other a certificate. The dashboard is not on that port. There are four ways to it:
 
 - **HTTPS.** The port has to be open to the internet, which it is not until you say so. Add
   `CENTER_BOXES_BIND=0.0.0.0` to `.env`, then run the `up` command again. If your provider
@@ -124,6 +128,11 @@ show each other a certificate. The dashboard is not on that port. There are thre
   shows the command that connects the box. If the network's addresses, 10.77.0.*, are in use
   at your place, set `CENTER_WIREGUARD_ADDRESS`, such as to `10.99.0.1`, before you add
   anything.
+- **SSH.** The port stays closed. The dialog gives you a command that makes a key on the box,
+  asks for the public one, and then shows the commands that set up a systemd service there. The
+  service keeps the box logged in to the control center's SSH port. That login leads to port
+  7443 and nowhere else: it has no shell, no commands and no passwords. Removing such a box
+  interrupts the others that use SSH for a few seconds.
 - **My own SSH tunnel.** The port stays closed. The dialog shows the `-L` option for the ssh
   command that you already run on the box.
 
@@ -145,13 +154,14 @@ npm run build    # checks the types, then builds into dist/
 
 python3 -m unittest      # the tests of the control center's server, with Python and openssl
 sh tests/wireguard.sh    # real tunnels to a running control center; see the top of the file
+sh tests/ssh.sh          # the same for the SSH login
 ```
 
 Where things are:
 
 | | |
 | --- | --- |
-| `center/` | the control center's server: login, database, join codes, the gate where boxes join and report, and the WireGuard network |
+| `center/` | the control center's server: login, database, join codes, the gate where boxes join and report, the WireGuard network and the SSH login |
 | `src/api.ts` | the calls to the proxy or the control center, and what they answer |
 | `src/useProxy.ts` | asks one of them every second, and keeps the latest answer |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |

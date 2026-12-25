@@ -17,6 +17,7 @@ from center.api import Api
 from center.boxes import CODE_SECONDS, hash_code
 from center.network import Network
 from center.passwords import hash_password
+from center.ssh import Ssh, authorized
 from center.store import _VERSIONS, Store, Taken
 from center.tunnel import settings
 
@@ -50,7 +51,9 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.store.save_fingerprint(FINGERPRINT)
         self.network = Network(HOSTS["wireguard"], HOSTS["https"], folder.name)
         self.network.save_public_key(CENTER_KEY)
-        self.api = Api(self.store, dict(HOSTS), self.network)
+        self.ssh = Ssh(HOSTS["https"], 2222, folder.name)
+        self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
+        self.api = Api(self.store, dict(HOSTS), self.network, self.ssh)
         await self.api.start(self.socket)
         self.addCleanup(self.api.close)
         self.cookie = ""
@@ -317,6 +320,41 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
         self.network.save_public_key(CENTER_KEY)
         tunnel = (await self.add())[1]["tunnel"]
         self.assertEqual(tunnel["center_endpoint"], "[2001:db8::1]:51820")
+
+    async def test_a_box_that_uses_ssh_is_let_in_until_it_is_removed(self):
+        await self.log_in()
+        self.assertEqual(self.ssh.keys(), [])
+        status, answer = await self.add(way="ssh", key=SSH_KEY)
+        self.assertEqual((status, answer["host"]), (200, "172.17.0.1"))
+        login = {
+            "server": "control.example.com",
+            "port": 2222,
+            "host_key": "ssh-ed25519 HOSTKEY",
+        }
+        self.assertEqual(answer["ssh"], login)
+        self.assertNotIn("tunnel", answer)
+        self.assertEqual(self.ssh.keys(), [SSH_KEY])
+        self.assertEqual(self.network.peers(), {})
+        box = (await self.boxes())[0]["id"]
+        _, answer = await self.call("boxes/code", {"id": box})
+        self.assertEqual(answer["ssh"], login)
+        await self.call("boxes/remove", {"id": box})
+        self.assertEqual(self.ssh.keys(), [])
+
+    async def test_ssh_needs_its_part_and_the_servers_name(self):
+        await self.log_in()
+        self.ssh.save_host_key("")
+        self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 503)
+        self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
+        self.ssh.server = ""
+        self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 409)
+        self.assertEqual(await self.boxes(), [])
+
+    def test_the_ssh_login_takes_nothing_but_keys(self):
+        self.assertEqual(authorized([SSH_KEY]), f"restrict,port-forwarding {SSH_KEY}\n")
+        for key in (f'command="reboot" {SSH_KEY}', "ssh-rsa AAAA", ""):
+            with self.assertRaises(ValueError):
+                authorized([key])
 
     async def test_devices_and_boxes_do_not_share_keys_or_run_out_unnoticed(self):
         await self.log_in()

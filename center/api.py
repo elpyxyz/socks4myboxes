@@ -25,6 +25,7 @@ from .boxes import (
 )
 from .network import Network
 from .passwords import check_new_password, hash_password, matches
+from .ssh import Ssh
 from .store import Store, Taken
 from .throttle import Throttle, network
 from .web import HTTPError, answer_one, json_object, number, refusing, text
@@ -42,11 +43,14 @@ WRONG_CODES_SECONDS = 15 * 60
 
 
 class Api:
-    def __init__(self, store: Store, hosts: dict[str, str], wireguard: Network) -> None:
+    def __init__(
+        self, store: Store, hosts: dict[str, str], wireguard: Network, ssh: Ssh
+    ) -> None:
         """``hosts`` says where boxes find the control center, by how they connect."""
         self._store = store
         self._hosts = hosts
         self._wireguard = wireguard
+        self._ssh = ssh
         self._started = time.time()
         # By the hash of the cookie: when the login ends, and what it took to log in.
         # If that changes, also on the server, the login ends.
@@ -114,7 +118,7 @@ class Api:
             case "POST", "/api/boxes/remove":
                 box = number(data, "id")
                 self._store.remove_box(box)
-                self._wireguard.save_peers(self._store.peers())
+                self._let_in()
                 log.info("removed box %d", box)
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
@@ -254,8 +258,8 @@ class Api:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
         if host is not None:
-            self._wireguard.save_peers(self._store.peers())
             answer["tunnel"] = self._wireguard.way_in(host)
+        self._let_in()
         return answer
 
     def _replace_code(self, box: int) -> dict:
@@ -271,20 +275,36 @@ class Api:
             answer["tunnel"] = self._wireguard.way_in(host)
         return answer
 
+    def _let_in(self) -> None:
+        """Tell the parts that boxes connect to who is known now."""
+        self._wireguard.save_peers(self._store.peers())
+        self._ssh.save_keys(self._store.ssh_keys())
+
     def _join_with(self, secret: str, way: str) -> dict:
         """What to enter on the box."""
         fingerprint = self._store.fingerprint()
-        if not fingerprint or (way == "wireguard" and not self._wireguard.public_key()):
+        if (
+            not fingerprint
+            or (way == "wireguard" and not self._wireguard.public_key())
+            or (way == "ssh" and not self._ssh.host_key())
+        ):
             raise HTTPError(
                 HTTPStatus.SERVICE_UNAVAILABLE,
                 "The part that boxes connect to has not started yet. See its log.",
             )
-        if not self._hosts[way] or (way == "wireguard" and not self._wireguard.server):
+        if (
+            not self._hosts[way]
+            or (way == "wireguard" and not self._wireguard.server)
+            or (way == "ssh" and not self._ssh.server)
+        ):
             raise HTTPError(
                 HTTPStatus.CONFLICT,
                 "Set CENTER_HOST on the server first, as the README says.",
             )
-        return {"code": join_code(fingerprint, secret), "host": self._hosts[way]}
+        answer = {"code": join_code(fingerprint, secret), "host": self._hosts[way]}
+        if way == "ssh":
+            answer["ssh"] = self._ssh.way_in()
+        return answer
 
 
 def _hash_token(token: str) -> str:

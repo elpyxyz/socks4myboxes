@@ -42,7 +42,7 @@ class Network:
             return ""
 
     def save_public_key(self, key: str) -> None:
-        _replace(self._public_key, key + "\n")
+        replace_file(self._public_key, key + "\n")
 
     def way_in(self, host: int) -> dict[str, str]:
         """What a box or a device needs to know, besides its own key."""
@@ -56,7 +56,7 @@ class Network:
 
     def save_peers(self, peers: dict[str, int]) -> None:
         """Let in these and no others: the last part of the address, by public key."""
-        _replace(self._peers, json.dumps(peers))
+        replace_file(self._peers, json.dumps(peers))
 
     def peers(self) -> dict[str, int]:
         try:
@@ -66,7 +66,7 @@ class Network:
             return {}
 
 
-def _replace(path: str, content: str) -> None:
+def replace_file(path: str, content: str) -> None:
     """In one step, so that nobody reads half of it."""
     with open(path + ".new", "w") as file:
         file.write(content)

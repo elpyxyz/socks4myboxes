@@ -198,6 +198,11 @@ class Store:
             ).fetchall()
         )
 
+    def ssh_keys(self) -> list[str]:
+        """Of the boxes that log in over SSH."""
+        rows = self._db.execute("SELECT key FROM boxes WHERE way = 'ssh' ORDER BY id")
+        return [key for (key,) in rows]
+
     def join(
         self, code_hash: str, request_hash: str, now: float
     ) -> tuple[int, int] | None:

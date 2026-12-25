@@ -5,6 +5,7 @@ import {
   CodeDialog,
   NewCodeDialog,
   RemoveDialog,
+  SshDialog,
   TunnelDialog,
 } from "../boxes/BoxDialogs";
 import { BoxList } from "../boxes/BoxList";
@@ -25,14 +26,14 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
   const [open, setOpen] = useState<Open>();
   /** The join code to show. It takes the place of the dialog that asked for it. */
   const [code, setCode] = useState<Code>();
-  /** The same, while you set up the tunnel that the box needs first. */
-  const [tunnel, setTunnel] = useState<Code>();
+  /** The same, while you set up the way in that the box needs first. */
+  const [before, setBefore] = useState<Code>();
   const [toast, say] = useToast();
   const onClose = () => setOpen(undefined);
 
   async function showCode(name: string, invitation: Invitation) {
     setOpen(undefined);
-    (invitation.tunnel ? setTunnel : setCode)({ name, invitation });
+    (invitation.tunnel || invitation.ssh ? setBefore : setCode)({ name, invitation });
     await proxy.check();
   }
   async function removed(name: string) {
@@ -64,12 +65,20 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
       {open?.what === "new code" && (
         <NewCodeDialog box={open.box} onCode={showCode} onClose={onClose} />
       )}
-      {tunnel?.invitation.tunnel && (
+      {before?.invitation.tunnel && (
         <TunnelDialog
-          name={tunnel.name}
-          tunnel={tunnel.invitation.tunnel}
-          onNext={() => setCode(tunnel)}
-          onClose={() => setTunnel(undefined)}
+          name={before.name}
+          tunnel={before.invitation.tunnel}
+          onNext={() => setCode(before)}
+          onClose={() => setBefore(undefined)}
+        />
+      )}
+      {before?.invitation.ssh && (
+        <SshDialog
+          name={before.name}
+          login={before.invitation.ssh}
+          onNext={() => setCode(before)}
+          onClose={() => setBefore(undefined)}
         />
       )}
       {code && <CodeDialog {...code} onClose={() => setCode(undefined)} />}
