@@ -3,10 +3,11 @@
 One website to see and manage all your proxies. **Decided:** React, TypeScript, Vite and
 Tailwind, in its own repository. Clients connect back
 [through WireGuard](#how-clients-connect-back), with a key per client and then mutual TLS on
-top. The control center runs on a small rented server, the only machine with a port open to
-the public: the one of WireGuard. Your browser reaches the dashboard only through WireGuard
-too, so no web page is open to the internet and no public domain is needed. **Proposed, not
-decided:** the details of that, and the [security rules](#security-rules).
+top, or [over SSH](#clients-that-connect-over-ssh). The control center runs on a small rented
+server, the only machine with ports open to the public: WireGuard's, and one for SSH once a
+client needs it. Your browser reaches the dashboard only through WireGuard, so no web page is
+open to the internet and no public domain is needed. **Proposed, not decided:** the details of
+that, and the [security rules](#security-rules).
 
 ## From one proxy to many
 
@@ -33,9 +34,9 @@ flowchart LR
 ```
 
 The **agent** is a small part of each proxy that reports to the control center and fetches
-changes from it. Over WireGuard, the control center never connects to a client, so clients
-need no open port and work behind a home router. [Clients reachable only over
-SSH](#clients-reachable-only-over-ssh) are different.
+changes from it. The control center never connects to a client, so clients need no open port
+and work behind a home router. A client that cannot use WireGuard
+[connects out over SSH](#clients-that-connect-over-ssh) instead.
 
 ## Steps
 
@@ -83,34 +84,39 @@ They are added in this order:
 WireGuard runs on the machine, not in the proxy's container, so the container needs no more
 rights than it has now.
 
-### Clients reachable only over SSH
+### Clients that connect over SSH
 
 When you add a client, you choose WireGuard or SSH. Only the path changes: the join code, the
-key per client, mutual TLS and the agent stay the same. Which side opens the SSH connection
-is still open:
+key per client, mutual TLS and the agent stay the same.
 
-| | The control center opens it (recommended) | The client opens it |
-| --- | --- | --- |
-| How it works | the server logs in to the client and gives it one local port that leads back to the control center; the agent uses that port | the client logs in to the rented server and reaches the control center through that connection |
-| Fits when | SSH is the only way in to the client, and the rented server can reach its SSH port | the client cannot use WireGuard but can connect out |
-| Open ports | the SSH port the client already has; nothing new on the server | an SSH port on the rented server, next to WireGuard |
-| If the server is broken into | the attacker also has a restricted login on each SSH client | the attacker has no SSH login on the clients |
+**Decided:** the client opens the connection. It logs in to the rented server over SSH, and
+its agent reaches the control center through that login. The client opens no port, so this
+fits those that cannot use WireGuard but can connect out. In the join steps, its SSH public
+key takes the place of its WireGuard key.
 
-The first way is an exception to the rule that the control center never connects to a client,
-so it is locked down:
+The cost is a second open port on the rented server, for SSH. Unlike WireGuard's, it answers
+strangers, so it is locked down:
 
-- **One key per client.** You can remove it on the client at any time.
-- **A login that can do one thing.** It has its own user on the client, without a shell or
-  commands. It can open only the one local port, and only from the rented server's address.
-- **A known client.** You confirm its SSH fingerprint when you add it. If the fingerprint
-  changes, the control center stops connecting.
-- **Closed to proxy users.** The proxy always blocks that local port, as it does the
-  WireGuard addresses.
+- **Keys only.** Passwords are switched off. Every client has its own SSH key, and removing
+  the client removes the key.
+- **A login that can do one thing.** It has no shell and no commands. It reaches only the
+  address the agents use, not the dashboard or anything else on the server.
+- **A known server.** The server's SSH fingerprint comes with the join code. If it changes,
+  the client stops connecting. The proxy's users can never use this connection.
+- **Apart from your own SSH.** Clients use a separate SSH service. You manage the server
+  through WireGuard.
+- **Off until needed.** The port opens when you add the first SSH client.
 
-The login was tried on a test server with OpenSSH 9.6: the one port worked, while a shell,
-other ports, public addresses and a changed fingerprint were refused. Not tried yet: allowing
-only the rented server's address, and the proxy in Docker, where the agent needs a way to a
-port on the machine itself.
+This login was tried on a test server with OpenSSH 9.6. The agents' address worked. Another
+port, a unix socket on the server, opening a port there, a command, an unknown key and a
+changed fingerprint were refused.
+
+**Using a tunnel you already have.** The agent only needs an address that leads to the control
+center, so an existing SSH tunnel can carry it. You add one port forward to that tunnel and
+give the agent the local address. Your client already opens a tunnel to the rented server, so
+there it is one more `-L` option on the client's ssh command. You keep running the tunnel
+yourself, and the control center does not manage it. The join code, the key per client and the
+certificate checks stay the same, so the tunnel itself does not have to be trusted.
 
 ## Security rules
 
@@ -134,7 +140,6 @@ Whoever takes over the control center could reach every client. These limit that
 
 ## Open questions
 
-- Which side opens the connection to a client that is reachable only over SSH?
 - Will only you log in to the control center, or others too, with fewer rights? Step 4 assumes
   that only you do at first.
 - How does your browser come to trust the control center's own certificate? Without a public
