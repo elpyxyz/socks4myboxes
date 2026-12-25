@@ -25,21 +25,16 @@ export function SiteMapPage({ proxy }: { proxy: Proxy; state: State }) {
   );
 }
 
-function PageCard({ name, hash, about, holds, calls, planned }: SitePage) {
+function PageCard({ name, hash, about, holds, calls }: SitePage) {
   return (
     <article className="rounded-new-panel bg-surface-1 p-6">
-      <h3 className="flex items-center justify-between gap-3 text-new-large-bold">
+      <h3 className="text-new-large-bold">
         {hash === undefined ? (
           name
         ) : (
           <a className="text-accent hover:underline" href={`#${hash}`}>
             {name}
           </a>
-        )}
-        {planned && (
-          <span className="rounded-full bg-surface-2 px-2.5 text-new-small font-normal text-warn">
-            Planned
-          </span>
         )}
       </h3>
       <p className="mt-1 mb-3 text-text-muted">{about}</p>

@@ -40,7 +40,7 @@ and work behind a home router.
 | --- | --- | --- |
 | 1 | Login page on the proxy's existing API | done |
 | 2 | Overview, designed in Subframe first | done, for one client: this proxy |
-| 3 | Pages for one client: connections (done), users (done), settings | replaces the old web UI on this machine |
+| 3 | Pages for one client: connections, users, settings | done; the old web UI still has the help for connecting a program |
 | 4 | Control center server: own login, database, list of clients, WireGuard network | runs on its own, with no client yet |
 | 5 | Agent in the proxy: join through WireGuard, get a key, report, leave | you see every client, and can change nothing |
 | 6 | A certificate per client (mutual TLS) | a stolen key alone lets nobody in |

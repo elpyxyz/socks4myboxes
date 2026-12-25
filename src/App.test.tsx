@@ -1,14 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Connection, ProxyEvent, State } from "./api";
+import type { Connection, ProxyEvent, Settings, State } from "./api";
 import { App } from "./App";
-import { webUiAddress } from "./overview/Boxes";
+import { consequences } from "./settings/consequences";
+import { webUiAddress } from "./webUi";
 import { monogram } from "./users/UserList";
 
 // Stands in for the proxy: one password, and a login that is on or off.
 let loggedIn: boolean;
 let down: boolean;
 let state: State;
+let settings: Settings;
 let passwords: Record<string, string>;
 let posted: { path: string; type: string | null }[];
 
@@ -60,7 +62,27 @@ async function fakeProxy(path: string, options: RequestInit = {}) {
     case "/api/state":
       return loggedIn ? answer(200, state) : answer(401, { error: "Log in first." });
     case "/api/settings":
-      return answer(200, { docker: { UI_BIND: "127.0.0.1", UI_PORT: "8088", UI_DOMAIN: "" } });
+      return answer(200, settings);
+    case "/api/settings/save": {
+      const changes = JSON.parse(String(options.body));
+      if (changes.udp_address === "x") return answer(400, { error: "“x” is not an IP address." });
+      settings = { ...settings, settings: { ...settings.settings, ...changes } };
+      return answer(200, settings);
+    }
+    case "/api/restart": {
+      const request = { values: JSON.parse(String(options.body)), applying: false };
+      settings = { ...settings, restart: { ...settings.restart!, request } };
+      return answer(200, {});
+    }
+    case "/api/restart/cancel":
+      settings = { ...settings, restart: { ...settings.restart!, request: null } };
+      return answer(200, {});
+    case "/api/password": {
+      const { current, new: chosen } = JSON.parse(String(options.body));
+      if (current !== "right") return answer(403, { error: "That password is not right." });
+      passwords.own = chosen;
+      return answer(200, {});
+    }
     case "/api/connections/close": {
       const { id } = JSON.parse(String(options.body));
       state = { ...state, connections: state.connections.filter((c) => c.id !== id) };
@@ -116,6 +138,31 @@ beforeEach(() => {
       { day: "2026-12-01", opened: 1000, sent: 1e9, received: 50e9 },
       { day: "2026-12-25", opened: 1, sent: 1e9, received: 3e9 },
     ],
+  };
+  const live = {
+    anonymous: "local" as const,
+    private_network: "block" as const,
+    block_networks: [],
+    udp_address: "127.0.0.1",
+    connections_per_user: 500,
+    connections_in_total: 750,
+    wrong_passwords: 10,
+  };
+  settings = {
+    settings: { ...live, block_networks: ["203.0.113.7"], wrong_passwords: 20 },
+    defaults: live,
+    most_connections: 750,
+    docker: {
+      SOCKS_BIND: "127.0.0.1",
+      SOCKS_PORT: "1080",
+      UDP_PORTS: "20000-20099",
+      PROXY_MEMORY: "512",
+      UI_BIND: "127.0.0.1",
+      UI_PORT: "8088",
+      UI_DOMAIN: "",
+    },
+    local: true,
+    restart: { request: null, watched: false, error: "" },
   };
   vi.stubGlobal("fetch", vi.fn(fakeProxy));
 });
@@ -380,14 +427,119 @@ test("removing asks first, and warns before the last user goes", async () => {
   screen.getByText(/^Nobody can use the proxy yet/);
 });
 
+async function openSettings() {
+  loggedIn = true;
+  location.hash = "#settings";
+  render(<App />);
+  await screen.findByRole("region", { name: "Access" });
+}
+const card = (name: string) => within(screen.getByRole("region", { name }));
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+test("saving the access settings sends them as the proxy wants them", async () => {
+  await openSettings();
+  const access = card("Access");
+  const blocked = access.getByLabelText<HTMLTextAreaElement>("Blocked addresses");
+  expect(blocked.value).toBe("203.0.113.7");
+  type(blocked, "203.0.113.7\n198.51.100.0/24, 192.0.2.1\n");
+  fireEvent.click(access.getByLabelText("Allowed"));
+  fireEvent.click(access.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved the settings");
+  expect(settings.settings).toMatchObject({
+    anonymous: "local",
+    private_network: "allow",
+    block_networks: ["203.0.113.7", "198.51.100.0/24", "192.0.2.1"],
+    wrong_passwords: 20,
+  });
+  expect(blocked.value).toBe("203.0.113.7\n198.51.100.0/24\n192.0.2.1");
+});
+
+test("a setting the proxy refuses stays in its field, with the reason", async () => {
+  await openSettings();
+  const address = card("Access").getByLabelText<HTMLInputElement>("Address for UDP");
+  type(address, "x");
+  fireEvent.click(card("Access").getByRole("button", { name: "Save" }));
+  await screen.findByText("“x” is not an IP address.");
+  expect(address.value).toBe("x");
+});
+
+test("letting anyone in without a login asks first", async () => {
+  await openSettings();
+  fireEvent.click(card("Access").getByLabelText("From any machine"));
+  fireEvent.click(card("Access").getByRole("button", { name: "Save" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(settings.settings.anonymous).toBe("local");
+  fireEvent.click(dialog.getByRole("button", { name: "Let anyone in" }));
+  await screen.findByText("Saved the settings");
+  expect(settings.settings.anonymous).toBe("anyone");
+});
+
+test("Defaults fills in the limits, and only Save uses them", async () => {
+  await openSettings();
+  const limits = card("Limits");
+  const wrong = limits.getByLabelText<HTMLInputElement>("Wrong passwords a minute");
+  expect(wrong.value).toBe("20");
+  fireEvent.click(limits.getByRole("button", { name: "Defaults" }));
+  expect(wrong.value).toBe("10");
+  expect(settings.settings.wrong_passwords).toBe(20);
+  fireEvent.click(limits.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved the settings");
+  expect(settings.settings.wrong_passwords).toBe(10);
+  expect(settings.settings.block_networks).toEqual(["203.0.113.7"]);
+});
+
+test("a restart with another port asks first, waits, and can be cancelled", async () => {
+  await openSettings();
+  const restart = card("Addresses and memory");
+  type(restart.getAllByLabelText("Port")[0]!, "1081");
+  fireEvent.click(restart.getByRole("button", { name: "Save and restart" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  dialog.getByText("Programs that use the proxy have to be set to port 1081.");
+  fireEvent.click(dialog.getByRole("button", { name: "Save and restart" }));
+  await screen.findByText(/^Waiting to restart/);
+  expect(settings.restart!.request!.values).toEqual({ ...settings.docker, SOCKS_PORT: "1081" });
+  fireEvent.click(restart.getByRole("button", { name: "Cancel the restart" }));
+  await restart.findByRole("button", { name: "Restart" });
+  expect(settings.restart!.request).toBeNull();
+});
+
+test("a restart warns before it opens the proxy or moves the web UI", () => {
+  const { docker } = settings;
+  const effects = (changes: object, hasUsers = true) =>
+    consequences({ ...docker, ...changes }, settings, hasUsers, "localhost").join(" ");
+  expect(effects({})).toBe("");
+  expect(effects({ PROXY_MEMORY: "1024" })).toBe("");
+  expect(effects({ SOCKS_BIND: "0.0.0.0" })).toMatch(/Every program needs a login/);
+  expect(effects({ SOCKS_BIND: "0.0.0.0" }, false)).toMatch(/There is no user yet/);
+  settings.settings.anonymous = "anyone";
+  expect(effects({ SOCKS_BIND: "0.0.0.0" })).toMatch(/anyone who finds it can use it/);
+  expect(effects({ UI_BIND: "0.0.0.0" })).toMatch(/plain HTTP/);
+  expect(effects({ UI_PORT: "9000" })).toMatch(/moves to http:\/\/localhost:9000/);
+  expect(effects({ UI_DOMAIN: "a.example" })).toMatch(/Everyone can open.*https:\/\/a\.example/);
+});
+
+test("the password changes only if the new one was typed the same twice", async () => {
+  await openSettings();
+  const own = card("Web UI password");
+  type(own.getByLabelText("Current password"), "right");
+  type(own.getByLabelText("New password"), "long enough 1");
+  type(own.getByLabelText("New password again"), "long enough 2");
+  fireEvent.click(own.getByRole("button", { name: "Change password" }));
+  await own.findByText("The two new passwords are not the same.");
+  type(own.getByLabelText("New password again"), "long enough 1");
+  fireEvent.click(own.getByRole("button", { name: "Change password" }));
+  await screen.findByText("Changed the web UI’s password");
+  expect(passwords.own).toBe("long enough 1");
+  expect(own.getByLabelText<HTMLInputElement>("New password").value).toBe("");
+});
+
 test("the site map leads to every page that is built", async () => {
   loggedIn = true;
   location.hash = "#sitemap";
   render(<App />);
   const map = within(await screen.findByRole("region", { name: "Site map" }));
   const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
-  expect(links).toEqual(["#", "#connections", "#users", "#sitemap"]);
-  expect(map.getAllByText("Planned")).toHaveLength(1);
+  expect(links).toEqual(["#", "#connections", "#users", "#settings", "#sitemap"]);
 });
 
 test("a user is shown by two letters", () => {

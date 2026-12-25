@@ -11,6 +11,7 @@ const PAGES: { hash: string; title: string; icon: IconName }[] = [
   { hash: "", title: "Overview", icon: "total" },
   { hash: "connections", title: "Connections", icon: "now" },
   { hash: "users", title: "Users", icon: "users" },
+  { hash: "settings", title: "Settings", icon: "settings" },
 ];
 /** Used less, so on a phone it is not a tab but stays in the header. */
 const SITE_MAP: (typeof PAGES)[number] = { hash: "sitemap", title: "Site map", icon: "dashboard" };
@@ -46,8 +47,8 @@ export function Page({ proxy, page, toast = "", children }: Props) {
   }
 
   // Without room for the words, a button shows only its icon.
-  const square = "max-[1120px]:w-10 max-[1120px]:px-0 touch:max-[1120px]:w-11";
-  const words = "max-[1120px]:sr-only";
+  const square = "max-[1260px]:w-10 max-[1260px]:px-0 touch:max-[1260px]:w-11";
+  const words = "max-[1260px]:sr-only";
   return (
     <div className="flex min-h-dvh flex-col">
       <Header
@@ -90,7 +91,7 @@ export function Page({ proxy, page, toast = "", children }: Props) {
         {toast}
       </p>
       <nav
-        className="sticky bottom-0 hidden grid-cols-3 border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
+        className="sticky bottom-0 hidden grid-cols-4 border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
         aria-label="Tabs"
       >
         {PAGES.map(({ hash, title, icon }) => (

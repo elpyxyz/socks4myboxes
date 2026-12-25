@@ -2,6 +2,7 @@ import { Header } from "./components/Header";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { LogInPage } from "./pages/LogInPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
 import { UsersPage } from "./pages/UsersPage";
 import { useHash } from "./useHash";
@@ -11,6 +12,7 @@ import { useProxy } from "./useProxy";
 const PAGES = new Map([
   ["connections", ConnectionsPage],
   ["users", UsersPage],
+  ["settings", SettingsPage],
   ["sitemap", SiteMapPage],
 ]);
 

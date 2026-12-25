@@ -176,7 +176,7 @@ function GroupRow({ group: { user, connections }, now, open, onToggle }: GroupRo
       ))}
       <td role="cell" className={BUTTON_CELL}>
         <Button
-          look="small"
+          look="smallQuiet"
           className="w-full"
           aria-expanded={open}
           aria-label={`${open ? "Hide" : "Show"} the connections of ${user ?? address}`}

@@ -8,8 +8,6 @@ export interface SitePage {
   about: string;
   holds: string[];
   calls: string[];
-  /** Not built yet. */
-  planned?: true;
 }
 
 export const SITE: SitePage[] = [
@@ -53,13 +51,22 @@ export const SITE: SitePage[] = [
   },
   {
     name: "Settings",
-    about: "What the proxy does. Until this is built, Manage on the overview leads to it.",
+    hash: "settings",
+    about: "What the proxy lets programs do, and where it listens.",
     holds: [
-      "Who needs a login, what programs can reach, and limits",
-      "Addresses, ports and memory",
+      "Access and limits, which apply as soon as you save",
+      "Addresses, ports and memory, which need a restart",
+      "Export of the database, the activity and the traffic",
+      "The web UI password",
     ],
-    calls: [],
-    planned: true,
+    calls: [
+      "GET /api/settings",
+      "POST /api/settings/save",
+      "POST /api/restart",
+      "POST /api/restart/cancel",
+      "GET /api/export/…",
+      "POST /api/password",
+    ],
   },
   {
     name: "Site map",
