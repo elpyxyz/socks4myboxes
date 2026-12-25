@@ -29,6 +29,16 @@
   --text-new-number-phone: 2rem;
   --text-new-number-phone--line-height: 2.375rem;
   --text-new-number-phone--font-weight: 600;
+  --text-new-number: 2.5rem;
+  --text-new-number--line-height: 3rem;
+  --text-new-number--font-weight: 600;
+  --text-new-number--letter-spacing: -0.01em;
+  --text-new-heading: 1.375rem;
+  --text-new-heading--line-height: 1.75rem;
+  --text-new-heading--font-weight: 600;
+  --text-new-large-bold: 1.125rem;
+  --text-new-large-bold--line-height: 1.5625rem;
+  --text-new-large-bold--font-weight: 600;
   --text-new-large: 1.125rem;
   --text-new-large--line-height: 1.5625rem;
   --text-new-body: 1rem;
@@ -36,9 +46,12 @@
   --text-new-body-bold: 1rem;
   --text-new-body-bold--line-height: 1.5rem;
   --text-new-body-bold--font-weight: 600;
+  --text-new-small: 0.875rem;
+  --text-new-small--line-height: 1.3125rem;
 
   --radius-new-control: 0.875rem;
   --radius-new-panel: 1.5rem;
+  --radius-new-tray: 2rem;
 }
 
 /* Subframe's name for its narrower layout. */

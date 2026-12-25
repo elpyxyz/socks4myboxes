@@ -1,12 +1,12 @@
 import { Header } from "./components/Header";
-import { HomePage } from "./pages/HomePage";
 import { LogInPage } from "./pages/LogInPage";
-import { useLogin } from "./useLogin";
+import { OverviewPage } from "./pages/OverviewPage";
+import { useProxy } from "./useProxy";
 
 export function App() {
-  const login = useLogin();
-  if (login.loggedIn) return <HomePage login={login} />;
+  const proxy = useProxy();
+  if (proxy.state) return <OverviewPage proxy={proxy} state={proxy.state} />;
   // Before the first answer there is nothing to show but whether one comes.
-  if (login.loggedIn === undefined && !login.problem) return <Header running={undefined} />;
-  return <LogInPage login={login} />;
+  if (proxy.state === undefined && !proxy.problem) return <Header running={undefined} />;
+  return <LogInPage proxy={proxy} />;
 }

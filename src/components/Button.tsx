@@ -1,4 +1,7 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
+
+const SHAPE =
+  "inline-flex min-h-11 flex-none cursor-pointer items-center justify-center gap-2 rounded-new-control border px-4 whitespace-nowrap transition-colors active:translate-y-px aria-disabled:cursor-default aria-disabled:opacity-60";
 
 const LOOKS = {
   accent:
@@ -19,8 +22,13 @@ export function Button({ look = "accent", busy = false, className = "", ...rest 
       // Not `disabled`, which would take the keyboard focus away.
       aria-disabled={busy}
       aria-busy={busy}
-      className={`min-h-11 cursor-pointer rounded-new-control border px-4 whitespace-nowrap transition-colors active:translate-y-px aria-disabled:cursor-default aria-disabled:opacity-60 ${LOOKS[look]} ${className}`}
+      className={`${SHAPE} ${LOOKS[look]} ${className}`}
       {...rest}
     />
   );
+}
+
+/** A link to another page that looks like a quiet button. */
+export function ButtonLink({ className = "", ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+  return <a className={`${SHAPE} ${LOOKS.quiet} ${className}`} {...rest} />;
 }

@@ -1,8 +1,9 @@
 # SOCKS4MyBOX control center
 
 A dashboard for [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox) proxies, written in
-React and TypeScript. It will manage all of them from one place. So far it has the login
-page, and works with the proxy on the same machine. See the [plan](docs/plan.md).
+React and TypeScript. It will manage all of them from one place. So far it shows what the
+proxy on the same machine is doing: its connections, traffic and latest activity. To change
+anything, its Manage button opens the proxy's own web UI. See the [plan](docs/plan.md).
 
 ## Start
 
@@ -27,6 +28,18 @@ npm run dev      # the page, updated as you type
 npm test         # the tests
 npm run build    # checks the types, then builds into dist/
 ```
+
+Where things are:
+
+| | |
+| --- | --- |
+| `src/api.ts` | the calls to the proxy, and what it answers |
+| `src/useProxy.ts` | asks the proxy every second, and keeps the latest answer |
+| `src/App.tsx` | picks the page: login or overview |
+| `src/pages/` | the pages |
+| `src/overview/` | the four cards of the overview |
+| `src/components/` | parts that pages share, such as the button |
+| `src/cloth.ts` | draws the knitted charts, as the web UI does |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so
 code exported from there fits in.
