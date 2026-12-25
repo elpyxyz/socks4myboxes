@@ -43,6 +43,20 @@ docker compose -f compose.center.yaml exec center python -m center password
 The second command asks for the password to log in with. There is none before that, so
 nobody can log in. Run it again if you forget the password. That logs out every browser.
 
+### Ask for a code from your phone too
+
+In **Settings**, set up the **second factor**. Scan the QR code with an app for login codes,
+such as Aegis, Google Authenticator or 1Password. From then on, logging in takes the password
+and the 6 digits that the app shows. Each code works once. After 5 wrong ones nobody can try
+another for 15 minutes.
+
+The phone and the server both need the right time. If you lose the phone, turn it off on the
+server, which also logs out every browser:
+
+```sh
+docker compose -f compose.center.yaml exec center python -m center second-factor off
+```
+
 ### Open it from your own machine
 
 The page is not open to the internet. You reach it through WireGuard:
@@ -89,7 +103,8 @@ reaches anything else, neither each other nor the server itself.
 
 `docker compose -f compose.center.yaml down` stops it and keeps everything, in these volumes:
 
-- `socks4myboxes-center_data` has the boxes, your devices and the password.
+- `socks4myboxes-center_data` has the boxes, your devices, the password and the secret of the
+  second factor.
 - `socks4myboxes-center_tunnel` has the private key of the WireGuard network. Without it, every
   device and box needs the new public key.
 - `socks4myboxes-center_authority` has the key that signs the boxes' certificates. Whoever has
@@ -146,7 +161,7 @@ Where things are:
 | `src/boxes/` | the control center's list of boxes, and its dialogs |
 | `src/connections/` | the table of open connections |
 | `src/users/` | the list of users, and the dialogs that change it |
-| `src/settings/` | the dashboard's own settings: its password |
+| `src/settings/` | the dashboard's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
 | `src/cloth.ts` | draws the knitted charts, as the web UI does |
 

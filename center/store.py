@@ -100,6 +100,15 @@ class Store:
     def save_password(self, hashed: str) -> None:
         self._save_setting("password", hashed)
 
+    def second_factor(self) -> tuple[str, int]:
+        """The secret, or "" if there is none, and the step of the last code used."""
+        return self._setting("second_factor"), int(self._setting("last_step") or 0)
+
+    def save_second_factor(self, secret: str, step: int) -> None:
+        with self._transaction():
+            self._save_setting("second_factor", secret)
+            self._save_setting("last_step", str(step))
+
     def fingerprint(self) -> str:
         """Of the certificate authority, or "" if there is none yet."""
         return self._setting("fingerprint")

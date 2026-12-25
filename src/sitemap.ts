@@ -71,7 +71,7 @@ export const CENTER_SITE: SitePage[] = [
   {
     name: "Log in",
     about: "The first page, until the browser has logged in, and again after Log out.",
-    holds: ["The password of the control center"],
+    holds: ["The password of the control center, and a code if there is a second factor"],
     calls: ["POST /api/login"],
   },
   {
@@ -94,8 +94,16 @@ export const CENTER_SITE: SitePage[] = [
     name: "Settings",
     hash: "settings",
     about: "What the control center itself can be set to.",
-    holds: ["The password of the control center"],
-    calls: ["POST /api/password"],
+    holds: [
+      "The password of the control center",
+      "The second factor: whether logging in also takes a code from your phone",
+    ],
+    calls: [
+      "POST /api/password",
+      "POST /api/second-factor/new",
+      "POST /api/second-factor/on",
+      "POST /api/second-factor/off",
+    ],
   },
   {
     name: "Site map",
