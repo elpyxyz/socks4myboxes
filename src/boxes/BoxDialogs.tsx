@@ -2,9 +2,9 @@ import { useState } from "react";
 import { addBox, newCode, removeBox, type Box, type Way } from "../api";
 import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
-import { Dialog } from "../components/Dialog";
+import { Dialog, valueOf } from "../components/Dialog";
 import { Icon } from "../components/Icon";
-import { TextField } from "../components/TextField";
+import { PLAIN, TextField } from "../components/TextField";
 
 const WAYS: { way: Way; title: string; about: string }[] = [
   { way: "wireguard", title: "WireGuard", about: "The usual way." },
@@ -13,7 +13,18 @@ const WAYS: { way: Way; title: string; about: string }[] = [
 ];
 /** For a tunnel of yours: where the control center will wait for boxes. */
 const FORWARD = "-L 127.0.0.1:7443:127.0.0.1:7443";
-const PLAIN = { autoComplete: "off", autoCapitalize: "none", spellCheck: false, required: true };
+/** For the other two: the key of the box. */
+const KEYS = {
+  wireguard: {
+    label: "WireGuard public key of the box",
+    about:
+      "Paste only the public key. The private key stays on the box and is never sent anywhere.",
+  },
+  ssh: {
+    label: "SSH public key of the box",
+    about: "An Ed25519 key, made for this box only. Paste the line from its .pub file.",
+  },
+};
 
 interface Props {
   onClose: () => void;
@@ -22,10 +33,6 @@ interface WithCode extends Props {
   /** Shows the code, in place of this dialog. */
   onCode: (name: string, code: string) => Promise<void>;
 }
-
-/** What is in a field, or "" if the way that is chosen has no such field. */
-const valueOf = (form: HTMLFormElement, name: string) =>
-  (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
 
 export function AddDialog({ onCode, onClose }: WithCode) {
   const [way, setWay] = useState<Way>("wireguard");
@@ -83,16 +90,7 @@ function Needs({ way }: { way: Way }) {
         </p>
       </div>
     );
-  const [label, about] =
-    way === "wireguard"
-      ? [
-          "WireGuard public key of the box",
-          "Paste only the public key. The private key stays on the box and is never sent anywhere.",
-        ]
-      : [
-          "SSH public key of the box",
-          "An Ed25519 key, made for this box only. Paste the line from its .pub file.",
-        ];
+  const { label, about } = KEYS[way];
   return (
     <div className="grid gap-1.5">
       <TextField label={label} name="key" maxLength={1000} {...PLAIN} />
@@ -104,14 +102,7 @@ function Needs({ way }: { way: Way }) {
 /** The only time a code is shown. */
 export function CodeDialog({ name, code, onClose }: Props & { name: string; code: string }) {
   return (
-    <Dialog
-      title={`Join code for ${name}`}
-      action="Done"
-      onSubmit={async () => {}}
-      onClose={onClose}
-      tall
-      noCancel
-    >
+    <Dialog title={`Join code for ${name}`} action="Done" onClose={onClose} tall>
       <p>Enter this code on the box. It works once, for 15 minutes.</p>
       <div className="flex items-center gap-3 rounded-new-control bg-surface-2 p-4">
         <code className="min-w-0 flex-1 font-sans text-new-large-bold">{code}</code>

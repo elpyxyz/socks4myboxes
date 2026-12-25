@@ -94,6 +94,10 @@ export interface Center {
   boxes: Box[];
 }
 
+/** Whether this is the control center's answer, and not a proxy's. */
+export const isCenter = (state: State | Center | null | undefined): state is Center =>
+  !!state && "boxes" in state;
+
 /** How a box reaches the control center: by itself, or through a tunnel of yours. */
 export type Way = "wireguard" | "ssh" | "tunnel";
 

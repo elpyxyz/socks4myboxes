@@ -18,12 +18,14 @@ def network(host: str) -> str:
     return str(ipaddress.ip_network((address, 64), strict=False))
 
 
-class Throttle:
-    """Blocks whoever has failed ``limit`` times in the last ``seconds``."""
+SECONDS = 60
 
-    def __init__(self, limit: int, seconds: float = 60) -> None:
+
+class Throttle:
+    """Blocks whoever has failed ``limit`` times in the last ``SECONDS``."""
+
+    def __init__(self, limit: int) -> None:
         self._limit = limit
-        self._seconds = seconds
         self._failures: dict[str, list[float]] = {}
 
     def blocked(self, who: str) -> bool:
@@ -37,5 +39,5 @@ class Throttle:
         self._failures[who] = [*self._recent(who), time.monotonic()]
 
     def _recent(self, who: str) -> list[float]:
-        since = time.monotonic() - self._seconds
+        since = time.monotonic() - SECONDS
         return [when for when in self._failures.get(who, ()) if when > since]

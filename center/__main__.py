@@ -21,8 +21,7 @@ SOCKET = os.environ.get("CENTER_SOCKET", "/run/center/api.sock")
 
 async def serve(store: Store) -> None:
     api = Api(store)
-    # Caddy runs as another user. Only its container sees the socket.
-    await api.start(SOCKET, mode=0o666)
+    await api.start(SOCKET)
     stop = asyncio.Event()
     for name in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(name, stop.set)

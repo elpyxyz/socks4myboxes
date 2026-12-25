@@ -10,20 +10,19 @@ import { useToast } from "../components/useToast";
 import type { Proxy } from "../useProxy";
 
 /** Which dialog is open, and for what. */
-type Open =
-  | { what: "add" }
-  | { what: "new code" | "remove"; box: Box }
-  | { what: "code"; name: string; code: string };
+type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
 
 /** The first page of the control center: all boxes. */
 export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
   const [open, setOpen] = useState<Open>();
+  /** The join code to show. It takes the place of the dialog that asked for it. */
+  const [code, setCode] = useState<{ name: string; code: string }>();
   const [toast, say] = useToast();
-  // Not if another dialog has taken its place by then, as the one with the code does.
-  const onClose = () => setOpen((now) => (now === open ? undefined : now));
+  const onClose = () => setOpen(undefined);
 
   async function showCode(name: string, code: string) {
-    setOpen({ what: "code", name, code });
+    setOpen(undefined);
+    setCode({ name, code });
     await proxy.check();
   }
   async function removed(name: string) {
@@ -55,7 +54,7 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
       {open?.what === "new code" && (
         <NewCodeDialog box={open.box} onCode={showCode} onClose={onClose} />
       )}
-      {open?.what === "code" && <CodeDialog {...open} onClose={onClose} />}
+      {code && <CodeDialog {...code} onClose={() => setCode(undefined)} />}
       {open?.what === "remove" && (
         <RemoveDialog box={open.box} onRemoved={removed} onClose={onClose} />
       )}

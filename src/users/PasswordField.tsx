@@ -2,16 +2,10 @@ import { useRef, useState } from "react";
 import { copyText } from "../clipboard";
 import { Button } from "../components/Button";
 import { Icon } from "../components/Icon";
-import { TextField } from "../components/TextField";
+import { PLAIN, TextField } from "../components/TextField";
 
 /** What a username and a password have in common as fields. */
-export const LOGIN_FIELD = {
-  autoComplete: "off",
-  autoCapitalize: "none",
-  spellCheck: false,
-  maxLength: 255,
-  required: true,
-};
+export const LOGIN_FIELD = { ...PLAIN, maxLength: 255 };
 
 /** A new password, readable so that it can be copied into a program. */
 export function PasswordField() {

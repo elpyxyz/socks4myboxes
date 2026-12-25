@@ -23,7 +23,7 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
         ...center,
         boxes: [...center.boxes, { ...HOME, id: 2, name: body.name, way: body.way }],
       };
-      return answer(200, { name: body.name, code: "AAAA-BBBB" });
+      return answer(200, { code: "AAAA-BBBB" });
     case "/api/boxes/code":
       return answer(200, { code: "CCCC-DDDD" });
     case "/api/boxes/remove":

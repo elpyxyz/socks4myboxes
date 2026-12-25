@@ -3,7 +3,6 @@
 import contextlib
 import os
 import sqlite3
-import threading
 from collections.abc import Iterator
 
 VERSION = 1
@@ -28,13 +27,10 @@ class Taken(Exception):
 
 
 class Store:
-    """Safe to use from several threads."""
-
     def __init__(self, path: str) -> None:
-        self._lock = threading.Lock()
         # Created here so that nobody else can read it, not even briefly.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
-        self._db = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self._db = sqlite3.connect(path, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         try:
             self._set_up()
@@ -55,33 +51,29 @@ class Store:
     @contextlib.contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         """Everything in the block is saved, or nothing is."""
-        with self._lock, self._db:  # commits, or rolls back after an error
+        with self._db:  # commits, or rolls back after an error
             self._db.execute("BEGIN IMMEDIATE")
             yield self._db
 
     def close(self) -> None:
-        with self._lock:
-            self._db.close()
+        self._db.close()
 
     def password(self) -> str:
         """The hash, or "" if none is set yet."""
-        with self._lock:
-            row = self._db.execute(
-                "SELECT value FROM settings WHERE name = 'password'"
-            ).fetchone()
+        row = self._db.execute(
+            "SELECT value FROM settings WHERE name = 'password'"
+        ).fetchone()
         return row["value"] if row else ""
 
     def save_password(self, hashed: str) -> None:
-        with self._transaction() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO settings VALUES ('password', ?)", (hashed,)
-            )
+        self._db.execute(
+            "INSERT OR REPLACE INTO settings VALUES ('password', ?)", (hashed,)
+        )
 
     def boxes(self) -> list[dict]:
-        with self._lock:
-            rows = self._db.execute(
-                "SELECT id, name, way, added, code_expires FROM boxes ORDER BY folded"
-            ).fetchall()
+        rows = self._db.execute(
+            "SELECT id, name, way, added, code_expires FROM boxes ORDER BY folded"
+        )
         return [dict(row) for row in rows]
 
     def add_box(
@@ -106,13 +98,11 @@ class Store:
 
     def replace_code(self, box: int, code_hash: str, expires: float) -> bool:
         """The old code stops working. False if there is no such box."""
-        with self._transaction() as db:
-            changed = db.execute(
-                "UPDATE boxes SET code_hash = ?, code_expires = ? WHERE id = ?",
-                (code_hash, expires, box),
-            )
+        changed = self._db.execute(
+            "UPDATE boxes SET code_hash = ?, code_expires = ? WHERE id = ?",
+            (code_hash, expires, box),
+        )
         return changed.rowcount > 0
 
     def remove_box(self, box: int) -> None:
-        with self._transaction() as db:
-            db.execute("DELETE FROM boxes WHERE id = ?", (box,))
+        self._db.execute("DELETE FROM boxes WHERE id = ?", (box,))

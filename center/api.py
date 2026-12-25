@@ -51,10 +51,10 @@ class Api:
         self._wrong_in_total = Throttle(WRONG_PASSWORDS_IN_TOTAL)
         self._server: asyncio.Server | None = None
 
-    async def start(self, path: str, mode: int = 0o600) -> None:
-        """Listen on ``path``. ``mode`` decides which other accounts can connect."""
+    async def start(self, path: str) -> None:
         self._server = await asyncio.start_unix_server(self._serve, path)
-        os.chmod(path, mode)
+        # Caddy runs as another user. Only its container sees the socket.
+        os.chmod(path, 0o666)
 
     def close(self) -> None:
         self._server.close()
@@ -202,7 +202,7 @@ class Api:
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
-        return {"name": name, "code": code}
+        return {"code": code}
 
     def _replace_code(self, box: int) -> dict:
         code = new_code()

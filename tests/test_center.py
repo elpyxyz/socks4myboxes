@@ -127,7 +127,7 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
     async def test_adding_a_box_gives_a_code_that_is_not_kept(self):
         await self.log_in()
         status, answer = await self.add(" home ")
-        self.assertEqual((status, answer["name"]), (200, "home"))
+        self.assertEqual(status, 200)
         self.assertRegex(answer["code"], r"^([A-Z2-7]{4}-){4}[A-Z2-7]{4}$")
         (box,) = await self.boxes()
         self.assertEqual((box["name"], box["way"]), ("home", "wireguard"))

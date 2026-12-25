@@ -1,7 +1,6 @@
 """What can be said about a box when it is added, and the code it joins with."""
 
 import base64
-import binascii
 import hashlib
 import secrets
 
@@ -68,7 +67,7 @@ def check_key(way: str, key: str) -> str:
 def _decoded(text: str) -> bytes:
     try:
         return base64.b64decode(text, validate=True)
-    except (binascii.Error, ValueError):
+    except ValueError:
         return b""
 
 

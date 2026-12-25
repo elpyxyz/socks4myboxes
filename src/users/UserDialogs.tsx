@@ -1,5 +1,5 @@
 import { addUser, changePassword, removeUser } from "../api";
-import { Dialog } from "../components/Dialog";
+import { Dialog, valueOf } from "../components/Dialog";
 import { TextField } from "../components/TextField";
 import { LOGIN_FIELD, PasswordField } from "./PasswordField";
 
@@ -8,9 +8,6 @@ interface Props {
   onDone: (text: string) => Promise<void>;
   onClose: () => void;
 }
-
-const valueOf = (form: HTMLFormElement, name: string) =>
-  (form.elements.namedItem(name) as HTMLInputElement).value;
 
 export function AddDialog({ onDone, onClose }: Props) {
   async function add(form: HTMLFormElement) {
