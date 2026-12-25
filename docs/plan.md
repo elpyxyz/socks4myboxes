@@ -176,6 +176,8 @@ of this was the proposal for handling it, and is built this way:
   settings are not kept, as nothing shows them yet. Open connections are shown but not kept as
   history. The proxy does not see
   the pages inside an HTTPS site.
+- **How a box connects.** Its page shows the way it comes, the address it last reported from, its key
+  and until when its certificate is valid. This is kept with the second factor off, too.
 - **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
   every day. Daily totals per user, without sites, for a year, as each box
   already does.

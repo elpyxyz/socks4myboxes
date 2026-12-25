@@ -1,162 +1,223 @@
 # SOCKS4MyBOX control center
 
-A dashboard for [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox) proxies, written in
-React and TypeScript. It will manage all of them from one place. See the
-[plan](docs/plan.md). So far there are two ways to run it:
+See all your [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox) proxies on one page: which
+ones run, who uses them, and how much traffic goes through. Each machine with a proxy is a
+**box**. The boxes report to the **control center**, which runs on a server of yours.
 
-- **Next to a proxy,** it shows what that proxy is doing, closes its connections and manages
-  its users. The proxy's settings stay in its own web UI, which the Manage button opens.
-- **As the control center,** on a server of its own, it lists your boxes and shows what each
-  one reports: whether it runs, its connections, users and traffic. It cannot change anything
-  on a box.
+![The overview with two boxes, each with its running time, connections, users and traffic](docs/overview.png)
 
-## Start it next to a proxy
+The control center only watches. It cannot change anything on a box.
 
-Install SOCKS4MyBOX with Docker first, then:
+- [Quick start](#quick-start)
+- [What is on each page](#what-is-on-each-page)
+- [Connectivity and security](#connectivity-and-security)
+- [Look after it](#look-after-it)
+- [Next to a single proxy](#next-to-a-single-proxy)
+- [Develop](#develop)
+
+## Quick start
+
+You need a Linux server with Docker, and a kernel from 5.6 on, which has WireGuard. The control
+center needs no domain and no proxy on that server.
+
+**1. Start it on the server.**
+
+```sh
+git clone https://github.com/elpyxyz/socks4myboxes.git
+cd socks4myboxes
+cp .env.example .env
+```
+
+Open `.env` and set `CENTER_HOST` to the server's name or public address. Then:
 
 ```sh
 docker compose up -d --build
+docker compose exec center python -m center password
 ```
 
-Open <http://localhost:8089> and log in with the web UI's password. Only this machine can
-open it. For another port, set `DASHBOARD_PORT`.
+The second command asks for the password that you will log in with. Before that, nobody can log
+in.
 
-To stop it, run `docker compose down`. The proxy keeps running.
-
-## Start the control center
-
-It needs Docker and no proxy, and a Linux kernel from 5.6 on, which has WireGuard. Put the
-server's name or address, as the internet knows it, into a file called `.env` next to
-`compose.center.yaml`:
-
-```sh
-CENTER_HOST=control.example.com
-```
-
-Then:
-
-```sh
-docker compose -f compose.center.yaml up -d --build
-docker compose -f compose.center.yaml exec center python -m center password
-```
-
-The second command asks for the password to log in with. There is none before that, so
-nobody can log in. Run it again if you forget the password. That logs out every browser.
-
-### Ask for a code from your phone too
-
-In **Settings**, set up the **second factor**. Scan the QR code with an app for login codes,
-such as Aegis, Google Authenticator or 1Password. From then on, logging in takes the password
-and the 6 digits that the app shows. Each code works once. After 5 wrong ones nobody can try
-another for 15 minutes.
-
-The phone and the server both need the right time. If you lose the phone, turn it off on the
-server, which also logs out every browser:
-
-```sh
-docker compose -f compose.center.yaml exec center python -m center second-factor off
-```
-
-### Open it from your own machine
-
-The page is not open to the internet. You reach it through WireGuard:
-
-1. Install [WireGuard](https://www.wireguard.com/install/) on your laptop or phone and add
-   an empty tunnel there. The app makes a key pair and shows the public key. The private key
-   never leaves your device.
-2. Let the device in, on the server:
-
-   ```sh
-   docker compose -f compose.center.yaml exec center \
-       python -m center device add laptop '<its public key>'
-   ```
-
-3. Add the lines it prints to the tunnel, switch the tunnel on and open
-   <http://10.77.0.1:8089>. There is no HTTPS on the page, because WireGuard encrypts
-   everything between your device and the control center.
-
-`python -m center devices` lists the devices, and `python -m center device remove laptop`
-keeps one out from then on.
-
-Without WireGuard, go through SSH and open <http://localhost:8090>. `CENTER_PORT` sets
-another port on the server.
+**2. Open it from your own machine.** The page is not open to the internet, so go through SSH
+the first time:
 
 ```sh
 ssh -L 8090:127.0.0.1:8090 you@your-server
 ```
 
-### Ports
+Leave that running, open <http://localhost:8090> and log in. Later you can use
+[WireGuard](#open-it-through-wireguard) instead, on a phone too.
 
-| Port | For | Open to |
+**3. Turn on the second factor** in **Settings**. From then on, logging in also takes a code from
+an app on your phone. Until it is on, the control center does not store who visited what.
+
+**4. Add a box.** Choose **Add box**, give it a name and pick
+[how it connects](#how-a-box-connects). The page then shows what to do on the box, and a join code
+that works once, for 15 minutes. The box needs SOCKS4MyBOX installed with Docker. It shows up as
+connected within a minute.
+
+## What is on each page
+
+| Page | What you see | What you can do |
 | --- | --- | --- |
-| 51820, UDP | WireGuard: your devices, and boxes that use it | everyone, but it does not answer strangers |
-| 2222, TCP | the SSH login for boxes that use it, not the one you manage the server with | everyone, but it answers nobody until you add such a box |
-| 7443, TCP | boxes that join and report | this server only, until you set `CENTER_BOXES_BIND` |
-| 8090, TCP | the dashboard | this server only |
+| **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
+| **One box** | how it connects, its users, the last 30 days | delete what is stored about a user or the box |
+| **Visited sites** | what one user of a box connected to | |
+| **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
+| **Site map** | every page, and which calls it makes | |
 
-Docker opens ports past firewalls such as ufw. If your provider has a firewall of its own,
-open UDP port 51820 there, and TCP port 2222 if a box uses SSH. `CENTER_SSH_PORT` sets another
-port for SSH. Choose it before you add such a box, because the box keeps using the old one.
+Click a box on the overview to get to its page. Its settings are not here but in its own web UI.
+This dashboard is red and a box's web UI is purple, so that you always see where you are.
 
-In the WireGuard network your devices reach the dashboard and boxes reach port 7443. Nobody
-reaches anything else, neither each other nor the server itself.
+Behind it are five containers, each with only the rights that it needs:
 
-### Stop it
+| Container | What it does | What it can reach |
+| --- | --- | --- |
+| `dashboard` | serves the page, and passes your clicks on to `center` | the socket of `center` |
+| `center` | the login, the list of boxes and the database | no network at all |
+| `gate` | where boxes join and report. Has the key that signs their certificates | the database |
+| `tunnel` | the WireGuard network | the settings of its own network |
+| `ssh` | the SSH login for boxes | the gate |
 
-`docker compose -f compose.center.yaml down` stops it and keeps everything, in these volumes:
+## Connectivity and security
 
-- `socks4myboxes-center_data` has the boxes, your devices, the password, the secret of the
-  second factor, and who visited what. It is not encrypted, so keep it on an encrypted disk and
-  encrypt backups of it.
-- `socks4myboxes-center_tunnel` has the private key of the WireGuard network. Without it, every
-  device and box needs the new public key.
-- `socks4myboxes-center_ssh` has the private key of the SSH login. Without it, boxes that use SSH
-  stop connecting until they get the new public key.
-- `socks4myboxes-center_authority` has the key that signs the boxes' certificates. Whoever has
-  it can pose as the control center or as a box, and without it every box has to join again.
+### What is open
 
-### Let boxes join
+| Port | For | Who can reach it |
+| --- | --- | --- |
+| 8090, TCP | the dashboard | only the server itself, so you, through SSH |
+| 7443, TCP | boxes that join and report | only the server itself, until you set `CENTER_BOXES_BIND=0.0.0.0` |
+| 51820, UDP | WireGuard, for your devices and boxes | everyone, but it does not answer strangers |
+| 2222, TCP | the SSH login for boxes | everyone, but nothing answers until you add a box that uses SSH |
 
-Choose **Add box** on the page. It shows three lines for the `.env` file of the
-[proxy on the box](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md).
-A box always opens the connection itself, to port 7443 of the control center, and both sides
-show each other a certificate. The dashboard is not on that port. There are four ways to it:
+**Docker opens its ports past firewalls such as ufw.** If your provider has a firewall too, open
+UDP port 51820 there, and TCP port 2222 or 7443 only if a box needs it.
 
-- **HTTPS.** The port has to be open to the internet, which it is not until you say so. Add
-  `CENTER_BOXES_BIND=0.0.0.0` to `.env`, then run the `up` command again. If your provider
-  has a firewall of its own, open TCP port 7443 there too.
-- **WireGuard.** The port stays closed. The dialog asks for the box's public key and then
-  shows the command that connects the box. If the network's addresses, 10.77.0.*, are in use
-  at your place, set `CENTER_WIREGUARD_ADDRESS`, such as to `10.99.0.1`, before you add
-  anything.
-- **SSH.** The port stays closed. The dialog gives you a command that makes a key on the box,
-  asks for the public one, and then shows the commands that set up a systemd service there. The
-  service keeps the box logged in to the control center's SSH port. That login leads to port
-  7443 and nowhere else: it has no shell, no commands and no passwords. Removing such a box
-  interrupts the others that use SSH for a few seconds.
-- **My own SSH tunnel.** The port stays closed. The dialog shows the `-L` option for the ssh
-  command that you already run on the box.
+### How a box connects
 
-A box's certificate lasts 30 days, and the box renews it by itself. One that was off for
-longer needs a new join code. Removing a box ends its access at once.
+A box always calls the control center, never the other way round. So a box needs no open port,
+and can be behind a home router. Whichever way you pick, the reports go to port 7443 over TLS 1.3,
+and both sides show each other a certificate.
+
+| Way | Pick it if | On the server |
+| --- | --- | --- |
+| **HTTPS** | you want the least to set up | set `CENTER_BOXES_BIND=0.0.0.0` in `.env`, run `docker compose up -d`, and open TCP port 7443 |
+| **WireGuard** | you want port 7443 closed to the internet | nothing more |
+| **SSH** | the box can only get out over SSH | open TCP port 2222 |
+| **My own SSH tunnel** | you already keep one running from the box | nothing more |
+
+The SSH login for boxes is not the one that you manage the server with. It leads to port 7443 and
+nowhere else: it has no shell, no commands and no passwords. Removing a box that uses it interrupts
+the others that do for a few seconds.
+
+### Open it through WireGuard
+
+1. Install [WireGuard](https://www.wireguard.com/install/) on your laptop or phone and add an
+   empty tunnel there. The app makes a key pair and shows the public key. The private key never
+   leaves your device.
+2. On the server, let the device in:
+
+   ```sh
+   docker compose exec center python -m center device add laptop '<its public key>'
+   ```
+
+3. Add the lines that it prints to the tunnel, switch it on and open <http://10.77.0.1:8089>.
+   There is no HTTPS on the page, because WireGuard encrypts everything on the way.
+
+`python -m center devices` lists your devices, and `python -m center device remove laptop` keeps
+one out from then on. In this network, your devices reach the dashboard and boxes reach port 7443.
+Nobody reaches anything else, neither each other nor the server itself.
+
+### Check it yourself
+
+Run these on the server, in the folder of the control center, unless it says otherwise.
+
+| What to check | Where or how | What you should see |
+| --- | --- | --- |
+| Everything runs | `docker compose ps` | five containers, all `healthy` |
+| What is open | `sudo ss -tulpn \| grep docker` | `127.0.0.1` in front of 8090, and of 7443 unless you opened it |
+| The dashboard is closed to the internet | on another machine: `curl -m 5 http://your-server:8090` | no connection |
+| A box gets through | click the box on the overview | **Connected**, and a last report less than a minute or so ago |
+| The way it comes | **Connection** on the same page | the way you picked, and the address you expect |
+| Its certificate | **Connection**, too | a date in the future. The box renews it in time |
+| It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: `sudo wg show` | the same key |
+| It is the right control center | `docker compose exec gate openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
+| Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
+| Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
+| Who tried to log in | `docker compose logs center` | `wrong password from` and an address |
+| Which boxes joined or were refused | `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
+| Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
+| Who looked at visited sites | **Stored details** on the box's page | the last five times |
+
+If a box does not show up, look at its own log first: `docker compose logs proxy` in the folder of
+the proxy says `control center: joined`, or what is wrong.
+
+### How it is protected
+
+- **Your login** takes a password, and with the second factor a code that works once. After 10
+  wrong passwords an address has to wait a minute. After 5 wrong codes everybody has to wait 15
+  minutes.
+- **Join codes** work once, for 15 minutes. The control center stores only a hash of them. A code
+  also has the fingerprint of the control center, so a box cannot be led to another one.
+- **Certificates** of boxes last 30 days, and boxes renew them by themselves. A box that was off
+  for longer needs a new join code. Removing a box ends its access at once.
+- **Containers** run without the rights they do not need, on a file system that they cannot write
+  to. Only `gate` has the key that lets boxes in, and `center` has no network.
 
 ### Who visited what
 
-Boxes also report their users' names and the sites they visit, unless
-`CONTROL_CENTER_REPORT=totals` is set on the box. The control center stores that only while the
-second factor in **Settings** is on, and otherwise throws it away on arrival. Click a box to see
-its users, and **Visited sites** for what one of them connected to.
+Boxes also report their users' names and the sites they visit. To get only totals, set
+`CONTROL_CENTER_REPORT=totals` on the box. The control center stores the names and sites only while
+your second factor is on, and otherwise throws them away on arrival.
 
-- Single entries are deleted after 30 days, and the daily totals of each user after a year.
-- You can delete the details of one user, one box or all boxes at any time. The box keeps its own
-  records. What it reports after that is stored again, but not the older daily totals.
-- Every time you open the visited sites of a user, the control center writes that down. The
-  page of the box shows the last five times.
+- Visited sites are deleted after 30 days, and the daily totals of each user after a year.
+- You can delete what is stored about one user, one box or all boxes at any time. The box keeps its
+  own records. What it reports after that is stored again, but not the older daily totals.
 - The name of a refused login is stored only if the box has a user with that name, because it may
   be a password typed in the wrong field.
+- **The database is not encrypted.** Keep it on an encrypted disk, and encrypt backups of it.
 
 If other people use your boxes, tell them what is recorded and for how long. Depending on the
 country, the law may require it.
+
+## Look after it
+
+| To | Run |
+| --- | --- |
+| update it | `git pull && docker compose up -d --build` |
+| stop it, and keep everything | `docker compose down` |
+| set a new password, which logs out every browser | `docker compose exec center python -m center password` |
+| turn off the second factor after you lost the phone, which logs out every browser | `docker compose exec center python -m center second-factor off` |
+
+If the codes from your phone are refused, check the time on the phone and on the server. Both have
+to be right.
+
+Everything is in these volumes. Back them up, and treat the backups like passwords:
+
+| Volume | What is in it | Without it |
+| --- | --- | --- |
+| `socks4myboxes-center_data` | the boxes, your devices, the password, the secret of the second factor, and who visited what | you start from nothing |
+| `socks4myboxes-center_authority` | the key that signs certificates. Whoever has it can pose as the control center or as a box | every box has to join again |
+| `socks4myboxes-center_tunnel` | the private key of the WireGuard network | every device and box needs the new public key |
+| `socks4myboxes-center_ssh` | the private key of the SSH login | boxes that use SSH need the new public key |
+
+`.env.example` explains every setting. `docker compose up -d` applies what you change in `.env`.
+
+## Next to a single proxy
+
+The same dashboard also runs next to one proxy, without a control center. There it shows what that
+proxy is doing, closes its connections and manages its users. The proxy's settings stay in its own
+web UI, which the **Manage** button opens.
+
+Install SOCKS4MyBOX with Docker first, then:
+
+```sh
+docker compose -f compose.yaml up -d --build
+```
+
+Open <http://localhost:8089> and log in with the web UI's password. Only this machine can open it.
+`DASHBOARD_PORT` sets another port. To stop it, run `docker compose -f compose.yaml down`. The
+proxy keeps running.
 
 ## Develop
 
@@ -184,7 +245,7 @@ Where things are:
 | `src/pages/` | the pages |
 | `src/sitemap.ts` | the lists of pages and what is on them, which the site map page shows |
 | `src/overview/` | the four cards of the overview |
-| `src/boxes/` | the control center's list of boxes, and its dialogs |
+| `src/boxes/` | the control center's list of boxes, how each connects, and the dialogs |
 | `src/connections/` | the table of open connections |
 | `src/users/` | the list of users, and the dialogs that change it |
 | `src/settings/` | the dashboard's own settings: its password and the second factor |
@@ -192,7 +253,8 @@ Where things are:
 | `src/cloth.ts` | draws the knitted charts, as the web UI does |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so
-code exported from there fits in.
+code exported from there fits in. The colors differ on purpose: the dashboard is red and a box's
+own web UI is purple, so that you see which one you are in. What cannot be undone is orange.
 
 ## Packages
 
