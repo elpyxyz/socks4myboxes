@@ -42,3 +42,5 @@ jobs:
           curl -sS -H 'Content-Type: application/json' -d '{"password":""}' http://127.0.0.1:8090/api/login | grep 'No password is set yet'
       - name: Devices and boxes reach what they should through WireGuard, and nothing else
         run: sh tests/wireguard.sh
+      - name: Boxes reach the gate over SSH, and nothing else
+        run: sh tests/ssh.sh

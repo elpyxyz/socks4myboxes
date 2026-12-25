@@ -44,7 +44,7 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 3 | Connections and users of this proxy | done; the proxy's own settings stay in its web UI |
 | 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done |
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
-| 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository; the SSH service for boxes is next |
+| 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository, and so is the SSH login for boxes that cannot use it |
 | 7 | User names and visited sites in the reports | after the second factor for the login, and handled as described below |
 | 8 | Changes from the control center | under the security rules below |
 
@@ -82,7 +82,7 @@ travel:
 | Way | Strength | Cost |
 | --- | --- | --- |
 | **HTTPS** | nothing more to install on the box | one more public port on the rented server, which answers strangers |
-| **SSH, or a tunnel you already have** | works where WireGuard cannot be installed | your own tunnel works; the SSH service for boxes is still to be built |
+| **SSH, or a tunnel you already have** | works where WireGuard cannot be installed | one more public port on the rented server, which answers strangers once a box uses SSH; your own tunnel needs none |
 | **WireGuard** | one WireGuard port is open, only on the rented server, and it does not answer strangers; boxes open no port | one more thing to install and run on every box |
 
 The port for boxes, 7443, handles only joining, reports and renewal, and the dashboard is not
@@ -106,7 +106,7 @@ browser would have to trust.
 ### Boxes that connect over SSH
 
 SSH is a further way in. Only the path changes: the join code, the box's own key and mutual
-TLS stay the same. The service for it is not built yet, so **Add box** does not offer it.
+TLS stay the same.
 
 **Decided:** the box opens the connection. It logs in to the rented server over SSH, and its
 agent reaches the control center through that login. The box opens no port, so this fits those
@@ -124,11 +124,12 @@ strangers, so it is locked down:
   the box stops connecting. The proxy's users can never use this connection.
 - **Apart from your own SSH.** Boxes use a separate SSH service, not the one you manage the server
   with.
-- **Off until needed.** The port opens when you add the first SSH box.
+- **Off until needed.** Nothing answers on the port until you add the first SSH box.
 
-This login was tried on a test server with OpenSSH 9.6. The agents' address worked. Another
-port, a unix socket on the server, opening a port there, a command, an unknown key and a
-changed fingerprint were refused.
+It runs in a container without any rights on the server, and as a user that can log in nobody
+but itself. On the box a systemd service keeps the connection open. `tests/ssh.sh` checks with a
+real login that the agents' address works, and that the dashboard, the server itself, opening a
+port there, a command, a shell, an unknown key, another user and a changed server key do not.
 
 **Using a tunnel you already have.** The agent only needs an address that leads to the control
 center, so an existing SSH tunnel can carry it. Your box already opens a tunnel to the rented

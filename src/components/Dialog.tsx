@@ -55,7 +55,7 @@ export function Dialog({ title, action, onSubmit, onClose, tall, children }: Pro
       onCancel={(event) => busy && event.preventDefault()}
       onClose={onClose}
     >
-      <form className={`flex flex-col gap-4 ${tall ? "min-h-[37.5rem]" : ""}`} onSubmit={submit}>
+      <form className={`flex flex-col gap-4 ${tall ? "min-h-[41.125rem]" : ""}`} onSubmit={submit}>
         <h2 id={titleId} className="text-new-heading wrap-anywhere">
           {title}
         </h2>

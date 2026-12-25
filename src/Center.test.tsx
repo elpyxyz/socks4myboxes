@@ -31,6 +31,7 @@ const TUNNEL = {
   center_key: "KEY=",
   center_endpoint: "control.example.com:51820",
 };
+const SSH = { server: "control.example.com", port: 2222, host_key: "ssh-ed25519 HOSTKEY" };
 let center: Center;
 let loggedIn: boolean;
 let posted: { path: string; body: unknown }[];
@@ -54,6 +55,7 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
         code: "s4mb1-AAAA",
         host: "control.example.com",
         tunnel: body.way === "wireguard" ? TUNNEL : undefined,
+        ssh: body.way === "ssh" ? SSH : undefined,
       });
     case "/api/login":
       if (!body.code) return answer(200, { needs_code: true });
@@ -162,6 +164,22 @@ test("each way to connect asks for what it needs", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await screen.findByText(/s4mb1-AAAA/);
   await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1));
+});
+
+test("a box that uses SSH gets a service that keeps it logged in", async () => {
+  const dialog = await openAdd();
+  type(dialog.getByLabelText("Name"), "garage");
+  fireEvent.click(dialog.getByRole("radio", { name: "SSH" }));
+  type(dialog.getByLabelText("SSH public key of the box"), "ssh-ed25519 KEY");
+  fireEvent.click(dialog.getByRole("button", { name: "Get join code" }));
+  await screen.findByRole("heading", { name: "SSH login for garage" });
+  const script = document.querySelector("pre")!.textContent;
+  expect(script).toContain("\ncenter ssh-ed25519 HOSTKEY\n");
+  expect(script).toContain("-p 2222 \\\n");
+  expect(script).toContain("-L 172.17.0.1:7443:127.0.0.1:7443 boxes@control.example.com\n");
+  expect(screen.queryByText(/s4mb1/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByText(/s4mb1-AAAA/);
 });
 
 test("a box that is refused keeps the dialog open, and says why", async () => {

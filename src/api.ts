@@ -139,6 +139,14 @@ export interface Invitation {
   host: string;
   /** How it gets into the WireGuard network, if it uses that. */
   tunnel?: Tunnel;
+  /** Where it logs in, if it uses SSH. */
+  ssh?: SshLogin;
+}
+export interface SshLogin {
+  server: string;
+  port: number;
+  /** The server's public key, so that the box knows it is the right one. */
+  host_key: string;
 }
 export interface Tunnel {
   /** The box's own, in the network. */

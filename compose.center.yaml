@@ -28,6 +28,7 @@ services:
     environment:
       CENTER_HOST: ${CENTER_HOST:-}
       CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-10.77.0.1}
+      CENTER_SSH_PORT: ${CENTER_SSH_PORT:-2222}
     volumes:
       - data:/data
       - api:/run/center
@@ -106,6 +107,27 @@ services:
       start_interval: 1s
     init: true
 
+  # The SSH login for boxes, which leads to the gate and nowhere else. It answers nobody as
+  # long as there is no box that uses it.
+  ssh:
+    <<: *hardened
+    build:
+      <<: *center
+      target: ssh
+    command: ssh
+    network_mode: service:dashboard
+    volumes:
+      - ssh:/ssh
+      - network:/network
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD", "test", "-s", "/network/ssh_host.pub"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    init: true
+
   dashboard:
     <<: *hardened
     build: .
@@ -121,6 +143,8 @@ services:
       - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
       # WireGuard, for everyone. It does not answer those it does not know.
       - "51820:51820/udp"
+      # The SSH login for boxes. Not the one that you manage this machine with.
+      - "${CENTER_SSH_PORT:-2222}:2222"
     volumes:
       - api:/run/center:ro
     tmpfs: [/data, /config]
@@ -136,5 +160,6 @@ volumes:
   data: # the database
   authority: # what the boxes trust; without it, all have to join again
   tunnel: # the private key of the WireGuard network
-  network: # who may connect to it, and its public key
+  ssh: # the key that boxes know the SSH login by
+  network: # who may connect over WireGuard and SSH, and the public keys of both
   api: # the socket between the two
