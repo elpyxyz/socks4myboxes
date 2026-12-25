@@ -1,6 +1,6 @@
 import type { ProxyEvent, State } from "../api";
 import { Card } from "../components/Card";
-import { bytes, clock, duration, withoutPort } from "../format";
+import { bytes, clock, duration, NO_LOGIN, withoutPort } from "../format";
 
 const SHOWN = 4;
 
@@ -46,7 +46,7 @@ function describe({ kind, target, detail, seconds }: ProxyEvent): [string, strin
 
 /** Whose it was, and how much was sent and received or, for a refused login, from where. */
 function details({ kind, client, user, sent, received }: ProxyEvent): string {
-  const who = user ?? "No login";
+  const who = user ?? NO_LOGIN;
   if (kind === "login") return `${who}, from ${withoutPort(client)}`;
   return kind === "closed" ? `${who}, ${bytes(sent + received)}` : who;
 }

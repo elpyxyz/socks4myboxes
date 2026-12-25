@@ -30,12 +30,30 @@ export interface State {
   /** The last seconds, oldest first. */
   history: Traffic[];
   users: string[];
-  /** Those open now. Each has more fields, which nothing here needs yet. */
-  connections: object[];
+  /** Those open now. */
+  connections: Connection[];
   /** Newest first. */
   events: ProxyEvent[];
   /** The last days that had any traffic, oldest first. */
   days: Day[];
+}
+
+/** A connection that is open, or a UDP relay with the place it last sent to. */
+export interface Connection {
+  id: number;
+  /** The address and port of the program that uses the proxy. */
+  client: string;
+  /** Null if no login was used. */
+  user: string | null;
+  /** What the program asked for; "" for a UDP relay that has sent nothing yet. */
+  host: string;
+  port: number;
+  /** The address that led to, or "" while it is being looked up. */
+  ip: string;
+  started: number;
+  sent: number;
+  received: number;
+  udp: boolean;
 }
 
 /** Something that ended: a connection, a request that failed or a refused login. */
@@ -106,6 +124,11 @@ export const getSettings = async () => (await call("settings")) as Settings;
 
 export async function logIn(password: string): Promise<void> {
   await call("login", { password });
+}
+
+/** Close an open connection. Also fine if it has ended by itself. */
+export async function disconnect(id: number): Promise<void> {
+  await call("connections/close", { id });
 }
 
 /** Also fine if the login had ended by itself. */

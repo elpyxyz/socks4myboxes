@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getSettings, type Settings, type State } from "../api";
 import { ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
@@ -44,13 +44,23 @@ export function Boxes({ state, running }: { state: State; running: boolean }) {
                 <span
                   className={`size-2.5 flex-none rounded-full ${running ? "bg-good" : "bg-warn"}`}
                 />
-                This machine
+                <a className="text-accent hover:underline" href="#connections">
+                  This machine
+                </a>
                 {!running && <span className="sr-only">, not answering</span>}
               </h3>
               <p className="pl-[1.125rem] wrap-anywhere text-text-muted">{address}</p>
             </div>
             <Fact label="Running for">{running ? duration(state.now - state.started) : "–"}</Fact>
-            <Fact label="Connections">{running ? state.connections.length : "–"}</Fact>
+            <Fact label="Connections">
+              {running ? (
+                <a className="text-accent hover:underline" href="#connections">
+                  {state.connections.length}
+                </a>
+              ) : (
+                "–"
+              )}
+            </Fact>
             <Fact label="Users">{state.users.length}</Fact>
             <Fact label="Today (UTC)">{bytes(today.sent + today.received)}</Fact>
             <ButtonLink
@@ -68,7 +78,7 @@ export function Boxes({ state, running }: { state: State; running: boolean }) {
   );
 }
 
-function Fact({ label, children }: { label: Label; children: string | number }) {
+function Fact({ label, children }: { label: Label; children: ReactNode }) {
   return (
     <p className={`flex-none ${WIDTHS[label]} mobile:w-auto mobile:text-left`}>
       <span className="sr-only text-new-small text-text-muted mobile:not-sr-only mobile:block">
