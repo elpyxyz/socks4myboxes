@@ -105,8 +105,9 @@ reaches anything else, neither each other nor the server itself.
 
 `docker compose -f compose.center.yaml down` stops it and keeps everything, in these volumes:
 
-- `socks4myboxes-center_data` has the boxes, your devices, the password and the secret of the
-  second factor.
+- `socks4myboxes-center_data` has the boxes, your devices, the password, the secret of the
+  second factor, and who visited what. It is not encrypted, so keep it on an encrypted disk and
+  encrypt backups of it.
 - `socks4myboxes-center_tunnel` has the private key of the WireGuard network. Without it, every
   device and box needs the new public key.
 - `socks4myboxes-center_ssh` has the private key of the SSH login. Without it, boxes that use SSH
@@ -139,8 +140,23 @@ show each other a certificate. The dashboard is not on that port. There are four
 A box's certificate lasts 30 days, and the box renews it by itself. One that was off for
 longer needs a new join code. Removing a box ends its access at once.
 
-Of each report, only the totals are kept. Names of users and of the sites they visit are
-thrown away on arrival.
+### Who visited what
+
+Boxes also report their users' names and the sites they visit, unless
+`CONTROL_CENTER_REPORT=totals` is set on the box. The control center stores that only while the
+second factor in **Settings** is on, and otherwise throws it away on arrival. Click a box to see
+its users, and **Visited sites** for what one of them connected to.
+
+- Single entries are deleted after 30 days, and the daily totals of each user after a year.
+- You can delete the details of one user, one box or all boxes at any time. The box keeps its own
+  records. What it reports after that is stored again, but not the older daily totals.
+- Every time you open the visited sites of a user, the control center writes that down. The
+  page of the box shows the last five times.
+- The name of a refused login is stored only if the box has a user with that name, because it may
+  be a password typed in the wrong field.
+
+If other people use your boxes, tell them what is recorded and for how long. Depending on the
+country, the law may require it.
 
 ## Develop
 

@@ -231,7 +231,7 @@ export function RemoveDialog({
     <Dialog title={`Remove ${box.name}?`} action="Remove box" onSubmit={remove} onClose={onClose}>
       <p>
         It can no longer report, and its join code stops working. The proxy on it keeps running, and
-        you can add it again.
+        you can add it again. The names and visited sites stored of it are deleted.
       </p>
     </Dialog>
   );

@@ -1,6 +1,7 @@
 import type { ProxyEvent, State } from "../api";
 import { Card } from "../components/Card";
-import { bytes, clock, duration, NO_LOGIN, withoutPort } from "../format";
+import { describe } from "../events";
+import { bytes, clock, NO_LOGIN, withoutPort } from "../format";
 
 const SHOWN = 4;
 
@@ -28,20 +29,6 @@ export function Activity({ state }: { state: State }) {
       </ul>
     </Card>
   );
-}
-
-const LOGIN_PROBLEMS: Record<string, string> = {
-  "wrong login": "Wrong username or password",
-  "too many wrong logins": "Too many wrong passwords, blocked for a minute",
-  "GSSAPI login refused": "Kerberos login refused",
-};
-
-/** The color and the words for what happened. */
-function describe({ kind, target, detail, seconds }: ProxyEvent): [string, string] {
-  if (kind === "login") return ["text-bad", LOGIN_PROBLEMS[detail] ?? "Did not offer a login"];
-  if (kind === "failed")
-    return ["text-warn", target ? `${target}: ${detail}` : `Bad request: ${detail}`];
-  return ["", `${target}, open for ${duration(seconds)}`];
 }
 
 /** Whose it was, and how much was sent and received or, for a refused login, from where. */

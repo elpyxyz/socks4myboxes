@@ -45,7 +45,7 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done |
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
 | 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository, and so is the SSH login for boxes that cannot use it |
-| 7 | User names and visited sites in the reports | after the second factor for the login, and handled as described below |
+| 7 | User names and visited sites in the reports | done, as described below, but only while the second factor for the login is on |
 | 8 | Changes from the control center | under the security rules below |
 
 Seeing comes before changing, so that the riskiest part is last.
@@ -167,14 +167,14 @@ Whoever takes over the control center must not be able to take over the boxes:
 
 ## User names and visited sites
 
-The agent sends everything its web UI shows, except passwords and keys. Today the control
-center keeps only the totals and throws the rest away. With all of it, it would hold the
-browsing history of everyone who uses a box. How long it is kept is decided. The rest of this
-is the proposal for handling it:
+The agent sends everything its web UI shows, except passwords and keys. So the control center
+holds the browsing history of everyone who uses a box. How long it is kept is decided. The rest
+of this was the proposal for handling it, and is built this way:
 
 - **What is stored.** User names, ended connections, failed requests and refused logins, each
-  with the site's name and port, the user's own address, the time and the traffic. Also the
-  box's settings. Open connections are shown but not kept as history. The proxy does not see
+  with the site's name and port, the user's own address, the time and the traffic. The box's
+  settings are not kept, as nothing shows them yet. Open connections are shown but not kept as
+  history. The proxy does not see
   the pages inside an HTTPS site.
 - **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
   every day. Daily totals per user, without sites, for a year, as each box
@@ -183,15 +183,15 @@ is the proposal for handling it:
   [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), a box
   sends the name of a refused login only if one of its users has it. The control center checks
   this again and otherwise stores "unknown name", because older boxes still send it.
-- **Where.** In the control center's database on an encrypted disk, readable only by its own
-  system user. Backups are encrypted and leave out the single entries unless you choose
-  otherwise. None of it goes into the web server's logs.
+- **Where.** In the control center's database, readable only by its own system user. None of it
+  goes into the logs. It is not encrypted by itself, so the disk and backups should be. That is
+  up to you on the server.
 - **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
   Visited sites are on a page of their own, for one user at a time, and every look at it is
   logged.
 - **Deleting.** You can delete the details of one user, one box or all boxes at any time. That
   covers single entries, user names and daily totals per user. Removing a box deletes its
-  details.
+  details. The box still has its own records, but its older daily totals are not taken in again.
 - **Off per box.** Each box has its own setting for what it sends.
   With "totals", no user names, addresses or sites leave the box. The default is to send
   everything.
@@ -200,7 +200,8 @@ is the proposal for handling it:
   box that was taken over could otherwise erase its own traces. What you leave is deleted when
   its time is up.
 - **Not trusted.** A box that was taken over can send anything, so every value is checked and
-  shown only as text.
+  shown only as text. The control center stops storing entries of a box that has a million, so
+  that it cannot fill the disk.
 
 If other people use your boxes, tell them what is recorded and for how long. Depending on the
 country, the law may require it.

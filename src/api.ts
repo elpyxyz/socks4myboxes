@@ -130,7 +130,40 @@ export interface Report {
   needs_login: boolean;
   /** Only the box itself can reach the proxy. */
   local: boolean;
+  /** Whether it also says who connects to what. Missing in what older versions stored. */
+  detailed?: boolean;
 }
+
+/** The users of a box, without the sites they visit. */
+export interface Details {
+  /** Whether anything is stored. The rest is empty without a second factor. */
+  stored: boolean;
+  /** The name is "" for programs without a login and for refused logins with an unknown name. */
+  users: BoxUser[];
+  /** The last days that had any traffic, oldest first. */
+  days: Day[];
+  /** When you looked last at whose visited sites. The user is null once deleted. */
+  looks: { time: number; user: string | null }[];
+}
+export interface BoxUser {
+  name: string;
+  /** Connections that are open now. */
+  open: number;
+  /** In the last 30 days. */
+  sent: number;
+  received: number;
+}
+
+/** What one user of a box visited. */
+export interface Visits {
+  /** Those open when the box reported last. */
+  connections: Omit<Connection, "id" | "ip">[];
+  /** Newest first. */
+  visits: Visit[];
+  /** Whether there are older ones. */
+  more: boolean;
+}
+export type Visit = Omit<ProxyEvent, "user"> & { number: number };
 
 /** What to enter on a box so that it joins. The code cannot be asked for again. */
 export interface Invitation {
@@ -262,6 +295,17 @@ export async function newCode(id: number): Promise<Invitation> {
 
 export async function removeBox(id: number): Promise<void> {
   await call("boxes/remove", { id });
+}
+
+export const getDetails = async (box: number) => (await call("details", { box })) as Details;
+
+/** The latest, or those before one that you have. The server writes down that you looked. */
+export const getVisits = async (box: number, user: string, before = 0) =>
+  (await call("details/visits", { box, user, before })) as Visits;
+
+/** Of one user of a box, of all users of a box, or of all boxes. */
+export async function deleteDetails(whose: { box?: number; user?: string }): Promise<void> {
+  await call("details/delete", whose);
 }
 
 /** Also fine if the login had ended by itself. */

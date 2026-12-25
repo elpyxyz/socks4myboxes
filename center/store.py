@@ -4,8 +4,16 @@ import contextlib
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
+from .details import (
+    MOST_TOTALS,
+    MOST_VISITS,
+    TOTALS_DAYS,
+    VISITS_DAYS,
+    day_before,
+    day_of,
+)
 from .network import BOXES, DEVICES
 
 # Each entry brings the database from one version to the next.
@@ -45,6 +53,35 @@ _VERSIONS = (
         key TEXT NOT NULL UNIQUE, host INTEGER NOT NULL UNIQUE
     ) STRICT""",
     ),
+    (
+        # Who visited what. The user is "" if there was no login, or an unknown name.
+        """CREATE TABLE visits (
+        number INTEGER PRIMARY KEY,
+        box INTEGER NOT NULL, started INTEGER NOT NULL, id INTEGER NOT NULL,
+        user TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
+        client TEXT NOT NULL, detail TEXT NOT NULL,
+        sent INTEGER NOT NULL, received INTEGER NOT NULL,
+        seconds REAL NOT NULL, time REAL NOT NULL,
+        UNIQUE (box, started, id)
+    ) STRICT""",
+        "CREATE INDEX visits_of_user ON visits (box, user, number)",
+        "CREATE INDEX visits_by_time ON visits (time)",
+        # Without sites.
+        """CREATE TABLE totals (
+        box INTEGER NOT NULL, day TEXT NOT NULL, user TEXT NOT NULL,
+        opened INTEGER NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
+        PRIMARY KEY (box, day, user)
+    ) STRICT, WITHOUT ROWID""",
+        # Who the box knew and what was open when it reported last.
+        "ALTER TABLE boxes ADD COLUMN users TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE boxes ADD COLUMN connections TEXT NOT NULL DEFAULT '[]'",
+        # The day on which you last deleted details of it.
+        "ALTER TABLE boxes ADD COLUMN cleared TEXT NOT NULL DEFAULT ''",
+        # When you looked at the visited sites of whom. The user is NULL once deleted.
+        """CREATE TABLE looks (
+        time REAL NOT NULL, box INTEGER NOT NULL, user TEXT
+    ) STRICT""",
+    ),
 )
 
 
@@ -58,6 +95,8 @@ class Store:
         os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
         self._db = sqlite3.connect(path, isolation_level=None)
         self._db.row_factory = sqlite3.Row
+        # What is deleted is overwritten, and not only marked as free.
+        self._db.execute("PRAGMA secure_delete = ON")
         try:
             self._set_up()
         except BaseException:
@@ -161,7 +200,10 @@ class Store:
         return (row["way"], row["host"]) if row else ("", None)
 
     def remove_box(self, box: int) -> None:
-        self._db.execute("DELETE FROM boxes WHERE id = ?", (box,))
+        with self._transaction() as db:
+            db.execute("DELETE FROM boxes WHERE id = ?", (box,))
+            for table in ("visits", "totals", "looks"):
+                db.execute(f"DELETE FROM {table} WHERE box = ?", (box,))
 
     def devices(self) -> list[dict]:
         rows = self._db.execute("SELECT name, key, host FROM devices ORDER BY folded")
@@ -251,10 +293,179 @@ class Store:
         ).fetchone()
         return number
 
-    def save_report(self, box: int, now: float, report: str) -> None:
-        self._db.execute(
-            "UPDATE boxes SET seen = ?, report = ? WHERE id = ?", (now, report, box)
-        )
+    def save_report(
+        self, box: int, now: float, report: dict, details: dict | None = None
+    ) -> None:
+        """Without a second factor for the login, the details are thrown away."""
+        with self._transaction() as db:
+            row = db.execute(
+                "UPDATE boxes SET seen = ?, report = ?, connections = '[]' "
+                "WHERE id = ? RETURNING cleared",
+                (now, json.dumps(report), box),
+            ).fetchone()
+            if not row or not details or not self.second_factor()[0]:
+                return
+            db.execute(
+                "UPDATE boxes SET users = ?, connections = ? WHERE id = ?",
+                (
+                    json.dumps(details["users"]),
+                    json.dumps(details["connections"]),
+                    box,
+                ),
+            )
+            if _count(db, "visits", box) < MOST_VISITS:
+                # The same one can come twice, if our answer got lost.
+                db.executemany(
+                    "INSERT OR IGNORE INTO visits (box, started, id, user, kind, target, "
+                    "client, detail, sent, received, seconds, time) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(box, details["started"], *visit) for visit in details["visits"]],
+                )
+            room = _count(db, "totals", box) < MOST_TOTALS
+            for day, user, *counts in details["traffic"]:
+                changed = db.execute(
+                    "UPDATE totals SET opened = ?, sent = ?, received = ? "
+                    "WHERE box = ? AND day = ? AND user = ?",
+                    (*counts, box, day, user),
+                )
+                # A box sends the last 30 days again when it starts. That must not bring
+                # back what you deleted.
+                if not changed.rowcount and room and day > row["cleared"]:
+                    db.execute(
+                        "INSERT INTO totals VALUES (?, ?, ?, ?, ?, ?)",
+                        (box, day, user, *counts),
+                    )
+
+    def details(self, box: int, now: float) -> dict | None:
+        """The users of a box and their totals, but no sites. None if there is no box."""
+        row = self._db.execute(
+            "SELECT users, connections FROM boxes WHERE id = ?", (box,)
+        ).fetchone()
+        if not row:
+            return None
+        since = day_before(now, VISITS_DAYS - 1)
+        users = {name: _nothing() for name in json.loads(row["users"])}
+        for connection in json.loads(row["connections"]):
+            users.setdefault(connection["user"], _nothing())["open"] += 1
+        for name, sent, received in self._db.execute(
+            "SELECT user, sum(iif(day >= ?, sent, 0)), sum(iif(day >= ?, received, 0)) "
+            "FROM totals WHERE box = ? GROUP BY user",
+            (since, since, box),
+        ):
+            users.setdefault(name, _nothing()).update(sent=sent, received=received)
+        for (name,) in self._db.execute(
+            "SELECT DISTINCT user FROM visits WHERE box = ?", (box,)
+        ):
+            users.setdefault(name, _nothing())
+        return {
+            # Those without a login last.
+            "users": [
+                {"name": name} | users[name]
+                for name in sorted(
+                    users, key=lambda name: (not name, name.casefold(), name)
+                )
+            ],
+            "days": _rows(
+                self._db.execute(
+                    "SELECT day, sum(opened) AS opened, sum(sent) AS sent, "
+                    "sum(received) AS received FROM totals WHERE box = ? AND day >= ? "
+                    "GROUP BY day ORDER BY day",
+                    (box, since),
+                )
+            ),
+            "looks": _rows(
+                self._db.execute(
+                    "SELECT time, user FROM looks WHERE box = ? "
+                    "ORDER BY time DESC LIMIT 5",
+                    (box,),
+                )
+            ),
+        }
+
+    def visits(self, box: int, user: str, now: float, before: int, most: int) -> dict:
+        """What one user visited, latest first, and what they have open.
+
+        ``before`` is the number of the last one you have, or 0 for the latest. Looking
+        at the latest is written down.
+        """
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT connections FROM boxes WHERE id = ?", (box,)
+            ).fetchone()
+            if row and not before:
+                db.execute("INSERT INTO looks VALUES (?, ?, ?)", (now, box, user))
+        visits = self._db.execute(
+            "SELECT number, kind, target, client, detail, sent, received, seconds, time "
+            "FROM visits WHERE box = ? AND user = ? AND number < ? AND time >= ? "
+            "ORDER BY number DESC LIMIT ?",
+            (box, user, before or 2**62, now - VISITS_DAYS * 24 * 60 * 60, most + 1),
+        ).fetchall()
+        return {
+            "connections": [
+                connection
+                for connection in (json.loads(row["connections"]) if row else [])
+                if connection["user"] == user
+            ],
+            "visits": _rows(visits[:most]),
+            "more": len(visits) > most,
+        }
+
+    def delete_details(self, now: float, box: int | None, user: str | None) -> None:
+        """Of one user of a box, or of all of its users, or of all boxes."""
+        where, values = ("TRUE", []) if box is None else ("box = ?", [box])
+        whose, names = (" AND user = ?", [user]) if user is not None else ("", [])
+        with self._transaction() as db:
+            for table in ("visits", "totals"):
+                db.execute(f"DELETE FROM {table} WHERE {where}{whose}", values + names)
+            # That you looked stays, but not at whom.
+            db.execute(
+                f"UPDATE looks SET user = NULL WHERE {where}{whose}", values + names
+            )
+            for row in db.execute(
+                "SELECT id, users, connections FROM boxes WHERE id = ?1 OR ?1 IS NULL",
+                (box,),
+            ).fetchall():
+                users = json.loads(row["users"])
+                connections = json.loads(row["connections"])
+                db.execute(
+                    "UPDATE boxes SET cleared = ?, users = ?, connections = ? WHERE id = ?",
+                    (
+                        day_of(now),
+                        json.dumps([n for n in users if user not in (None, n)]),
+                        json.dumps(
+                            [c for c in connections if user not in (None, c["user"])]
+                        ),
+                        row["id"],
+                    ),
+                )
+
+    def delete_old(self, now: float) -> None:
+        """What has been kept for as long as it may."""
+        with self._transaction() as db:
+            db.execute(
+                "DELETE FROM visits WHERE time < ?", (now - VISITS_DAYS * 24 * 60 * 60,)
+            )
+            db.execute(
+                "DELETE FROM totals WHERE day < ?", (day_before(now, TOTALS_DAYS),)
+            )
+            db.execute(
+                "DELETE FROM looks WHERE time < ?", (now - TOTALS_DAYS * 24 * 60 * 60,)
+            )
+
+
+def _nothing() -> dict:
+    return {"open": 0, "sent": 0, "received": 0}
+
+
+def _rows(rows: Iterable[sqlite3.Row]) -> list[dict]:
+    return [dict(row) for row in rows]
+
+
+def _count(db: sqlite3.Connection, table: str, box: int) -> int:
+    (count,) = db.execute(
+        f"SELECT count(*) FROM {table} WHERE box = ?", (box,)
+    ).fetchone()
+    return count
 
 
 def _refuse_known(db: sqlite3.Connection, key: str) -> None:

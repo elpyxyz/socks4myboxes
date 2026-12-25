@@ -33,7 +33,11 @@ export function Button({ look = "accent", busy = false, className = "", ...rest 
   );
 }
 
-/** A link to another page that looks like a quiet button. */
-export function ButtonLink({ className = "", ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) {
-  return <a className={`${SHAPE} ${LOOKS.quiet} ${className}`} {...rest} />;
+interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  look?: keyof typeof LOOKS;
+}
+
+/** A link to another page that looks like a button. */
+export function ButtonLink({ look = "quiet", className = "", ...rest }: LinkProps) {
+  return <a className={`${SHAPE} ${LOOKS[look]} ${className}`} {...rest} />;
 }

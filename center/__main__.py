@@ -17,7 +17,9 @@ import getpass
 import logging
 import os
 import signal
+import sqlite3
 import sys
+import time
 
 from .api import Api
 from .authority import Authority
@@ -67,8 +69,20 @@ async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     logging.info("ready")
     if not store.password():
         logging.warning("nobody can log in until you set a password; see README.md")
+    cleaning = asyncio.create_task(delete_old(store))
     await stopped()
+    cleaning.cancel()
     api.close()
+
+
+async def delete_old(store: Store) -> None:
+    """Every hour, so that nothing stays much longer than it may."""
+    while True:
+        try:
+            store.delete_old(time.time())
+        except sqlite3.Error as error:
+            logging.error("cannot delete old details: %s", error)
+        await asyncio.sleep(60 * 60)
 
 
 async def serve_boxes(store: Store) -> None:

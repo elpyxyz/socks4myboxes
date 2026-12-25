@@ -39,7 +39,9 @@ SSH_KEY = "ssh-ed25519 " + (
 )
 
 
-class CenterTest(unittest.IsolatedAsyncioTestCase):
+class CenterCase(unittest.IsolatedAsyncioTestCase):
+    """A control center to talk to, without tests of its own."""
+
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -89,12 +91,15 @@ class CenterTest(unittest.IsolatedAsyncioTestCase):
     async def boxes(self):
         return (await self.call("state"))[1]["boxes"]
 
+
+class CenterTest(CenterCase):
     async def test_nothing_but_health_works_without_a_login(self):
         self.assertEqual((await self.call("health"))[0], 200)
         self.assertEqual((await self.call("state"))[0], 401)
         for path in (
             *("password", "boxes/add", "boxes/code", "boxes/remove", "logout"),
             *("second-factor/new", "second-factor/on", "second-factor/off"),
+            *("details", "details/visits", "details/delete"),
         ):
             self.assertEqual((await self.call(path, {}))[0], 401, path)
 

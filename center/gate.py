@@ -7,7 +7,6 @@ docs/control-center.md of the socks4mybox repository.
 
 import asyncio
 import functools
-import json
 import logging
 import re
 import time
@@ -15,6 +14,7 @@ from http import HTTPStatus
 
 from .authority import Authority, AuthorityError, box_of
 from .boxes import check_report, hash_code
+from .details import check_details
 from .store import Store
 from .web import MAX_BODY, HTTPError, answer_one, json_object, refusing, text
 
@@ -92,9 +92,10 @@ class Gate:
 
         match method, path:
             case "POST", "/v1/report":
+                data = json_object(headers, body)
                 with refusing():
-                    report = check_report(json_object(headers, body))
-                self._store.save_report(box, time.time(), json.dumps(report))
+                    report = check_report(data)
+                self._store.save_report(box, time.time(), report, check_details(data))
                 return {}, None
             case "POST", "/v1/renew":
                 request = _request(json_object(headers, body))

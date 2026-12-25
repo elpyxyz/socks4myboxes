@@ -40,6 +40,7 @@ WRONG_PASSWORDS_IN_TOTAL = 100
 # Only somebody who knows the password can try codes, so few are enough for all together.
 WRONG_CODES = 5
 WRONG_CODES_SECONDS = 15 * 60
+VISITS_AT_ONCE = 100
 
 
 class Api:
@@ -120,6 +121,12 @@ class Api:
                 self._store.remove_box(box)
                 self._let_in()
                 log.info("removed box %d", box)
+            case "POST", "/api/details":
+                return self._details(number(data, "box")), None
+            case "POST", "/api/details/visits":
+                return self._visits(data), None
+            case "POST", "/api/details/delete":
+                self._delete_details(data)
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return {}, None
@@ -242,6 +249,44 @@ class Api:
             "second_factor": bool(self._store.second_factor()[0]),
             "boxes": self._store.boxes(),
         }
+
+    def _details(self, box: int) -> dict:
+        details = self._store.details(box, time.time())
+        if not details:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
+        stored = bool(details["users"])
+        if not self._store.second_factor()[0]:
+            details = {"users": [], "days": [], "looks": []}
+        return details | {"stored": stored}
+
+    def _visits(self, data: dict) -> dict:
+        if not self._store.second_factor()[0]:
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                "Turn on the second factor in Settings first. Visited sites are not "
+                "shown without it.",
+            )
+        box, before = number(data, "box"), number(data, "before")
+        answer = self._store.visits(
+            box, text(data, "user"), time.time(), before, VISITS_AT_ONCE
+        )
+        if not before:
+            log.info("visited sites of one user of box %d were looked at", box)
+        return answer
+
+    def _delete_details(self, data: dict) -> None:
+        """Those of one user need the box too, as each box has its own users."""
+        box = number(data, "box") if "box" in data else None
+        user = text(data, "user") if "user" in data else None
+        if user is not None and box is None:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "Say which box the user is on.")
+        self._store.delete_details(time.time(), box, user)
+        whose = "all" if user is None else "one user's"
+        log.info(
+            "deleted %s details of %s",
+            whose,
+            "all boxes" if box is None else f"box {box}",
+        )
 
     def _add_box(self, data: dict) -> dict:
         way = text(data, "way")
