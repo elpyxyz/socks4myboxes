@@ -53,7 +53,7 @@ value_now() {
 # has a $ may stand for something else, which only Compose knows.
 is_host() {
     case $1 in
-    '' | *'$'*) return ;;
+    '' | *'$'*) return 0 ;;
     esac
     matches "$1" '[A-Za-z0-9._-]+|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*'
 }
@@ -62,7 +62,7 @@ is_host() {
 # the control center in its own container.
 is_itself() {
     case $1 in
-    localhost | 127.* | 0.0.0.0 | ::1 | ::) return ;;
+    localhost | 127.* | 0.0.0.0 | ::1 | ::) return 0 ;;
     esac
     return 1
 }
