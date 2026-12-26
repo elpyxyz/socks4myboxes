@@ -15,6 +15,7 @@ flowchart LR
     subgraph server [Control center]
         G["gate<br>port 7443"]
         R["records"]
+        K["authority<br>signs certificates"]
         D[("database")]
         A["api"]
         C["center<br>the page"]
@@ -24,6 +25,7 @@ flowchart LR
     P -->|"HTTPS, on its own or inside<br>WireGuard or SSH"| G
     G -->|"a few fixed questions"| R
     R --> D
+    R --> K
     A --> D
     C --> A
     Y -->|"WireGuard or SSH"| C
@@ -36,6 +38,8 @@ The arrows show who opens the connection. The box and your browser never use the
 - The **gate** is all that a box can reach: no login page, no API, no other box.
 - The gate cannot see the database. It passes reports on to **records**, which has no network, checks
   them again and stores them.
+- The key that signs certificates is in **authority**, which does nothing else and has no network. The
+  records ask it to sign, once they have checked the join code or the box. The gate cannot ask it.
 - When you click **Disconnect**, the API leaves an order in the database. The box asks for it at the
   gate, and the gate asks the records.
 
@@ -86,22 +90,31 @@ The gate is the only part that can be open to the internet, so it has as little 
 | They could not | They still could |
 | --- | --- |
 | read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
-| read visited sites that are stored already | copy the key that signs certificates, and pose as a box or as the control center |
+| read visited sites that are stored already | get certificates in the name of your boxes, and renew them until the box joins with a new code |
+| copy the key that signs certificates | pose as the control center, for up to 2 days after you got rid of them |
 | see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
 | use the database in any other way | give orders to the boxes that [allow them](../README.md#change-things-on-a-box), such as adding a user, and shut boxes out |
 
-To get rid of them, update to a version without the flaw that let them in. Then replace the key that
-signs certificates:
+To get rid of them:
+
+1. Run `docker compose stop gate`. The proxies go on working.
+2. Wait 2 days, until nobody can pose as the control center any more. They could catch a new code
+   otherwise, if they sit between a box and your server. If you cannot wait, make a new key as below.
+3. Update to a version without the flaw that let them in: `./deploy/install.sh`. That also starts
+   the gate again.
+4. Choose **New code** for every box and let it join again, which ends all certificates that were
+   made in its name.
+5. If a box allowed orders, check its users too.
+
+Until the end of 2026 the gate had the key itself. If port 7443 was open to the internet then, and
+you want to be sure, make a new one. All boxes then have to join again with a new code:
 
 ```sh
 ./deploy/stop.sh
 docker volume rm socks4myboxes-center_authority
 ./deploy/run.sh
 ```
-
-After that, choose **New code** for every box and let it join again. If a box allowed orders, check
-its users too.
 
 ## The four ways to get there
 
@@ -288,9 +301,9 @@ Then ask the control center, in its folder:
 
 | Command | What you should see |
 | --- | --- |
-| `docker compose ps` | six containers, all `healthy` |
+| `docker compose ps` | seven containers, all `healthy` |
 | `docker compose port center 7443` | where the gate listens. `127.0.0.1` is right for WireGuard and SSH, but not for HTTPS |
-| `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
+| `docker compose logs records` | `box 1 joined`, or `refused a join code` |
 | `docker compose exec tunnel wg show` | for WireGuard, a `latest handshake` for the box |
 | `docker compose logs ssh` | for SSH, `Accepted publickey` |
 

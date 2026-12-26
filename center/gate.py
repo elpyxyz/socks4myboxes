@@ -1,22 +1,21 @@
 """What boxes connect to: they join here, report, and get new certificates.
 
 It is the only part of the control center that can be open to the internet. The website
-and its login are not here, and neither is the database: see records.py. The box's side,
-and the rules for this one, are in docs/control-center.md of the socks4mybox repository.
+and its login are not here, and neither are the database and the key that signs
+certificates: see records.py. The box's side, and the rules for this one, are in
+docs/control-center.md of the socks4mybox repository.
 """
 
 import asyncio
 import contextlib
 import functools
 import logging
-import re
 import socket
 import ssl
 import time
 from http import HTTPStatus
 
-from .authority import Authority, AuthorityError, box_of, end_of
-from .boxes import hash_secret
+from .certificates import OpensslError, box_of, end_of, server_tls
 from .network import seen_address
 from .records import MAX_REPORT, RecordsClient
 from .web import HTTPError, answer_one, json_object, text
@@ -38,22 +37,17 @@ LOOK_SECONDS = 0.5
 # For the last request of the same box to end, such as when it starts again.
 BUSY_SECONDS = 2
 NEW_CERTIFICATE_SECONDS = 24 * 60 * 60
-
-_REQUEST = re.compile(
-    r"-----BEGIN CERTIFICATE REQUEST-----\n[A-Za-z0-9+/=\n]+"
-    r"-----END CERTIFICATE REQUEST-----\n?"
-)
+# How often it looks whether that is over. If there is no new one then, the old one is still
+# good for a day.
+CHECK_SECONDS = 60
 
 
 class Gate:
-    def __init__(
-        self, records: RecordsClient, authority: Authority, addresses: list[str]
-    ) -> None:
+    def __init__(self, records: RecordsClient) -> None:
         self._records = records
-        self._authority = authority
-        self._addresses = addresses
-        # One at a time, so that a box asking all the time cannot take up the machine.
-        self._signing = asyncio.Lock()
+        self._authority = ""
+        self._tls: ssl.SSLContext | None = None
+        self._renew_at = 0.0
         # Every connection takes memory, also before it has said who it is.
         self._places = asyncio.Semaphore(PLACES)
         # The boxes that are being answered.
@@ -64,24 +58,44 @@ class Gate:
 
     async def run(self, host: str, port: int) -> None:
         """Answer until cancelled, with a new certificate every day."""
+        while not await self._renewed():
+            await asyncio.sleep(1)  # Docker may start the others later
+        self.start(host, port)
+        log.info("boxes can join")
         while True:
-            await self.start(host, port)
-            await asyncio.sleep(NEW_CERTIFICATE_SECONDS)
-            self.close()
+            # Not all at once, as a machine that sleeps does not count that time.
+            await asyncio.sleep(CHECK_SECONDS)
+            if time.time() >= self._renew_at:
+                await self._renewed()
 
-    async def start(self, host: str, port: int) -> int:
+    async def _renewed(self) -> bool:
+        """Whether there is a new certificate. If not, the old one stays."""
+        try:
+            await self.renew()
+        except (HTTPError, OpensslError, OSError, ValueError) as error:
+            log.error("no new certificate for the gate: %s", error)
+            return False
+        return True
+
+    async def renew(self) -> None:
+        """Get a certificate, which ``start`` needs. It is for connections from now on."""
+        authority = await self._records.authority()
+        tls = await server_tls(authority, self._records.certify_server)
+        self._authority, self._tls = authority, tls
+        self._renew_at = time.time() + NEW_CERTIFICATE_SECONDS
+
+    def start(self, host: str, port: int) -> int:
         """Return the port, which is of use if ``port`` is 0."""
-        tls = await asyncio.to_thread(self._authority.tls, self._addresses)
         listening = socket.create_server((host, port), backlog=PLACES)
         listening.setblocking(False)
-        self._accepting = asyncio.create_task(self._accept(listening, tls))
+        self._accepting = asyncio.create_task(self._accept(listening))
         return listening.getsockname()[1]
 
     def close(self) -> None:
         """Take no more. Those that are open get their answer."""
         self._accepting.cancel()
 
-    async def _accept(self, listening: socket.socket, tls: ssl.SSLContext) -> None:
+    async def _accept(self, listening: socket.socket) -> None:
         """asyncio's own servers take any number at once. Here the others wait."""
         with listening:
             while True:
@@ -98,12 +112,12 @@ class Gate:
                 except asyncio.CancelledError:
                     self._places.release()
                     raise
-                answering = asyncio.create_task(self._answer(accepted, tls))
+                answering = asyncio.create_task(self._answer(accepted))
                 self._open.add(answering)  # or Python may drop it halfway
                 answering.add_done_callback(self._open.discard)
                 answering.add_done_callback(lambda _: self._places.release())
 
-    async def _answer(self, accepted: socket.socket, tls: ssl.SSLContext) -> None:
+    async def _answer(self, accepted: socket.socket) -> None:
         loop = asyncio.get_running_loop()
         reader = asyncio.StreamReader()
         protocol = asyncio.StreamReaderProtocol(reader)
@@ -112,7 +126,7 @@ class Gate:
             transport, _ = await loop.connect_accepted_socket(
                 lambda: protocol,
                 accepted,
-                ssl=tls,
+                ssl=self._tls,
                 ssl_handshake_timeout=HANDSHAKE_TIMEOUT,
                 ssl_shutdown_timeout=SHUTDOWN_TIMEOUT,
             )
@@ -163,9 +177,11 @@ class Gate:
         body: bytes,
     ) -> tuple[dict | str, None]:
         if (method, path) == ("GET", "/v1/ca"):
-            return self._authority.pem, None
+            return self._authority, None
         if (method, path) == ("POST", "/v1/join"):
-            return await self._join(json_object(headers, body)), None
+            data = json_object(headers, body)
+            secret, request = text(data, "secret"), text(data, "request")
+            return {"certificate": await self._records.join(secret, request)}, None
 
         if not certified:
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Join first.")
@@ -177,12 +193,9 @@ class Gate:
             case "POST", "/v1/orders":
                 return {"orders": await self._orders(certified, reader)}, None
             case "POST", "/v1/renew":
-                request = _request(json_object(headers, body))
-                box, _ = certified
-                number = await self._records.new_certificate(*certified)
-                answer = await self._certify(request, box, number)
-                log.info("box %d has a new certificate", box)
-                return answer, None
+                request = text(json_object(headers, body), "request")
+                renewed = await self._records.renew(*certified, request)
+                return {"certificate": renewed}, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
 
     async def _orders(
@@ -206,44 +219,6 @@ class Gate:
         finally:
             self._waiting -= 1
 
-    async def _join(self, data: dict) -> dict:
-        request = _request(data)
-        joined = await self._records.join(
-            hash_secret(text(data, "secret")), hash_secret(request)
-        )
-        if not joined:
-            log.warning("refused a join code")
-            raise HTTPError(
-                HTTPStatus.FORBIDDEN,
-                "This code is wrong, used or too old. Get another one.",
-            )
-        box, number = joined
-        answer = await self._certify(request, box, number)
-        log.info("box %d joined", box)
-        return answer
-
-    async def _certify(self, request: str, box: int, number: int) -> dict:
-        try:
-            async with self._signing:
-                certificate = await asyncio.to_thread(
-                    self._authority.sign_box, request, box, number
-                )
-        except AuthorityError as error:
-            log.warning("no certificate for box %d: %s", box, error)
-            raise HTTPError(
-                HTTPStatus.BAD_REQUEST, "That certificate request does not work."
-            ) from None
-        return {"certificate": certificate}
-
 
 async def _busy(*_request) -> tuple[dict, None]:
     raise HTTPError(HTTPStatus.TOO_MANY_REQUESTS, "One request at a time.")
-
-
-def _request(data: dict) -> str:
-    request = text(data, "request")
-    if not _REQUEST.fullmatch(request):
-        raise HTTPError(
-            HTTPStatus.BAD_REQUEST, "“request” must be a certificate request."
-        )
-    return request

@@ -42,13 +42,19 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/health)" = 200
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/state)" = 401
           curl -sS -H 'Content-Type: application/json' -d '{"password":""}' http://127.0.0.1:8090/api/login | grep 'No password is set yet'
-      - name: The gate cannot see the database, and what can see it has no network
+      - name: The gate cannot see the database or the key, and what can see them has no network
         run: |
           docker compose exec -T api test -s /data/center.db
+          docker compose exec -T authority test -s /authority/ca.key
           docker compose exec -T gate test -S /run/records/records.sock
           mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$(docker compose ps -q gate)")
-          test "$(echo $mounts | tr ' ' '\n' | sort | xargs)" = '/authority /run/records'
-          for service in api records; do
+          test "$(echo $mounts | tr ' ' '\n' | sort | xargs)" = '/run/records'
+          # Who has which volume, for all of them.
+          has() { docker compose config --format json | jq -r --arg volume "$1" '[.services | to_entries[] | select(any(.value.volumes[]?; .source == $volume)) | .key] | sort | join(" ")'; }
+          test "$(has authority)" = authority
+          test "$(has signing)" = 'authority records'
+          test "$(has data)" = 'api records'
+          for service in api records authority; do
             test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(docker compose ps -q $service)")" = none
           done
       - name: Devices and boxes reach what they should through WireGuard, and nothing else
@@ -82,6 +88,11 @@ jobs:
           if UI_PORT=7443 ./deploy/install.sh --without-pull; then exit 1; fi
           UI_PORT=8090 ./deploy/install.sh --without-pull
           curl -sS --fail -o /dev/null http://127.0.0.1:8090/
+      - name: Another address gets into the certificate of the gate at once
+        run: |
+          CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
+          openssl s_client -connect 127.0.0.1:7443 </dev/null 2>/dev/null |
+            openssl x509 -noout -ext subjectAltName | grep DNS:control.example.com
       - name: Settings with their old names stop Docker Compose, and count after install.sh
         run: |
           for name in HOST BOXES_BIND SSH_PORT WIREGUARD_ADDRESS WIREGUARD_PORT PORT; do

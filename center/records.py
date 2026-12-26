@@ -5,53 +5,60 @@ login and the visited sites. This part can, but has no network. It answers the g
 a Unix socket, and only the few questions in ``_route``. No answer has the login, the
 sites that were visited, or anything about your devices, and nothing here gives an order.
 
+It also asks the authority for the certificates, once it has checked who gets one. The
+gate cannot reach the authority itself.
+
 Whoever takes over the gate can still pose as any box. So everything that comes from
 there is checked here, as if the box itself had sent it.
 """
 
 import asyncio
-import json
 import logging
-import re
+import sqlite3
 import time
 from http import HTTPStatus
 
-from .boxes import check_report
+from .authority import AuthorityClient
+from .boxes import check_report, hash_secret
+from .certificates import check_request, fingerprint
 from .details import check_details, clean
+from .inside import ask, serve
 from .orders import check_done
 from .store import Store
-from .web import MAX_BODY, HTTPError, answer_one, number, read_json, refusing, text
+from .web import MAX_BODY, HTTPError, number, read_json, refusing, text
 
 log = logging.getLogger(__name__)
 
 # Of a box.
 MAX_REPORT = 16 * 1024 * 1024
-# Large reports are taken apart one after the other, so some wait.
-ANSWER_SECONDS = 60
-# Meanwhile. A socket turns away more than that, and the gate asks for up to 200 at once.
-MOST_WAITING = 1000
 
 
 class Records:
     """The side with the database."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, authority: AuthorityClient) -> None:
         self._store = store
+        self._authority = authority
         self._server: asyncio.Server | None = None
 
     async def start(self, path: str) -> None:
-        self._server = await asyncio.start_unix_server(
-            self._serve, path, backlog=MOST_WAITING
-        )
+        self._server = await serve(path, self._route, MAX_REPORT + MAX_BODY)
 
     def close(self) -> None:
         self._server.close()
 
-    async def _serve(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
-        most = MAX_REPORT + MAX_BODY
-        await answer_one(reader, writer, self._route, most, ANSWER_SECONDS)
+    async def introduce(self) -> None:
+        """Wait for the authority. From then on there are join codes, which have its
+        fingerprint."""
+        while True:
+            try:
+                authority = await self._authority.pem()
+                return self._store.save_fingerprint(fingerprint(authority))
+            except HTTPError:  # which is in the log
+                pass
+            except sqlite3.Error as error:  # such as while the API changes a lot
+                log.error("cannot store the fingerprint yet: %s", error)
+            await asyncio.sleep(1)
 
     async def _route(
         self, _method: str, path: str, _headers: dict[str, str], body: bytes
@@ -62,14 +69,14 @@ class Records:
             return {}, None
         said, _, report = body.partition(b"\n")
         data = read_json(said)
-        if path == "/fingerprint":
-            self._store.save_fingerprint(_hash(data, "fingerprint"))
-            return {}, None
-        if path == "/join":
-            joined = self._store.join(
-                _hash(data, "code"), _hash(data, "request"), time.time()
-            )
-            return {"joined": joined}, None
+        match path:
+            case "/authority":
+                return {"authority": await self._authority.pem()}, None
+            case "/server":
+                request = _request(data)
+                return {"certificate": await self._authority.sign_server(request)}, None
+            case "/join":
+                return await self._join(data), None
 
         box = number(data, "box")
         if not self._store.may_come_in(box, number(data, "certificate")):
@@ -82,9 +89,35 @@ class Records:
                 return {}, None
             case "/orders":
                 return {"orders": self._store.take_orders(box, time.time())}, None
-            case "/certificate":
-                return {"number": self._store.count_up(box)}, None
+            case "/renew":
+                request = _request(data)
+                answer = await self._certify(request, box, self._store.count_up(box))
+                log.info("box %d has a new certificate", box)
+                return answer, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
+
+    async def _join(self, data: dict) -> dict:
+        request = _request(data)
+        said = hash_secret(text(data, "secret")), hash_secret(request), time.time()
+        box = self._store.box_to_join(*said)
+        if not box:
+            log.warning("refused a join code")
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                "This code is wrong, used or too old. Get another one.",
+            )
+        # The code is used up only once there is a certificate.
+        answer = await self._certify(request, *box)
+        if self._store.join(*said) != box:
+            raise HTTPError(
+                HTTPStatus.SERVICE_UNAVAILABLE, "Something else came first. Try again."
+            )
+        log.info("box %d joined", box[0])
+        return answer
+
+    async def _certify(self, request: str, box: int, number: int) -> dict:
+        certificate = await self._authority.sign_box(request, box, number)
+        return {"certificate": certificate}
 
     def _save_report(self, box: int, data: dict, sent: dict) -> None:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")
@@ -95,11 +128,9 @@ class Records:
         self._store.finish_orders(box, check_done(sent))
 
 
-def _hash(data: dict, name: str) -> str:
-    value = text(data, name)
-    if not re.fullmatch(r"[0-9a-f]{64}", value):
-        raise HTTPError(HTTPStatus.BAD_REQUEST, f"“{name}” must be a SHA-256 hash.")
-    return value
+def _request(data: dict) -> str:
+    with refusing():
+        return check_request(text(data, "request"))
 
 
 class RecordsClient:
@@ -111,13 +142,22 @@ class RecordsClient:
     def __init__(self, path: str) -> None:
         self._path = path
 
-    async def save_fingerprint(self, fingerprint: str) -> None:
-        await self.ask("fingerprint", fingerprint=fingerprint)
+    async def authority(self) -> str:
+        """The certificate of the authority, which is public."""
+        return (await self.ask("authority"))["authority"]
 
-    async def join(self, code_hash: str, request_hash: str) -> tuple[int, int] | None:
-        """See ``Store.join``."""
-        answer = await self.ask("join", code=code_hash, request=request_hash)
-        return tuple(answer["joined"]) if answer["joined"] else None
+    async def certify_server(self, request: str) -> str:
+        return (await self.ask("server", request=request))["certificate"]
+
+    async def join(self, secret: str, request: str) -> str:
+        """Return the first certificate of the box that this join code is for."""
+        return (await self.ask("join", secret=secret, request=request))["certificate"]
+
+    async def renew(self, box: int, certificate: int, request: str) -> str:
+        answer = await self.ask(
+            "renew", box=box, certificate=certificate, request=request
+        )
+        return answer["certificate"]
 
     async def knows(self, box: int, certificate: int) -> bool:
         try:
@@ -144,35 +184,5 @@ class RecordsClient:
     async def take_orders(self, box: int, certificate: int) -> list[dict]:
         return (await self.ask("orders", box=box, certificate=certificate))["orders"]
 
-    async def new_certificate(self, box: int, certificate: int) -> int:
-        """The number for the next certificate of this box."""
-        answer = await self.ask("certificate", box=box, certificate=certificate)
-        return answer["number"]
-
     async def ask(self, what: str, report: bytes = b"", **said: str | int) -> dict:
-        first = json.dumps(said).encode() + b"\n"
-        length = len(first) + len(report)
-        head = f"POST /{what} HTTP/1.1\r\nContent-Length: {length}\r\n\r\n".encode()
-        try:
-            async with asyncio.timeout(ANSWER_SECONDS):
-                reader, writer = await asyncio.open_unix_connection(self._path)
-                try:
-                    writer.write(head + first)
-                    writer.write(report)
-                    await writer.drain()
-                    answer = await reader.read()
-                finally:
-                    writer.close()
-            if not answer:
-                raise ConnectionError("no answer")
-        except OSError as error:  # or it took too long
-            log.error("cannot reach the records: %s", error or "no answer in time")
-            raise HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE,
-                "The control center cannot reach its database. Try again later.",
-            ) from None
-        head, _, body = answer.partition(b"\r\n\r\n")
-        status, data = HTTPStatus(int(head.split()[1])), json.loads(body)
-        if status != HTTPStatus.OK:
-            raise HTTPError(status, data["error"])
-        return data
+        return await ask(self._path, "records", what, report, **said)

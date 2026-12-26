@@ -2,6 +2,7 @@
 
 python -m center             answer the dashboard until stopped
 python -m center gate        let boxes join and report until stopped
+python -m center authority   sign the certificates of boxes and the gate until stopped
 python -m center records     store what the gate passes on until stopped
 python -m center tunnel      run the WireGuard network until stopped
 python -m center ssh         run the SSH login for boxes until stopped
@@ -23,7 +24,7 @@ import sys
 import time
 
 from .api import Api
-from .authority import Authority
+from .authority import Authority, AuthorityClient
 from .boxes import check_key, check_name
 from .gate import Gate
 from .network import PORT, Network
@@ -33,11 +34,11 @@ from .ssh import Ssh
 from .ssh import run as run_ssh
 from .store import Store, Taken
 from .tunnel import run as run_tunnel
-from .web import HTTPError
 
 DATABASE = os.environ.get("CENTER_DATABASE", "/data/center.db")
 SOCKET = os.environ.get("CENTER_SOCKET", "/run/center/api.sock")
 RECORDS = os.environ.get("CENTER_RECORDS", "/run/records/records.sock")
+SIGNING = os.environ.get("CENTER_SIGNING", "/run/authority/authority.sock")
 AUTHORITY = os.environ.get("CENTER_AUTHORITY", "/authority")
 TUNNEL = os.environ.get("CENTER_TUNNEL", "/tunnel")
 NETWORK = os.environ.get("CENTER_NETWORK", "/network")
@@ -90,38 +91,31 @@ async def delete_old(store: Store) -> None:
 
 
 async def serve_records(store: Store) -> None:
-    records = Records(store)
+    records = Records(store, AuthorityClient(SIGNING))
     await records.start(RECORDS)
+    introducing = asyncio.create_task(records.introduce())
     logging.info("ready")
     await stopped()
+    introducing.cancel()
     records.close()
 
 
-async def serve_boxes() -> None:
-    """Without the database, which it cannot see."""
-    authority = Authority(AUTHORITY)
+async def serve_authority() -> None:
     # The last one is for a box without Docker at the end of a tunnel.
     addresses = sorted({*filter(None, HOSTS.values()), "127.0.0.1"})
-    records = RecordsClient(RECORDS)
-    # From now on there are join codes, which have it.
-    await introduce(records, authority.fingerprint)
-    gate = asyncio.create_task(
-        Gate(records, authority, addresses).run("0.0.0.0", GATE_PORT)
-    )
-    logging.info("boxes can join at %s", ", ".join(addresses))
+    authority = Authority(AUTHORITY, addresses)
+    await authority.start(SIGNING)
+    logging.info("signing for the control center at %s", ", ".join(addresses))
+    await stopped()
+    authority.close()
+
+
+async def serve_boxes() -> None:
+    gate = asyncio.create_task(Gate(RecordsClient(RECORDS)).run("0.0.0.0", GATE_PORT))
     stop = asyncio.create_task(stopped())
     done, _ = await asyncio.wait([gate, stop], return_when=asyncio.FIRST_COMPLETED)
     if gate in done:
         gate.result()  # raises what went wrong
-
-
-async def introduce(records: RecordsClient, fingerprint: str) -> None:
-    """Wait for the records, as Docker may start them later than the gate."""
-    while True:
-        try:
-            return await records.save_fingerprint(fingerprint)
-        except HTTPError:  # which is in the log
-            await asyncio.sleep(1)
 
 
 def set_password(store: Store) -> None:
@@ -177,6 +171,8 @@ def main() -> None:
         ssh = Ssh(HOSTS["https"], int(SSH_PORT), NETWORK)
         if sys.argv[1:] == ["ssh"]:
             run_ssh(ssh, SSH, "/tmp", GATE_PORT)  # without it too
+        if sys.argv[1:] == ["authority"]:
+            return asyncio.run(serve_authority())
         if sys.argv[1:] == ["gate"]:
             return asyncio.run(serve_boxes())
     except ValueError as error:

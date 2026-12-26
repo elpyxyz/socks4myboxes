@@ -76,14 +76,15 @@ Click a box on the overview to get to its page. Its settings are not here but in
 Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
 This dashboard is red and a box's web UI is purple, so that you always see where you are.
 
-Behind it are six containers, each with only the rights that it needs:
+Behind it are seven containers, each with only the rights that it needs:
 
 | Container | What it does | What it can reach |
 | --- | --- | --- |
 | `center` | the control center as you open it: serves the page, and passes your clicks on to `api` | the socket of `api` |
 | `api` | what is behind the page: the login, the list of boxes and the database | no network at all |
-| `gate` | where boxes join and report. Has the key that signs their certificates | the socket of `records` |
-| `records` | stores what boxes report, and answers the few questions that the gate may ask | the database, but no network at all |
+| `gate` | where boxes join and report | the socket of `records` |
+| `records` | stores what boxes report, and answers the few questions that the gate may ask | the database and the socket of `authority`, but no network at all |
+| `authority` | signs certificates with the key that lets boxes in | that key, but no network at all |
 | `tunnel` | the WireGuard network | the settings of its own network |
 | `ssh` | the SSH login for boxes | the gate |
 
@@ -176,18 +177,18 @@ Run these on the server, in the folder of the control center, unless it says oth
 
 | What to check | Where or how | What you should see |
 | --- | --- | --- |
-| Everything runs | `docker compose ps` | six containers, all `healthy` |
+| Everything runs | `docker compose ps` | seven containers, all `healthy` |
 | What is open | `sudo ss -tulpn \| grep docker` | `127.0.0.1` in front of 8090, and of 7443 unless you opened it |
 | The dashboard is closed to the internet | on another machine: `curl -m 5 http://your-server:8090` | no connection |
 | A box gets through | click the box on the overview | **Connected**, and a last report less than a minute or so ago |
 | The way it comes | **Connection** on the same page | the way you picked, and the address you expect |
 | Its certificate | **Connection**, too | a date in the future. The box renews it in time |
 | It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: `sudo wg show` | the same key |
-| It is the right control center | `docker compose exec gate openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
+| It is the right control center | `docker compose exec authority openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
 | Who tried to log in | `docker compose logs api` | `wrong password from` and an address |
-| Which boxes joined or were refused | `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
+| Which boxes joined or were refused | `docker compose logs records` | `box 1 joined`, or `refused a join code` |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
 | What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |
@@ -207,9 +208,9 @@ the proxy says `control center: joined`, or
 - **Certificates** of boxes last 30 days, and boxes renew them by themselves. A box that was off
   for longer needs a new join code. Removing a box ends its access at once.
 - **Containers** run without the rights they do not need, on a file system that they cannot write
-  to. Only `gate` has the key that lets boxes in, and `api` and `records` have no network.
-- **The gate** is the only part that you can open to the internet, so it cannot see the database:
-  not your password's hash, the second factor or the visited sites. [What somebody who takes it
+  to. Only `authority` has the key that lets boxes in, and `api`, `records` and `authority` have no network.
+- **The gate** is the only part that you can open to the internet, so it cannot see the database
+  and that key: not your password's hash, the second factor or the visited sites. [What somebody who takes it
   over could still do](docs/connectivity.md#if-somebody-takes-over-the-gate) is in the guide.
 
 ### Who visited what
