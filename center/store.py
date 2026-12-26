@@ -188,12 +188,10 @@ class Store:
             for row in rows
         ]
 
-    def add_box(
-        self, name: str, way: str, key: str, now: float, code_hash: str, expires: float
-    ) -> int | None:
-        """Raise Taken, worded for the dashboard, if it cannot be told from another.
+    def add_box(self, name: str, way: str, key: str, now: float) -> int:
+        """Return its number. It has no join code yet: see ``replace_code``.
 
-        Returns the last part of its address in the WireGuard network, if it uses that.
+        Raises Taken, worded for the dashboard, if it cannot be told from another.
         """
         folded = name.casefold()
         with self._transaction() as db:
@@ -201,13 +199,13 @@ class Store:
                 raise Taken(f"There is already a box “{name}”.")
             _refuse_known(db, key)
             host = _free_host(db, "boxes", BOXES) if way == "wireguard" else None
-            db.execute(
+            added = db.execute(
                 "INSERT INTO boxes "
                 "(name, folded, way, key, added, code_hash, code_expires, host) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (name, folded, way, key, now, code_hash, expires, host),
+                "VALUES (?, ?, ?, ?, ?, '', 0, ?)",
+                (name, folded, way, key, now, host),
             )
-        return host
+        return added.lastrowid
 
     def replace_code(
         self, box: int, code_hash: str, expires: float

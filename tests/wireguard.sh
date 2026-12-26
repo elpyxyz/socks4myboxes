@@ -100,7 +100,7 @@ from center.__main__ import DATABASE, HOSTS, NETWORK
 from center.network import Network
 from center.store import Store
 store = Store(DATABASE)
-store.add_box("test box", "wireguard", sys.argv[1], 0, "test", 0)
+store.add_box("test box", "wireguard", sys.argv[1], 0)
 Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
 END
 host=$(compose exec -T api python - "$public" <<'END'

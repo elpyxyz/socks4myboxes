@@ -33,6 +33,11 @@ def check_request(request: str) -> str:
     return request
 
 
+def new_key(path: Path) -> str:
+    """Write a private key to this file, and return the request to certify it."""
+    return openssl("req", "-new", "-subj", "/CN=x", *NEW_KEY, "-keyout", str(path))
+
+
 async def server_tls(
     authority: str, certify: Callable[[str], Awaitable[str]]
 ) -> ssl.SSLContext:
@@ -40,9 +45,7 @@ async def server_tls(
     certificate that theirs have to be from, and ``certify`` gets one for the server."""
     with tempfile.TemporaryDirectory() as folder:
         key, chain = Path(folder) / "server.key", Path(folder) / "server.pem"
-        request = await asyncio.to_thread(
-            openssl, "req", "-new", "-subj", "/CN=x", *NEW_KEY, "-keyout", str(key)
-        )
+        request = await asyncio.to_thread(new_key, key)
         chain.write_text(await certify(request))
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -71,11 +74,11 @@ def end_of(certificate: dict) -> int:
     return ssl.cert_time_to_seconds(certificate["notAfter"])
 
 
-def openssl(*arguments: str) -> str:
+def openssl(*arguments: str, given: str = "") -> str:
     try:
         done = subprocess.run(
             ["openssl", *arguments],
-            stdin=subprocess.DEVNULL,
+            input=given,
             capture_output=True,
             text=True,
             timeout=OPENSSL_TIMEOUT,

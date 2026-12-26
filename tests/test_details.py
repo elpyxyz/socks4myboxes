@@ -1,11 +1,20 @@
 """Who visited what: what is stored, for how long, and how it is deleted."""
 
+import asyncio
+import json
+import tempfile
 import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from center.authority import AuthorityClient
 from center.boxes import check_report
+from center.certificates import OpensslError, new_key, openssl
 from center.details import check_details, day_before
 from center.passwords import matches
+from center.signing import Signer
+from center.web import HTTPError
 from tests.test_center import SSH_KEY, WIREGUARD_KEY, CenterCase
 
 NOW = time.time()
@@ -300,13 +309,92 @@ class OrdersTest(DetailsCase):
         status, answer = await self.give(password="correct horse")
         self.assertEqual(status, 200)
         (order,) = self.store.take_orders(1, time.time())
-        self.assertEqual(set(order), {"id", "action", "user", "hash"})
+        self.assertEqual(set(order), {"id", "action", "user", "hash", "signed"})
         self.assertTrue(matches("correct horse", order["hash"]))
         self.store.close()
         with open(self.path, "rb") as file:
             content = file.read()
         self.assertNotIn(b"correct horse", content)
         self.assertNotIn(order["hash"].encode(), content)
+        self.assertNotIn(order["signed"][100:200].encode(), content)
+
+    async def test_orders_are_signed_for_one_box_and_in_their_order(self):
+        given = [self.give("remove_user", user=name) for name in ("bob", "dora", "eve")]
+        for status, _ in await asyncio.gather(*given):
+            self.assertEqual(status, 200)
+        orders = self.store.take_orders(1, time.time())
+        opened = [json.loads(self.open(order["signed"])) for order in orders]
+        self.assertEqual({order["user"] for order in opened}, {"bob", "dora", "eve"})
+        for order, inside in zip(orders, opened, strict=True):
+            self.assertEqual(inside["user"], order["user"])
+            self.assertEqual(inside["action"], "remove_user")
+            self.assertEqual(inside["box"], "box-1")
+            self.assertAlmostEqual(inside["time"], time.time(), delta=5)
+        times = [order["time"] for order in opened]
+        self.assertEqual(times, sorted(set(times)))
+
+    async def test_a_clock_that_was_wrong_does_not_stop_orders(self):
+        signer, now = Signer(AuthorityClient(self.signing)), time.time()
+        with mock.patch("center.signing.time.time", return_value=now + 3600):
+            await signer.sign(1, {})
+        times = [json.loads(self.open(await signer.sign(1, {})))["time"] for _ in "ab"]
+        self.assertAlmostEqual(times[0], now, delta=30)
+        self.assertLess(*times)
+
+    async def test_without_openssl_there_is_no_order(self):
+        with (
+            mock.patch("center.signing.openssl", side_effect=OpensslError("no")),
+            self.assertLogs("center.signing", "ERROR"),
+            self.assertRaisesRegex(HTTPError, "could not be signed"),
+        ):
+            await Signer(AuthorityClient(self.signing)).sign(1, {})
+
+    def open(self, signed):
+        """As a box does, in ``open_order`` of socks4mybox/identity.py."""
+        with tempfile.NamedTemporaryFile("w") as file:
+            file.write(self.authority.pem)
+            file.flush()
+            return openssl(
+                *("cms", "-verify", "-inform", "PEM", "-binary", "-CAfile", file.name),
+                *("-no-CApath", "-no-CAstore", "-purpose", "smimesign"),
+                given=signed,
+            )
+
+    async def test_only_the_certificate_for_orders_can_sign_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            key = Path(folder) / "key.pem"
+            request = new_key(key)
+            for certificate, good in (
+                (self.authority.sign_orders(request), True),
+                (self.authority.sign_box(request, 1, 1), False),
+                (self.authority.sign_server(request), False),
+            ):
+                (Path(folder) / "cert.pem").write_text(certificate)
+                signed = openssl(
+                    *("cms", "-sign", "-nodetach", "-outform", "PEM"),
+                    *("-signer", f"{folder}/cert.pem", "-inkey", str(key)),
+                    given="{}",
+                )
+                if good:
+                    self.assertEqual(self.open(signed).strip(), "{}")
+                else:
+                    with self.assertRaises(OpensslError):
+                        self.open(signed)
+
+    async def test_twenty_long_orders_fit_into_the_answers(self):
+        """A box reads at most 64 KB at once."""
+        user = "\U0001f600" * 63
+        for _ in range(20):
+            self.assertEqual((await self.give(user=user, password="x"))[0], 200)
+        for _ in range(2):
+            orders = self.store.take_orders(1, time.time())
+            self.assertEqual(len(orders), 10)
+            self.assertLess(len(json.dumps({"orders": orders})), 60_000)
+
+    async def test_without_the_authority_no_order_is_given(self):
+        self.authority.close()
+        self.assertEqual((await self.give("remove_user", user="bob"))[0], 503)
+        self.assertEqual(self.store.take_orders(1, time.time()), [])
 
     async def test_the_log_says_what_came_of_it(self):
         _, answer = await self.give("remove_user", user="bob")

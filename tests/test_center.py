@@ -14,9 +14,11 @@ from unittest import mock
 
 from center import second_factor
 from center.api import Api
+from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
 from center.network import Network
 from center.passwords import hash_password
+from center.signing import Signer
 from center.ssh import Ssh, authorized
 from center.store import _VERSIONS, Store, Taken
 from center.tunnel import on_the_machines_network, settings
@@ -42,6 +44,12 @@ SSH_KEY = "ssh-ed25519 " + (
 class CenterCase(unittest.IsolatedAsyncioTestCase):
     """A control center to talk to, without tests of its own."""
 
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.authority = Authority(folder.name, ["127.0.0.1"])
+
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -55,7 +63,11 @@ class CenterCase(unittest.IsolatedAsyncioTestCase):
         self.network.save_public_key(CENTER_KEY)
         self.ssh = Ssh(HOSTS["https"], 2222, folder.name)
         self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
-        self.api = Api(self.store, dict(HOSTS), self.network, self.ssh)
+        self.signing = signing = os.path.join(folder.name, "authority.sock")
+        await self.authority.start(signing)
+        self.addCleanup(self.authority.close)
+        signer = Signer(AuthorityClient(signing))
+        self.api = Api(self.store, dict(HOSTS), self.network, self.ssh, signer)
         await self.api.start(self.socket)
         self.addCleanup(self.api.close)
         self.cookie = ""
@@ -248,7 +260,7 @@ class CenterTest(CenterCase):
         await self.log_in()
         status, answer = await self.add(" home ")
         self.assertEqual(status, 200)
-        self.assertRegex(answer["code"], rf"^s4mb1-{FINGERPRINT}-[\w-]{{43}}$")
+        self.assertRegex(answer["code"], rf"^s4mb1-{FINGERPRINT}-box-1-[\w-]{{43}}$")
         (box,) = await self.boxes()
         self.assertEqual((box["name"], box["way"]), ("home", "wireguard"))
         self.assertAlmostEqual(box["code_expires"], time.time() + CODE_SECONDS, delta=5)

@@ -81,10 +81,10 @@ Behind it are seven containers, each with only the rights that it needs:
 | Container | What it does | What it can reach |
 | --- | --- | --- |
 | `center` | the control center as you open it: serves the page, and passes your clicks on to `api` | the socket of `api` |
-| `api` | what is behind the page: the login, the list of boxes and the database | no network at all |
+| `api` | what is behind the page: the login, the list of boxes and the database | the database and the socket of `authority`, but no network at all |
 | `gate` | where boxes join and report | the socket of `records` |
 | `records` | stores what boxes report, and answers the few questions that the gate may ask | the database and the socket of `authority`, but no network at all |
-| `authority` | signs certificates with the key that lets boxes in | that key, but no network at all |
+| `authority` | signs certificates for boxes, the gate and your orders, with the key that lets boxes in | that key, but no network at all |
 | `tunnel` | the WireGuard network | the settings of its own network |
 | `ssh` | the SSH login for boxes | the gate |
 
@@ -108,9 +108,13 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
   page waits until the box says what came of it. An order that the box does not ask for within 30
   seconds is dropped, so nothing happens later by surprise.
 - **The box has the last word.** It checks every order again, and says why it refuses one.
+- **Every order is signed**, for one box and at that moment, so the gate cannot make any up. Boxes
+  check that from the version with signed orders on, and then take no others. So update the
+  control center first and the boxes after it, and keep their clocks right: 5 minutes apart is
+  too much.
 - **Passwords are not stored here.** The control center turns a new password into the hash that the
   box keeps, and forgets both.
-- **Think about who could use this.** Whoever takes over the control center could give themselves a
+- **Think about who could use this.** Whoever takes over the whole control center could give themselves a
   login to the proxies on the boxes that allow orders. Leave it off where you do not need it. To
   turn it off again, choose **Only watch** in the same place. If you allowed it in `.env` instead,
   setting `CONTROL_CENTER_ORDERS=refuse` there works too.

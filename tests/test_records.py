@@ -46,8 +46,9 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.store.save_second_factor("SECOND-FACTOR-SECRET", 0)
         self.store.add_device("laptop", "device key")
         now = time.time()
-        self.store.add_box("home", "https", "", now, hash_secret("code"), now + 60)
-        self.store.add_box("office", "https", "", now, hash_secret("other"), now + 60)
+        for name, code in (("home", "code"), ("office", "other")):
+            box = self.store.add_box(name, "https", "", now)
+            self.store.replace_code(box, hash_secret(code), now + 60)
         self.path = os.path.join(folder.name, "records.sock")
         signing = os.path.join(folder.name, "authority.sock")
         await self.authority.start(signing)

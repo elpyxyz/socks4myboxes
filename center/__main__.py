@@ -30,6 +30,7 @@ from .gate import Gate
 from .network import PORT, Network
 from .passwords import check_new_password, hash_password
 from .records import Records, RecordsClient
+from .signing import Signer
 from .ssh import Ssh
 from .ssh import run as run_ssh
 from .store import Store, Taken
@@ -68,7 +69,8 @@ async def stopped() -> None:
 
 
 async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
-    api = Api(store, HOSTS, wireguard, ssh)
+    signer = Signer(AuthorityClient(SIGNING))
+    api = Api(store, HOSTS, wireguard, ssh, signer)
     api.let_in()
     await api.start(SOCKET)
     logging.info("ready")

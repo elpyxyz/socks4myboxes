@@ -27,6 +27,7 @@ flowchart LR
     R --> D
     R --> K
     A --> D
+    A --> K
     C --> A
     Y -->|"WireGuard or SSH"| C
 ```
@@ -39,9 +40,11 @@ The arrows show who opens the connection. The box and your browser never use the
 - The gate cannot see the database. It passes reports on to **records**, which has no network, checks
   them again and stores them.
 - The key that signs certificates is in **authority**, which does nothing else and has no network. The
-  records ask it to sign, once they have checked the join code or the box. The gate cannot ask it.
-- When you click **Disconnect**, the API leaves an order in the database. The box asks for it at the
-  gate, and the gate asks the records.
+  records ask it to sign, once they have checked the join code or the box, and the API asks it when
+  it signs an order. The gate cannot ask it.
+- When you click **Disconnect**, the API signs an order and leaves it in the database. The box asks for
+  it at the gate, and the gate asks the records. The box checks the signature, so the gate can only
+  pass orders on.
 
 ## What happens, step by step
 
@@ -92,9 +95,10 @@ The gate is the only part that can be open to the internet, so it has as little 
 | read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
 | read visited sites that are stored already | get certificates in the name of your boxes, and renew them until the box joins with a new code |
 | copy the key that signs certificates | pose as the control center, for up to 2 days after you got rid of them |
-| see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy |
+| see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
-| use the database in any other way | give orders to the boxes that [allow them](../README.md#change-things-on-a-box), such as adding a user, and shut boxes out |
+| use the database in any other way | shut boxes out |
+| give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](../README.md#change-things-on-a-box), such as adding a user. Update those |
 
 To get rid of them:
 
@@ -105,7 +109,8 @@ To get rid of them:
    the gate again.
 4. Choose **New code** for every box and let it join again, which ends all certificates that were
    made in its name.
-5. If a box allowed orders, check its users too.
+5. Check the users of every box that allowed orders. One that you removed could still be there, and on
+   a box from before signed orders they could have added some.
 
 Until the end of 2026 the gate had the key itself. If port 7443 was open to the internet then, and
 you want to be sure, make a new one. All boxes then have to join again with a new code:
