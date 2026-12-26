@@ -74,7 +74,7 @@ def run(network: Network, folder: str, dashboard: int, gate: int) -> None:
     run_command("ip", "address", "replace", f"{network.address}/24", "dev", INTERFACE)
     run_command("ip", "link", "set", INTERFACE, "up")
     network.save_public_key(run_command("wg", "pubkey", given=private_key).strip())
-    log.info("ready on UDP port %d", PORT)
+    log.info("ready on UDP port %d", network.port)
     known = None
     while True:
         peers = network.peers()

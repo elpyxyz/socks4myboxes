@@ -25,7 +25,7 @@ from .api import Api
 from .authority import Authority
 from .boxes import check_key, check_name
 from .gate import Gate
-from .network import Network
+from .network import PORT, Network
 from .passwords import check_new_password, hash_password
 from .ssh import Ssh
 from .ssh import run as run_ssh
@@ -39,6 +39,7 @@ TUNNEL = os.environ.get("CENTER_TUNNEL", "/tunnel")
 NETWORK = os.environ.get("CENTER_NETWORK", "/network")
 SSH = os.environ.get("CENTER_SSH", "/ssh")
 SSH_PORT = os.environ.get("CENTER_SSH_PORT") or "2222"
+WIREGUARD_PORT = os.environ.get("CENTER_WIREGUARD_PORT") or PORT
 GATE_PORT = 7443
 DASHBOARD_PORT = 8089  # as in the Caddyfile
 
@@ -144,7 +145,9 @@ def list_devices(store: Store, wireguard: Network) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     try:
-        wireguard = Network(HOSTS["wireguard"], HOSTS["https"], NETWORK)
+        wireguard = Network(
+            HOSTS["wireguard"], HOSTS["https"], NETWORK, int(WIREGUARD_PORT)
+        )
         if sys.argv[1:] == ["tunnel"]:
             # Without the database, which it cannot see.
             run_tunnel(wireguard, TUNNEL, DASHBOARD_PORT, GATE_PORT)

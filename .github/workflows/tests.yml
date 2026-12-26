@@ -65,9 +65,10 @@ jobs:
           ./deploy/run.sh
           curl -sS --fail -H 'Content-Type: application/json' \
             -d '{"password":"only-for-this-test"}' http://127.0.0.1:8090/api/login
-      - name: Another port, and a start that fails fails the job
+      - name: Other ports, and a start that fails fails the job
         run: |
-          CENTER_PORT=8091 ./deploy/install.sh --without-pull
+          CENTER_PORT=8091 CENTER_WIREGUARD_PORT=51821 ./deploy/install.sh --without-pull
+          sh tests/wireguard.sh
           curl -sS --fail -o /dev/null http://127.0.0.1:8091/
           if CENTER_PORT=7443 ./deploy/install.sh --without-pull; then exit 1; fi
           CENTER_PORT=8090 ./deploy/install.sh --without-pull

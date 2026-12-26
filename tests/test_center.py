@@ -325,6 +325,9 @@ class CenterTest(CenterCase):
         self.network.save_public_key(CENTER_KEY)
         tunnel = (await self.add())[1]["tunnel"]
         self.assertEqual(tunnel["center_endpoint"], "[2001:db8::1]:51820")
+        self.network.port = 51821
+        tunnel = (await self.add("office", key=other_key(1)))[1]["tunnel"]
+        self.assertEqual(tunnel["center_endpoint"], "[2001:db8::1]:51821")
 
     async def test_a_box_that_uses_ssh_is_let_in_until_it_is_removed(self):
         await self.log_in()
