@@ -1,0 +1,284 @@
+# How the control center and a box connect
+
+A **box** is a machine that runs the SOCKS4MyBOX proxy. The **control center** is the website that
+shows all your boxes.
+
+**The box always calls the control center, never the other way round.** So a box needs no open port
+and can be behind a home router. Everything goes to one port of the control center, **7443**, and
+both sides prove who they are with a certificate.
+
+```mermaid
+flowchart LR
+    subgraph box [Box]
+        P["proxy<br>and its agent"]
+    end
+    subgraph server [Control center]
+        G["gate<br>port 7443"]
+        D[("database")]
+        A["api"]
+        C["center<br>the page"]
+    end
+    Y["Your browser"]
+
+    P -->|"HTTPS, on its own or inside<br>WireGuard or SSH"| G
+    G --> D
+    A --> D
+    C --> A
+    Y -->|"WireGuard or SSH"| C
+```
+
+The arrows show who opens the connection. The box and your browser never use the same door:
+
+- The **agent** is the part of the proxy that talks to the control center. It is off until you give
+  it an address and a join code.
+- The **gate** is all that a box can reach: no login page, no API, no other box.
+- The gate and the API share only the database. When you click **Disconnect**, the API leaves an
+  order there, and the box picks it up at the gate.
+
+## What happens, step by step
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant C as Control center
+    participant B as Box
+
+    You->>C: Add box
+    C-->>You: One command with a join code
+    You->>B: Run the command
+
+    Note over C,B: Joining, once
+    B->>C: Who are you?
+    C-->>B: My authority's certificate
+    B->>B: Compare it with the join code, then make a private key
+    B->>C: The code's secret and a request for a certificate
+    C-->>B: A certificate for this box only, for 30 days
+
+    Note over C,B: From now on, both show their certificate
+    loop Every minute
+        B->>C: Report
+    end
+    opt Only if the box allows changes
+        B->>C: Any orders?
+        C-->>B: Remove user bob
+        B->>C: Report, and what came of the order
+    end
+    B->>C: After 20 days: a new certificate, please
+```
+
+| Step | Good to know |
+| --- | --- |
+| **Join code** | Works once, for 15 minutes. It holds the fingerprint of the control center and a secret. If the fingerprint does not match, the box stops before it sends the secret. |
+| **Private key** | Is made on the box and never leaves it. |
+| **Report** | Totals, users, open connections and visited sites, or [only totals](../README.md#who-visited-what). Never passwords. |
+| **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](../README.md#change-things-on-a-box). |
+| **Outage** | The proxy goes on working. The box tries again after about 2 minutes, then 4, then 8, and from then on every 15. It sends what it missed, up to the latest 10,000 events. |
+| **Removing a box** | Ends its access at once, although its certificate is still valid. |
+
+## The four ways to get there
+
+You choose one when you add a box. It only changes the road. The certificates and what is sent stay
+the same, so even a broken tunnel does not let anybody in.
+
+| Way | The road | Open on the control center | The box calls |
+| --- | --- | --- | --- |
+| **HTTPS** | straight over the internet | TCP 7443 | your server's name or address |
+| **WireGuard** | a private network | UDP 51820 | `10.77.0.1` |
+| **SSH** | an SSH login that can only reach the gate | TCP 2222 | `172.17.0.1` |
+| **My own SSH tunnel** | a tunnel you already keep running | only the SSH that you have | `172.17.0.1` |
+
+**Which one?** Take **WireGuard** if you can install it on the box: strangers get no answer, and
+port 7443 stays closed. Take **HTTPS** if you want nothing more on the box, and **SSH** if the box
+gets out no other way.
+
+**Why `172.17.0.1`?** The proxy runs in a container, where `127.0.0.1` is the container itself.
+`172.17.0.1` is the usual address of the machine around it, as containers see it. That is where the
+box's end of the SSH tunnel waits. A proxy that runs without Docker calls `127.0.0.1` there instead.
+
+The port is 7443 each time. The command from **Add box** sets it on the box, as
+`CONTROL_CENTER_PORT=7443`. If you write the box's `.env` yourself, do not leave it out: the box
+would try 443.
+
+### HTTPS
+
+```mermaid
+flowchart LR
+    P["Box: agent"] -->|"internet, TCP 7443"| G["Control center: gate"]
+```
+
+Port 7443 is closed at first. To open it, set `CENTER_BOXES_BIND=0.0.0.0` in the `.env` of the
+control center and run `./deploy/run.sh`. If your provider has a firewall, open TCP port 7443 there
+too.
+
+### WireGuard
+
+```mermaid
+flowchart LR
+    P["Box: agent"] --> W["Box: WireGuard<br>10.77.0.16 or higher"]
+    W -->|"internet, UDP 51820"| T["Control center: tunnel<br>10.77.0.1"]
+    T -->|"TCP 7443"| G["gate"]
+```
+
+WireGuard runs on the box itself, not in the proxy's container. Boxes cannot reach each other, and
+firewall rules on both ends stop the control center from opening a connection to a box.
+
+### SSH
+
+```mermaid
+flowchart LR
+    P["Box: agent"] -->|"172.17.0.1:7443"| S["Box: ssh service"]
+    S -->|"internet, TCP 2222"| T["Control center: ssh"]
+    T -->|"TCP 7443"| G["gate"]
+```
+
+This is not the SSH that you manage the server with. The login has no shell, no commands and no
+passwords, and leads to the gate and nowhere else. A systemd service on the box, `socks4mybox-ssh`,
+keeps it open. Nothing answers on port 2222 until you add the first box that uses SSH. Removing such
+a box interrupts the others that use SSH for a few seconds.
+
+### My own SSH tunnel
+
+If the box already keeps an SSH connection to the server open, add this to its `ssh` command:
+
+```sh
+-L 172.17.0.1:7443:127.0.0.1:7443
+```
+
+The first address is on the box, the second one on the server. You keep the tunnel running yourself.
+
+If the box has ufw on, both SSH ways need [one rule there](#on-a-box-with-ufw).
+
+### Both on one computer
+
+To try it out, with the proxy and the control center in Docker on the same machine:
+
+```mermaid
+flowchart LR
+    P["Container of the proxy"] -->|"172.17.0.1:7443"| G["Container of the control center: gate"]
+```
+
+```sh
+CENTER_HOST=172.17.0.1 CENTER_BOXES_BIND=172.17.0.1 ./deploy/install.sh
+```
+
+Then add the box with **HTTPS**. Never use `network_mode: host`: the firewall rules of the
+WireGuard part would then apply to your computer, and cut off its containers.
+
+## Ports and firewalls
+
+**On a box, nothing has to be open.** It only calls out, and ufw lets that through unless you
+changed it.
+
+**On the server of the control center,** these ports are in use:
+
+| Port | For | Who can reach it | Setting in `.env` |
+| --- | --- | --- | --- |
+| 22, TCP | your own SSH login. Not part of the control center | what you set in ufw | |
+| 51820, UDP | WireGuard, for boxes and your own devices | everyone, but strangers get no answer | `CENTER_WIREGUARD_PORT` |
+| 2222, TCP | the SSH login for boxes | everyone, but nothing answers until a box uses it | `CENTER_SSH_PORT` |
+| 7443, TCP | the gate | only the server itself | `CENTER_BOXES_BIND`: `0.0.0.0` is everyone |
+| 8090, TCP | the page | only the server itself, always | `CENTER_PORT` |
+
+### A rented server with ufw
+
+**ufw does not protect the ports of Docker.** Docker takes that traffic before ufw sees it. So
+`ufw deny 7443` closes nothing, and `ufw allow 7443` opens nothing:
+
+```mermaid
+flowchart LR
+    I["Internet"] --> F["Your provider's firewall"]
+    F -->|"22"| U["ufw"] --> S["Your SSH login"]
+    F -->|"51820, 2222, 7443"| D["Docker, with the<br>addresses in .env"] --> C["Control center"]
+```
+
+1. **Use ufw for everything else.** Allow your own SSH login first, or you lock yourself out. If it
+   is not on port 22, put its port here:
+
+   ```sh
+   sudo ufw allow 22/tcp
+   sudo ufw enable
+   ```
+
+2. **Let `.env` decide about port 7443.** Leave `CENTER_BOXES_BIND` at `127.0.0.1` unless a box
+   comes over HTTPS.
+3. **Close the rest in your provider's firewall,** if it has one. It comes before the server, so
+   Docker cannot get past it. Open only what you use:
+
+   | You use | Open there |
+   | --- | --- |
+   | always | TCP 22, or the port of your own SSH login |
+   | WireGuard, for boxes or for your own devices | UDP 51820 |
+   | boxes over SSH | TCP 2222 |
+   | boxes over HTTPS | TCP 7443 |
+
+4. **Check it from another computer.** Both of these should fail, the first one unless a box uses
+   HTTPS:
+
+   ```sh
+   nc -vz -w 5 your-server 7443
+   nc -vz -w 5 your-server 8090
+   ```
+
+With WireGuard for the boxes and for yourself, UDP 51820 and your own SSH are all that is open.
+
+### On a box with ufw
+
+HTTPS and WireGuard need no rule. The SSH ways do, because the box's end of the tunnel is not in
+Docker, so there ufw stops the proxy on its way to it. Run this on the box:
+
+```sh
+sudo ufw allow proto tcp from 172.16.0.0/12 to 172.17.0.1 port 7443
+```
+
+It lets only the containers on the box in. `172.16.0.0/12` is where Docker usually takes their
+addresses from.
+
+## If a box does not show up
+
+Ask the box first, in the folder of the proxy:
+
+```sh
+docker compose logs proxy | grep "control center"
+```
+
+`joined` and then `reporting to …` means that all is well. Otherwise:
+
+| What it says | What is wrong | What to do |
+| --- | --- | --- |
+| nothing at all | the box has no address to call | run the whole command from **Add box** again, in the folder of the proxy |
+| `waiting for a join code` | it has the address, but no code | the same |
+| `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New code** |
+| `Connect call failed` with another address | nothing answers there, or the port is not 7443 | for HTTPS, [open port 7443](#https). For SSH, look at `systemctl status socks4mybox-ssh` on the box |
+| `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, `sudo wg show` on the box should show a `latest handshake` |
+| `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
+| `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
+| `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
+| `refused /v1/report with status 403` | the box was removed | add it again |
+| `certificate has expired` | the box was off for more than 30 days | **New code** |
+
+Then ask the control center, in its folder:
+
+| Command | What you should see |
+| --- | --- |
+| `docker compose ps` | five containers, all `healthy` |
+| `docker compose port center 7443` | where the gate listens. `127.0.0.1` is right for WireGuard and SSH, but not for HTTPS |
+| `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
+| `docker compose exec tunnel wg show` | for WireGuard, a `latest handshake` for the box |
+| `docker compose logs ssh` | for SSH, `Accepted publickey` |
+
+You can also test the road without a join code. Run this on the box, with the address that it calls:
+
+```sh
+curl -k https://10.77.0.1:7443/v1/ca
+```
+
+If it prints a certificate, the road is fine and the problem is the code or the certificate. `-k`
+is all right for this test only, as nothing secret is sent.
+
+## More
+
+- [What a report holds and every request](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md),
+  in the guide of the proxy
+- [Which ports are open](../README.md#what-is-open) and
+  [how it is protected](../README.md#how-it-is-protected), in the README
+- [Why it was built this way](plan.md#how-boxes-connect-back), in the plan
