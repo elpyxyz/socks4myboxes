@@ -4,8 +4,8 @@ One website to see and manage all your proxies. **Decided:** React, TypeScript, 
 Tailwind, in its own repository. Boxes [connect back](#how-boxes-connect-back) over HTTPS or
 WireGuard, with a key and mutual TLS from the start, or [over SSH](#boxes-that-connect-over-ssh).
 The control center runs on a small rented server. Your browser reaches the dashboard only
-through WireGuard, so the login page is not open to the internet. **Proposed, not decided:**
-the [security rules](#security-rules) and how
+through WireGuard, or SSH for the first time, so the login page is not open to the internet.
+**Built as proposed:** the [security rules](#security-rules) and how
 [user names and visited sites](#user-names-and-visited-sites) are handled.
 
 ## How it fits together
@@ -15,7 +15,7 @@ flowchart LR
     B2[Your browser] -->|WireGuard, login| C
 
     subgraph server [A rented server]
-        C[Control center<br>dashboard + API + database]
+        C[Control center<br>page, API, gate, database]
     end
 
     A1[Proxy + agent, home] -->|HTTPS, outgoing only| C
@@ -39,12 +39,15 @@ center never connects to a box, so boxes need no open port and work behind a hom
 | 7 | User names and visited sites in the reports | done, as described below, but only while the second factor for the login is on |
 | 8 | Changes from the control center: end a connection, add and remove users, change a password | done, on boxes that allow it, under the security rules below |
 
-Seeing comes before changing, so that the riskiest part is last.
+Seeing comes before changing, so that the riskiest part is last. All eight steps are built. Since
+then, the port for boxes has lost its access to the database and to the key that signs certificates,
+orders are signed, and boxes prove who they are when they join and renew. See [Inside the control
+center](#inside-the-control-center).
 
 ## How boxes connect back
 
-A box reports once a minute. It always opens the connection. The control center never
-connects to a box, and changes something on one only if [the box allows it](#changes-from-the-control-center). The
+A box reports once a minute. It always opens the connection. The control center never connects to a
+box, and changes something on one only if [the box allows it](#changes-from-the-control-center). The
 [guide in socks4mybox](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md)
 describes the protocol.
 
@@ -59,12 +62,12 @@ sequenceDiagram
     A->>C: Which certificate authority are you?
     C-->>A: Its certificate, which the agent checks against the code
     A->>A: Make a private key, which never leaves the box
-    A->>C: Join with the code
+    A->>C: A request for a certificate, and proof of having the code
     C-->>A: A certificate for this box only, for 30 days
     loop Every minute, over mutual TLS
         A->>C: Report
     end
-    A->>C: Renew in good time, with a new key
+    A->>C: After 20 days: renew, with a new key, signed with the old one
 ```
 
 Every box has its own key and certificate from the start. You choose only how its reports
@@ -76,10 +79,10 @@ travel:
 | **SSH, or a tunnel you already have** | works where WireGuard cannot be installed | one more public port on the rented server, which answers strangers once a box uses SSH; your own tunnel needs none |
 | **WireGuard** | one WireGuard port is open, only on the rented server, and it does not answer strangers; boxes open no port | one more thing to install and run on every box |
 
-The port for boxes, 7443, handles only joining, reports, renewal and orders that a
-box fetches, and the dashboard is not
-on it. It is closed to the internet until you open it. A stranger who reaches it gets no
-further without a join code or a box's certificate. Removing a box ends its access at once.
+The port for boxes, 7443, handles only joining, reports, renewal and orders that a box fetches, and
+the dashboard is not on it. It is closed to the internet until you open it. A stranger who reaches
+it gets no further without a join code or a box's certificate. Removing a box ends its access at
+once.
 
 On a box, WireGuard runs on the machine, not in the proxy's container, so the container needs
 no more rights than it has now.
@@ -94,6 +97,43 @@ SSH.
 Your browser opens the dashboard at `http://10.77.0.1:8089`. WireGuard encrypts everything
 from your device to the control center, so there is no certificate of our own that your
 browser would have to trust.
+
+Cloudflare's normal proxy cannot be put in front of the port for boxes, as it ends the encryption
+and with it both certificate checks. The guide has the
+[pros and cons of each way with Cloudflare](connectivity.md#cloudflare-in-front-of-port-7443).
+
+### Inside the control center
+
+The port for boxes belongs to the **gate**. Apart from the WireGuard port and the SSH login for
+boxes, it is the only part that you can open to the internet. So it has as little as possible.
+
+```mermaid
+flowchart LR
+    B[Boxes] -->|7443| G[gate]
+    Y[Your browser] --> C[center<br>the page]
+    G --> R[records]
+    C --> A[api<br>the login]
+    R --> D[(database)]
+    A --> D
+    R --> K[authority<br>the signing key]
+    A --> K
+```
+
+- **gate** passes on what boxes send. It sees neither the database nor the key that signs
+  certificates.
+- **records** checks everything again and stores it. It has no network.
+- **authority** has the key and does nothing but sign. It has no network either, and the gate cannot
+  ask it.
+- **api** has the login and signs the orders for boxes. **center** is the page that you open.
+
+Whoever takes over the gate cannot read your password's hash, the second factor or stored visited
+sites, and cannot make up orders or certificates for up-to-date boxes. They could still read new
+reports, send false ones, shut boxes out, and hold back orders that wait for a box. The
+[guide](connectivity.md#if-somebody-takes-over-the-gate) has the full list and how to recover.
+
+Strangers can hold at most 20 of the gate's 200 connections from one address. Somebody with many
+addresses could still delay reports. The proxies go on working, and the boxes send later what they
+could not.
 
 ### Boxes that connect over SSH
 
@@ -149,7 +189,8 @@ Whoever takes over the control center must not be able to take over the boxes:
    default, so its users cannot reach the control center through the tunnel. A box that allows
    the private network loses this protection.
 5. **Only hashes of join codes are stored** in the control center. A box's private key never
-   leaves the box. The key that signs certificates is kept apart from the dashboard.
+   leaves the box. The key that signs certificates is in a container of its own, which does
+   nothing but sign.
 6. **A second factor to log in,** because the dashboard would show who visited what. It is a
    code from an app on your phone (TOTP), which you set up in **Settings**. The control center
    should store no names or sites until it is on.
@@ -177,8 +218,8 @@ Whoever takes over the control center must not be able to take over the boxes:
 - **Logs.** The box's page shows the last changes and what came of them, and the box writes the
   same to its own log.
 
-**What stays a risk:** whoever takes over the control center with its API, and not only the gate, could add a user for themselves on
-the boxes that allow orders, and use their proxies.
+**What stays a risk:** whoever takes over the control center with its API, and not only the gate,
+could add a user for themselves on the boxes that allow orders, and use their proxies.
 
 ## User names and visited sites
 
@@ -189,8 +230,7 @@ of this was the proposal for handling it, and is built this way:
 - **What is stored.** User names, ended connections, failed requests and refused logins, each
   with the site's name and port, the user's own address, the time and the traffic. The box's
   settings are not kept, as nothing shows them yet. Open connections are shown but not kept as
-  history. The proxy does not see
-  the pages inside an HTTPS site.
+  history. The proxy does not see the pages inside an HTTPS site.
 - **How a box connects.** Its page shows the way it comes, the address it last reported from, its key
   and until when its certificate is valid. This is kept with the second factor off, too.
 - **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
@@ -200,9 +240,9 @@ of this was the proposal for handling it, and is built this way:
   [socks4mybox#45](https://github.com/elpyxyz/socks4mybox/pull/45), a box
   sends the name of a refused login only if one of its users has it. The control center checks
   this again and otherwise stores "unknown name", because older boxes still send it.
-- **Where.** In the control center's database, readable only by its own system user. None of it
-  goes into the logs. It is not encrypted by itself, so the disk and backups should be. That is
-  up to you on the server.
+- **Where.** In the control center's database, readable only by its own system user, and not by the
+  gate. None of it goes into the logs. It is not encrypted by itself, so the disk and backups should
+  be. That is up to you on the server.
 - **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
   Visited sites are on a page of their own, for one user at a time, and every look at it is
   logged.

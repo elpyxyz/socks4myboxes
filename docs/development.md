@@ -1,0 +1,86 @@
+# Development
+
+## How the parts fit together
+
+There are seven containers, each with only the rights that it needs:
+
+```mermaid
+flowchart LR
+    P["Boxes"] -->|"HTTPS, 7443"| G
+    P -->|"UDP 51820"| T
+    P -->|"TCP 2222"| H
+    Y["Your browser"] -->|"SSH, 8090"| C
+    Y -->|"UDP 51820"| T
+
+    subgraph net ["share one network"]
+        H["ssh"] --> G["gate"]
+        T["tunnel"] --> G
+        T --> C["center<br>the page"]
+    end
+    subgraph none ["no network, only sockets"]
+        R["records"]
+        A["api"]
+        K["authority<br>the signing key"]
+    end
+    G --> R
+    C --> A
+    R --> K
+    A --> K
+    R --> D[("database")]
+    A --> D
+```
+
+| Container | What it does | What it can reach |
+| --- | --- | --- |
+| `center` | the control center as you open it: serves the page, and passes your clicks on to `api` | the socket of `api` |
+| `api` | what is behind the page: the login, the list of boxes and the database | the database and the socket of `authority`, but no network at all |
+| `gate` | where boxes join and report | the socket of `records` |
+| `records` | stores what boxes report, and answers the few questions that the gate may ask | the database and the socket of `authority`, but no network at all |
+| `authority` | signs certificates for boxes, the gate and your orders, with the key that lets boxes in | that key, but no network at all |
+| `tunnel` | the WireGuard network | the settings of its own network |
+| `ssh` | the SSH login for boxes | the gate |
+
+## Work on it
+
+Needs Node 26 and a control center that runs on this machine, whose port 8090 answers the API
+calls.
+
+```sh
+npm ci
+npm run dev      # the page, updated as you type
+npm test         # the tests
+npm run build    # checks the types, then builds into dist/
+
+python3 -m unittest      # the tests of the control center's server, with Python and openssl
+sh tests/wireguard.sh    # real tunnels to a running control center; see the top of the file
+sh tests/ssh.sh          # the same for the SSH login
+```
+
+Where things are:
+
+| | |
+| --- | --- |
+| `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
+| `deploy/` | the scripts that install, start and stop it |
+| `src/api.ts` | the calls to the control center, and what it answers |
+| `src/useServer.ts` | asks it every second, and keeps the latest answer |
+| `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
+| `src/pages/` | the pages |
+| `src/sitemap.ts` | the list of pages and what is on them, which the site map page shows |
+| `src/boxes/` | the list of boxes, how each connects, and the dialogs |
+| `src/users/` | a user of a box, and the dialogs that change one |
+| `src/settings/` | the control center's own settings: its password and the second factor |
+| `src/components/` | parts that pages share, such as the button |
+| `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
+
+Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so code
+exported from there fits in. The colors differ on purpose: the dashboard is red and a box's own web
+UI is purple, so that you see which one you are in. Buttons for what cannot be undone are a darker
+red.
+
+## Packages
+
+Only React is in what the browser gets. The others are for building and testing. Versions
+are exact, `npm ci` checks them against `package-lock.json`, no package may run its own code
+while it is installed, and versions younger than a week are left out (see `.npmrc`). The
+tests on GitHub fail if one that the browser gets has a known serious flaw.
