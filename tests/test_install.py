@@ -1,4 +1,5 @@
 import os
+import pty
 import shutil
 import subprocess
 import tempfile
@@ -154,8 +155,31 @@ class InstallTests(unittest.TestCase):
         for good in ("x.example", "192.0.2.1", "2001:db8::1"):
             with self.subTest(good):
                 self.assertEqual(self.install(CENTER_HOST=good)[0], 3)
+        for bad in ("localhost", "127.0.0.1", "::1"):
+            with self.subTest(bad):
+                status, output = self.install(CENTER_HOST=bad)
+                self.assertEqual(status, 1, output)
+                self.assertIn("172.17.0.1", output)
+                self.assertNotIn("building", output)
         self.env.write_text("CENTER_HOST=https://x.example\n")
         self.assertEqual(self.install()[0], 1)
+
+    def test_asks_again_for_a_host_that_no_box_can_use(self):
+        ours, terminal = pty.openpty()
+        self.addCleanup(os.close, ours)
+        os.write(ours, b"https://x.example\n127.0.0.1\ncontrol.example.com\n")
+        subprocess.run(
+            ("./deploy/install.sh",),
+            cwd=self.checkout,
+            env=self.environment,
+            stdin=terminal,
+            stdout=terminal,
+            stderr=terminal,
+            timeout=30,
+        )
+        os.close(terminal)
+        lines = self.env.read_text().splitlines()
+        self.assertIn("CENTER_HOST=control.example.com", lines)
 
     def test_unknown_option(self):
         status, output = self.install("--without-help")

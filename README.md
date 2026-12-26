@@ -53,6 +53,15 @@ needs `sudo` on the box, put `sudo` in front of `CONTROL_CENTER_HOST`.
 **4. Turn on the second factor** in **Settings**. From then on, logging in also takes a code from
 an app on your phone. Until it is on, the control center does not store who visited what.
 
+**To try it on one computer,** with a box in Docker on the same machine, install it with an address
+that containers can reach. `127.0.0.1` is no use to a box, as that is its own container.
+
+```sh
+CENTER_HOST=172.17.0.1 CENTER_BOXES_BIND=172.17.0.1 ./deploy/install.sh
+```
+
+Then add the box with **HTTPS**. Do not use `network_mode: host`.
+
 ## What is on each page
 
 | Page | What you see | What you can do |

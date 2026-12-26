@@ -53,16 +53,32 @@ value_now() {
 # has a $ may stand for something else, which only Compose knows.
 is_host() {
     case $1 in
-    '' | *'$'*) return ;;
+    '' | *'$'*) return 0 ;;
     esac
     matches "$1" '[A-Za-z0-9._-]+|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*'
 }
 
+# Whether $1 is what every machine and container calls itself, so that a box would look for
+# the control center in its own container.
+is_itself() {
+    case $1 in
+    localhost | 127.* | 0.0.0.0 | ::1 | ::) return 0 ;;
+    esac
+    return 1
+}
+
+not_itself="With localhost or 127.0.0.1, a box would look for the control center in itself.
+To try it with a box in Docker on this same machine, give CENTER_HOST and CENTER_BOXES_BIND
+the address 172.17.0.1."
+
 # End before anything restarts if boxes and devices could not use CENTER_HOST.
 check_host() {
-    is_host "${CENTER_HOST:-$(value_now CENTER_HOST)}" ||
+    host=${CENTER_HOST:-$(value_now CENTER_HOST)}
+    is_host "$host" ||
         fail "CENTER_HOST has to be a name or an address only, such as control.example.com,
 without https:// or a port. Nothing was started or stopped."
+    ! is_itself "$host" || fail "CENTER_HOST cannot be $host. $not_itself
+Nothing was started or stopped."
 }
 
 # Write $1 to .env, in place, so that it keeps its owner and permissions.

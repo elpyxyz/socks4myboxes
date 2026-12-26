@@ -99,8 +99,13 @@ if [ -z "$(value_now CENTER_HOST)" ] && can_ask; then
     while :; do
         printf 'CENTER_HOST: '
         read -r host || fail "no answer, so nothing was started"
-        is_host "$host" && break
-        echo "Only a name or an address, without https:// or a port."
+        if ! is_host "$host"; then
+            echo "Only a name or an address, without https:// or a port."
+        elif is_itself "$host"; then
+            echo "$not_itself"
+        else
+            break
+        fi
     done
     [ -z "$host" ] || set_value CENTER_HOST "$host" || fail "could not write .env"
 fi
