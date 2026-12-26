@@ -1,0 +1,86 @@
+# Use the control center
+
+- [What is on each page](#what-is-on-each-page)
+- [Change things on a box](#change-things-on-a-box)
+- [Open it through WireGuard](#open-it-through-wireguard)
+- [Who visited what](#who-visited-what)
+
+## What is on each page
+
+| Page | What you see | What you can do |
+| --- | --- | --- |
+| **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
+| **One box** | how it connects, its users, what you changed, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
+| **Visited sites** | what one user of a box connected to | end an open connection |
+| **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
+| **Site map** | every page, and which calls it makes | |
+
+Click a box on the overview to get to its page. Its settings are not here but in its own web UI.
+Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
+This dashboard is red and a box's web UI is purple, so that you always see where you are.
+
+## Change things on a box
+
+A box takes no orders until you allow them **on the box itself**. The control center cannot do that
+for you:
+
+1. Turn on the second factor in **Settings**, if you have not yet.
+2. In the box's own web UI, open **Settings**, and under **Control center** set **What it may do**
+   to **Make changes**. If that is not there, update the box first: run `git pull` and
+   `./deploy/run.sh` in the folder of the proxy.
+
+Without the web UI, set `CONTROL_CENTER_ORDERS=allow` in the box's `.env` and run
+`./deploy/run.sh` there.
+
+Within a minute the box's page has **Add user**, **Change password** and **Remove**, and the visited
+sites have **Disconnect**. Those four are all that a box takes. Its settings stay out of reach.
+
+- **It takes a second or two.** The box asks for orders over the connection that it opened, and the
+  page waits until the box says what came of it. An order that the box does not ask for within 30
+  seconds is dropped, so nothing happens later by surprise.
+- **The box has the last word.** It checks every order again, and says why it refuses one.
+- **Every order is signed**, for one box and at that moment, so the gate cannot make any up. Boxes
+  check that from the version with signed orders on, and then take no others. So update the
+  control center first and the boxes after it, and keep their clocks right: 5 minutes apart is
+  too much.
+- **Passwords are not stored here.** The control center turns a new password into the hash that the
+  box keeps, and forgets both.
+- **Think about who could use this.** Whoever takes over the whole control center could give
+  themselves a login to the proxies on the boxes that allow orders. Leave it off where you do not
+  need it. To turn it off again, choose **Only watch** in the same place. If you allowed it in
+  `.env` instead, setting `CONTROL_CENTER_ORDERS=refuse` there works too.
+
+## Open it through WireGuard
+
+1. Install [WireGuard](https://www.wireguard.com/install/) on your laptop or phone and add an
+   empty tunnel there. The app makes a key pair and shows the public key. The private key never
+   leaves your device.
+2. On the server, let the device in:
+
+   ```sh
+   docker compose exec api python -m center device add laptop '<its public key>'
+   ```
+
+3. Add the lines that it prints to the tunnel, switch it on and open <http://10.77.0.1:8089>.
+   There is no HTTPS on the page, because WireGuard encrypts everything on the way.
+
+`python -m center devices` lists your devices, and `python -m center device remove laptop` keeps
+one out from then on. In this network, your devices reach the dashboard and boxes reach port 7443.
+Nobody reaches anything else, neither each other nor the server itself.
+
+## Who visited what
+
+Boxes also report their users' names and the sites they visit. To get only totals, set
+`CONTROL_CENTER_REPORT=totals` on the box. The control center stores the names and sites only while
+your second factor is on, and otherwise throws them away on arrival.
+
+- Visited sites are deleted after 30 days, and the daily totals of each user after a year.
+- What you changed from here is kept for a year.
+- You can delete what is stored about one user, one box or all boxes at any time. The box keeps its
+  own records. What it reports after that is stored again, but not the older daily totals.
+- The name of a refused login is stored only if the box has a user with that name, because it may
+  be a password typed in the wrong field.
+- **The database is not encrypted.** Keep it on an encrypted disk, and encrypt backups of it.
+
+If other people use your boxes, tell them what is recorded and for how long. Depending on the
+country, the law may require it.

@@ -15,7 +15,7 @@ flowchart LR
     subgraph server [Control center]
         G["gate<br>port 7443"]
         R["records"]
-        K["authority<br>signs certificates"]
+        K["authority<br>signs certificates and orders"]
         D[("database")]
         A["api"]
         C["center<br>the page"]
@@ -42,9 +42,9 @@ The arrows show who opens the connection. The box and your browser never use the
 - The key that signs certificates is in **authority**, which does nothing else and has no network. The
   records ask it to sign, once they have checked the join code or the box, and the API asks it when
   it signs an order. The gate cannot ask it.
-- When you click **Disconnect**, the API signs an order and leaves it in the database. The box asks for
-  it at the gate, and the gate asks the records. The box checks the signature, so the gate can only
-  pass orders on.
+- When you click **Disconnect**, the API signs an order and leaves it in the database. The box asks
+  for it at the gate, and the gate asks the records. The box checks the signature, so the gate can
+  only pass orders on.
 
 ## What happens, step by step
 
@@ -71,7 +71,8 @@ sequenceDiagram
     end
     opt Only if the box allows changes
         B->>C: Any orders?
-        C-->>B: Remove user bob
+        C-->>B: Remove user bob, signed
+        B->>B: Check the signature
         B->>C: Report, and what came of the order
     end
     B->>C: After 20 days: a new certificate, please, signed with the old key
@@ -81,14 +82,15 @@ sequenceDiagram
 | --- | --- |
 | **Join code** | Works once, for 15 minutes. It holds the fingerprint of the control center and a secret. If the fingerprint does not match, the box stops. It never sends the secret, only a proof of having it, which is good for its own key and no other. |
 | **Private key** | Is made on the box and never leaves it. |
-| **Report** | Totals, users, open connections and visited sites, or [only totals](../README.md#who-visited-what). Never passwords. |
-| **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](../README.md#change-things-on-a-box). |
+| **Report** | Totals, users, open connections and visited sites, or [only totals](using.md#who-visited-what). Never passwords. |
+| **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](using.md#change-things-on-a-box). |
 | **Outage** | The proxy goes on working. The box tries again after about 2 minutes, then 4, then 8, and from then on every 15. It sends what it missed, up to the latest 10,000 events. |
 | **Removing a box** | Ends its access at once, although its certificate is still valid. |
 
 ### If somebody takes over the gate
 
-The gate is the only part that can be open to the internet, so it has as little as possible:
+Apart from WireGuard and the SSH login for boxes, the gate is the only part that you can open to the
+internet. So it has as little as possible:
 
 | They could not | They still could |
 | --- | --- |
@@ -97,7 +99,7 @@ The gate is the only part that can be open to the internet, so it has as little 
 | get certificates in the name of boxes that prove who they are, or copy the key that signs them | pose as the control center, for up to 2 days after you got rid of them |
 | see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
-| use the database in any other way, or give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](../README.md#change-things-on-a-box), such as adding a user. Update those |
+| use the database in any other way, or give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](using.md#change-things-on-a-box), such as adding a user. Update those |
 
 To get rid of them:
 
@@ -128,7 +130,8 @@ seconds each. Boxes do not count once they have shown their certificate, so many
 But somebody at the same address as a box, such as a user of its proxy, can take those 20 and keep
 that box out for as long. Somebody with many addresses can still delay reports. The proxies go on
 working, and the boxes send later what they could not. A firewall that lets in only the addresses of
-your boxes stops that too.
+your boxes stops that too. [Cloudflare](#cloudflare-in-front-of-port-7443) can help in some ways, and
+get in the way in others.
 
 The gate has to see where a connection comes from. For what comes over IPv6, the SSH login or a
 tunnel of yours, it cannot tell, so there is no limit per address.
@@ -156,6 +159,11 @@ box's end of the SSH tunnel waits. A proxy that runs without Docker calls `127.0
 The port is 7443 each time. The command from **Add box** sets it on the box, as
 `CONTROL_CENTER_PORT=7443`. If you write the box's `.env` yourself, do not leave it out: the box
 would try 443.
+
+For WireGuard and SSH, **Add box** first asks for the box's public key, and has the command that shows
+it. If you run the proxy without Docker, its own
+[guide](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md#connect-a-box) says how
+it joins.
 
 ### HTTPS
 
@@ -221,6 +229,48 @@ CONTROL_CENTER_HOST=172.17.0.1 BOXES_BIND=172.17.0.1 ./deploy/install.sh
 
 Then add the box with **HTTPS**. Never use `network_mode: host`: the firewall rules of the
 WireGuard part would then apply to your computer, and cut off its containers.
+
+## Cloudflare in front of port 7443
+
+**In short:** do not turn on Cloudflare's normal proxy (the orange cloud) for the control center, as
+the boxes then stop connecting. For a closed port, WireGuard does the same without another company
+in between.
+
+The normal proxy ends the encryption at Cloudflare, so neither side sees the other's certificate:
+
+```mermaid
+flowchart LR
+    B1["Box"] -->|"encrypted"| O["Orange cloud<br>opens it, and shows<br>its own certificate"] -.->|"no certificate<br>of the box"| G1["gate"]
+    B2["Box"] -->|"encrypted all the way"| T["Tunnel or Spectrum<br>only passes it on"] --> G2["gate"]
+```
+
+| | Works? | Pros | Cons |
+| --- | --- | --- | --- |
+| **Normal proxy**, orange cloud | **no** | | The box refuses Cloudflare's certificate, and the gate never sees the box's. It also [does not take port 7443](https://developers.cloudflare.com/fundamentals/reference/network-ports/) |
+| **DNS only**, grey cloud | yes | A name for your server | No protection: the name leads straight to your server's address |
+| **[Tunnel](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/cloudflared-authentication/arbitrary-tcp/)**, for TCP | should, not tested | Port 7443 stays closed, your server's address can stay hidden, and Cloudflare Access can turn strangers away | `cloudflared` has to run on the server and on every box. Each box needs a [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), as nobody is there to log in. Without an Access rule, strangers get through |
+| **[Spectrum](https://developers.cloudflare.com/spectrum/)**, with TLS termination off | should, not tested | Cloudflare takes floods, your server's address can stay hidden, and boxes need nothing more | Port 7443 straight to your server takes the [Enterprise plan](https://developers.cloudflare.com/spectrum/protocols-per-plan/). Anyone can still reach the gate |
+
+Two things hold for all that pass connections through Cloudflare:
+
+- **The gate does not see who is calling.** With Spectrum it sees Cloudflare's addresses, so the
+  [limit of 20 connections](#if-somebody-floods-the-gate) counts strangers behind the same one
+  together, and they can keep your boxes out. With a tunnel there is no limit at all. The page of a
+  box shows Cloudflare's address or none.
+- **Cloudflare sees when and how much each box reports,** though not what, and your boxes cannot
+  report while it is down.
+
+**Close the way around it.** Port 7443 must not be open to everyone as well. With a tunnel, leave
+`BOXES_BIND` at `127.0.0.1`. With Spectrum, let only
+[Cloudflare's addresses](https://www.cloudflare.com/ips/) in at your provider's firewall.
+
+What to take instead:
+
+| You want | Take |
+| --- | --- |
+| no open port that answers strangers | [WireGuard](#wireguard). Nothing to add |
+| HTTPS, and your boxes have fixed addresses | [HTTPS](#https), with only those addresses let in at your provider's firewall |
+| HTTPS, and their addresses change | HTTPS open to everyone, which the certificates are made for, or WireGuard |
 
 ## Ports and firewalls
 
@@ -310,7 +360,7 @@ docker compose logs proxy | grep "control center"
 | `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, `sudo wg show` on the box should show a `latest handshake` |
 | `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
 | `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/install.sh` |
-| `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](../README.md#look-after-it) |
+| `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](server.md#update) |
 | `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New code** |
 | `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
 | `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CONTROL_CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
@@ -340,6 +390,5 @@ is all right for this test only, as nothing secret is sent.
 
 - [What a report holds and every request](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md),
   in the guide of the proxy
-- [Which ports are open](../README.md#what-is-open) and
-  [how it is protected](../README.md#how-it-is-protected), in the README
+- [Which ports are open, how it is protected](security.md), and how to check that
 - [Why it was built this way](plan.md#how-boxes-connect-back), in the plan
