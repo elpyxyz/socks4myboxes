@@ -155,17 +155,29 @@ class InstallTests(unittest.TestCase):
         self.env.chmod(0o600)
         status, output = self.install()
         self.assertEqual(status, 3, output)
-        self.assertIn("CENTER_HOST is now CONTROL_CENTER_HOST", output)
+        self.assertIn("new names", output)
         self.assertEqual(self.env.read_bytes().decode(), env(RENAMED))
         self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
-        self.assertNotIn("is now", self.install()[1])
+        self.assertNotIn("new names", self.install()[1])
 
-    def test_a_new_name_counts_more_than_an_old_one(self):
-        self.env.write_text("BOXES_BIND=127.0.0.1\nCENTER_BOXES_BIND=0.0.0.0\n")
+    def test_with_both_names_no_value_is_lost(self):
+        for text, expected in (
+            ("BOXES_BIND=\nCENTER_BOXES_BIND=0.0.0.0\n", "BOXES_BIND=0.0.0.0\n"),
+            ("BOXES_BIND=0.0.0.0\nCENTER_BOXES_BIND=\n", "BOXES_BIND=0.0.0.0\n"),
+            ("CENTER_PORT=8091\nUI_PORT='8091'\n", "UI_PORT='8091'\n"),
+        ):
+            with self.subTest(text):
+                self.env.write_text(text)
+                status, output = self.install()
+                self.assertEqual(status, 3, output)
+                self.assertEqual(self.env.read_text(), expected)
+        both = "CENTER_HOST=x.example\nCENTER_PORT=8091\nUI_PORT=8090\n"
+        self.env.write_text(both)
         status, output = self.install()
-        self.assertEqual(status, 3, output)
-        self.assertIn("CENTER_BOXES_BIND", output)
-        self.assertEqual(self.env.read_text(), "BOXES_BIND=127.0.0.1\n")
+        self.assertEqual(status, 1, output)
+        self.assertIn("CENTER_PORT is now UI_PORT", output)
+        self.assertNotIn("building", output)
+        self.assertEqual(self.env.read_text(), both)
 
     def test_takes_old_names_from_the_environment(self):
         self.env.write_text("CENTER_HOST=old.example.com\nCENTER_PORT=8091\n")

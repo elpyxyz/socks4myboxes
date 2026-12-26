@@ -45,8 +45,10 @@ CENTER_SSH_PORT:BOXES_SSH_PORT CENTER_WIREGUARD_ADDRESS:WIREGUARD_ADDRESS
 CENTER_WIREGUARD_PORT:WIREGUARD_PORT CENTER_PORT:UI_PORT"
 
 # Give old settings their new names, in the environment and in .env. Otherwise they would
-# count for nothing, without a word. Where both names are set, the new one counts.
+# count for nothing, without a word. In the environment, the new name counts if both are set.
 rename_old_settings() {
+    text=$(cat .env)
+    moved=
     for pair in $renamed; do
         old=${pair%:*}
         new=${pair#*:}
@@ -58,17 +60,28 @@ rename_old_settings() {
         fi
         unset "$old"
 
-        line='^[[:space:]]*(export[[:space:]]+)?'
-        grep -Eq "$line${old}[[:space:]]*=" .env || continue
-        if grep -Eq "$line${new}[[:space:]]*=" .env; then
-            change="/$line${old}[[:space:]]*=/d"
-            echo "Removed $old from .env, as $new is there too, which is its name now."
-        else
-            change="s/(^|[^A-Za-z0-9_])$old([^A-Za-z0-9_]|\$)/\1$new\2/g"
-            echo "$old is now $new, also in .env."
+        old_line="^[[:space:]]*(export[[:space:]]+)?${old}[[:space:]]*="
+        new_line="^[[:space:]]*(export[[:space:]]+)?${new}[[:space:]]*="
+        grep -Eq "$old_line" .env || continue
+        change="s/(^|[^A-Za-z0-9_])$old([^A-Za-z0-9_]|\$)/\1$new\2/g"
+        if grep -Eq "$new_line" .env; then
+            was=$(value_now "$old")
+            now=$(value_now "$new")
+            if [ -z "$now" ]; then
+                change="/$new_line/d; $change"
+            elif [ -z "$was" ] || [ "$was" = "$now" ]; then
+                change="/$old_line/d; $change"
+            else
+                fail "$old is now $new, but .env has both, with different values. Remove one of
+them. Nothing was started or stopped."
+            fi
         fi
-        text=$(sed -E "$change" .env) && write_env "$text" || fail "could not write .env"
+        text=$(printf '%s\n' "$text" | sed -E "$change")
+        moved="$moved $new"
     done
+    [ -n "$moved" ] || return 0
+    write_env "$text" || fail "could not write .env"
+    echo "Some settings have new names, also in .env now, with the values they had:$moved"
 }
 
 # The value of $1 in .env as Compose reads it: the last one, without quotes or comment.

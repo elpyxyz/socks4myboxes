@@ -5,8 +5,12 @@ name: socks4myboxes-center
 # Older versions had other names for the settings. Docker Compose alone would ignore those,
 # so it stops here. The scripts in deploy/ change them.
 x-old-names:
-  - ${CENTER_HOST:+${NEW_NAMES:?the settings in .env have new names, so run ./deploy/install.sh}}
-  - ${CENTER_BOXES_BIND:+${NEW_NAMES:?the settings in .env have new names, so run ./deploy/install.sh}}
+  - ${CENTER_HOST:+${NEW_NAME:?CENTER_HOST has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_BOXES_BIND:+${NEW_NAME:?CENTER_BOXES_BIND has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_SSH_PORT:+${NEW_NAME:?CENTER_SSH_PORT has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_WIREGUARD_ADDRESS:+${NEW_NAME:?CENTER_WIREGUARD_ADDRESS has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_WIREGUARD_PORT:+${NEW_NAME:?CENTER_WIREGUARD_PORT has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_PORT:+${NEW_NAME:?CENTER_PORT has a new name. Run ./deploy/install.sh, or see the README}}
 
 x-hardened: &hardened
   read_only: true

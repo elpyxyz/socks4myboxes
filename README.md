@@ -250,7 +250,8 @@ ports that the new one needs. In commands that you wrote down, `docker compose e
 
 The settings in `.env` have the same kind of names as those of SOCKS4MyBOX now. The scripts in
 `deploy/` change the old names in your `.env` and keep the values. They still take the old ones from
-the environment, but change them in your CI jobs. Nothing changes on the boxes.
+the environment, but change them in your CI jobs, and in Compose files of your own. Nothing changes
+on the boxes.
 
 | Old name | Name now |
 | --- | --- |

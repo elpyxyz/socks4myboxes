@@ -75,6 +75,9 @@ jobs:
           curl -sS --fail -o /dev/null http://127.0.0.1:8090/
       - name: Settings with their old names stop Docker Compose, and count after install.sh
         run: |
+          for name in HOST BOXES_BIND SSH_PORT WIREGUARD_ADDRESS WIREGUARD_PORT PORT; do
+            if env "CENTER_$name=1" docker compose config -q; then exit 1; fi
+          done
           sed -i 's/^UI_PORT=.*/CENTER_PORT=8092/; s/^BOXES_BIND=/CENTER_BOXES_BIND=/' .env
           if docker compose up -d; then exit 1; fi
           ./deploy/install.sh --without-pull
