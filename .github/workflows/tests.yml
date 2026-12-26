@@ -52,7 +52,7 @@ jobs:
           # Who has which volume, for all of them.
           has() { docker compose config --format json | jq -r --arg volume "$1" '[.services | to_entries[] | select(any(.value.volumes[]?; .source == $volume)) | .key] | sort | join(" ")'; }
           test "$(has authority)" = authority
-          test "$(has signing)" = 'authority records'
+          test "$(has signing)" = 'api authority records'
           test "$(has data)" = 'api records'
           for service in api records authority; do
             test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(docker compose ps -q $service)")" = none

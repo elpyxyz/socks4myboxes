@@ -20,10 +20,12 @@ from .boxes import (
     hash_secret,
     join_code,
     new_secret,
+    secret_for,
 )
 from .network import Network
 from .orders import ACTIONS, check_password, check_user
 from .passwords import check_new_password, hash_password, matches
+from .signing import Signer
 from .ssh import Ssh
 from .store import Store, Taken
 from .throttle import Throttle, network
@@ -44,13 +46,20 @@ VISITS_AT_ONCE = (20, 50, 100)
 
 class Api:
     def __init__(
-        self, store: Store, hosts: dict[str, str], wireguard: Network, ssh: Ssh
+        self,
+        store: Store,
+        hosts: dict[str, str],
+        wireguard: Network,
+        ssh: Ssh,
+        signer: Signer,
     ) -> None:
         """``hosts`` says where boxes find the control center, by how they connect."""
         self._store = store
         self._hosts = hosts
         self._wireguard = wireguard
         self._ssh = ssh
+        self._signer = signer
+        self._signing = asyncio.Lock()
         self._started = time.time()
         # By the hash of the cookie: when the login ends, and what it took to log in.
         # If that changes, also on the server, the login ends.
@@ -317,7 +326,11 @@ class Api:
                     password = text(data, "password")
                     check_password(password)
                     values["hash"] = await asyncio.to_thread(hash_password, password)
-        order = self._store.give_order(box, time.time(), action, user, values)
+        async with self._signing:
+            signed = await self._signer.sign(box, {"action": action} | values)
+            # Boxes from before orders were signed look only at the values.
+            values |= {"signed": signed}
+            order = self._store.give_order(box, time.time(), action, user, values)
         log.info("order %d for box %d: %s", order, box, action)
         return order
 
@@ -341,28 +354,21 @@ class Api:
             name = check_name(text(data, "name"))
             key = check_key(way, text(data, "key"))
         self._check_ready(way)
-        secret, now = new_secret(), time.time()
         try:
-            host = self._store.add_box(
-                name, way, key, now, hash_secret(secret), now + CODE_SECONDS
-            )
+            box = self._store.add_box(name, way, key, time.time())
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
         self.let_in()
-        return self._invitation(secret, way, host)
+        return self._invitation(box)
 
     def _replace_code(self, box: int) -> dict:
         connection = self._store.connection(box)
         if not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         self._check_ready(connection["way"])  # or the old code would stop for nothing
-        secret = new_secret()
-        way, host = self._store.replace_code(
-            box, hash_secret(secret), time.time() + CODE_SECONDS
-        )
         log.info("new join code for box %d", box)
-        return self._invitation(secret, way, host)
+        return self._invitation(box)
 
     def let_in(self) -> None:
         """Tell the parts that boxes connect to who is known now."""
@@ -387,8 +393,12 @@ class Api:
                 "Set CONTROL_CENTER_HOST on the server first, as the README says.",
             )
 
-    def _invitation(self, secret: str, way: str, host: int | None) -> dict:
-        """What to enter on the box, and what to set up on it before."""
+    def _invitation(self, box: int) -> dict:
+        """A new join code to enter on the box, and what to set up on it before."""
+        secret = secret_for(box)
+        way, host = self._store.replace_code(
+            box, hash_secret(secret), time.time() + CODE_SECONDS
+        )
         code = join_code(self._store.fingerprint(), secret)
         answer = {"code": code, "host": self._hosts[way]}
         if way == "wireguard":

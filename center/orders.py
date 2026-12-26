@@ -11,8 +11,10 @@ from .details import clean
 ORDER_SECONDS = 30
 # Then there is still time for the box to say what came of it.
 ANSWER_SECONDS = 60
+# At once. Boxes take 20, but no answer over 64 KB, and a signed order can have 4.
+MOST_ORDERS = 10
 # As agreed with the boxes.
-MOST_ORDERS = 20
+_MOST_DONE = 20
 
 ACTIONS = ("disconnect", "add_user", "change_password", "remove_user")
 
@@ -54,7 +56,7 @@ def check_done(report: dict) -> list[tuple[int, str]]:
     sense is left out."""
     done = report.get("done")
     good = []
-    for entry in done[:MOST_ORDERS] if isinstance(done, list) else []:
+    for entry in done[:_MOST_DONE] if isinstance(done, list) else []:
         match entry:
             case {"id": int(number), "error": str(error)} if 0 <= number < 2**53:
                 good.append((number, clean(error, _LONGEST_REASON)))

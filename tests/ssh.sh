@@ -18,7 +18,7 @@ from center.ssh import Ssh
 from center.store import Store
 store = Store(DATABASE)
 if sys.argv[1] == "add":
-    store.add_box("test ssh box", "ssh", sys.argv[2], 0, "test ssh", 0)
+    store.add_box("test ssh box", "ssh", sys.argv[2], 0)
 else:
     for box in store.boxes():
         if box["name"] == "test ssh box":

@@ -76,7 +76,8 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     def add(self, name, secret, seconds=CODE_SECONDS):
         now = time.time()
-        self.store.add_box(name, "https", "", now, hash_secret(secret), now + seconds)
+        box = self.store.add_box(name, "https", "", now)
+        self.store.replace_code(box, hash_secret(secret), now + seconds)
 
     async def connect(self, box=None, host="127.0.0.1"):
         """Checks the server as a box does."""

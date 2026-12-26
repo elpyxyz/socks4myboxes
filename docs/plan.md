@@ -170,12 +170,14 @@ Whoever takes over the control center must not be able to take over the boxes:
   an order arrives within a second or so.
 - **Each order runs once or never.** It is handed out a single time, and dropped if the box does
   not ask within 30 seconds.
+- **Every order is signed** by the API, for one box and at that moment. So the gate, which can be
+  open to the internet, can pass orders on but not make them up.
 - **No passwords in the control center.** It hashes a new one at once, in the form that the box
   stores, and deletes the hash once the box has it.
 - **Logs.** The box's page shows the last changes and what came of them, and the box writes the
   same to its own log.
 
-**What stays a risk:** whoever takes over the control center could add a user for themselves on
+**What stays a risk:** whoever takes over the control center with its API, and not only the gate, could add a user for themselves on
 the boxes that allow orders, and use their proxies.
 
 ## User names and visited sites

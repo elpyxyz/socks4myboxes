@@ -3,7 +3,11 @@
 It does nothing else, and is a part of its own because of its key. Whoever has that can
 let any box in, and pose as the control center. So only this part can see it, and it has
 no network. It signs what the records ask for over a Unix socket. What the gate gets that
-way is a certificate for the server, with the names in the settings, and for few days.
+way is a certificate for the server, with the names in the settings, and for few days. The
+API asks for certificates too, to sign orders with.
+
+Each kind is for one purpose. So a box cannot pose as the server, and neither a box nor
+the gate can sign orders.
 """
 
 import asyncio
@@ -26,6 +30,8 @@ BOX_DAYS = 30
 # The gate gets itself a new one every day. If somebody copies it from there, together with
 # its key, it is soon of no use.
 SERVER_DAYS = 2
+# The API gets one for each order.
+ORDERS_DAYS = 1
 # Every box has to join again if the authority changes, so it stays for long.
 AUTHORITY_DAYS = 20 * 365
 
@@ -87,6 +93,8 @@ class Authority:
                 signing = self.sign_box, request, box, count
             case "/server":
                 signing = self.sign_server, request
+            case "/orders":
+                signing = self.sign_orders, request
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
         try:
@@ -110,6 +118,10 @@ class Authority:
         names = f"subjectAltName={self._names}"
         return self._sign(request, "server", "serverAuth", SERVER_DAYS, names)
 
+    def sign_orders(self, request: str) -> str:
+        # openssl accepts no others when it checks a signed message.
+        return self._sign(request, "orders", "emailProtection", ORDERS_DAYS)
+
     def _sign(
         self, request: str, name: str, usage: str, days: int, more: str = ""
     ) -> str:
@@ -131,7 +143,7 @@ class Authority:
 
 
 class AuthorityClient:
-    """The side of the records. Everything here can raise HTTPError."""
+    """The side of the records and the API. Everything here can raise HTTPError."""
 
     def __init__(self, path: str) -> None:
         self._path = path
@@ -146,6 +158,9 @@ class AuthorityClient:
 
     async def sign_server(self, request: str) -> str:
         return (await self._ask("server", request=request))["certificate"]
+
+    async def sign_orders(self, request: str) -> str:
+        return (await self._ask("orders", request=request))["certificate"]
 
     async def _ask(self, what: str, **said: str | int) -> dict:
         return await ask(self._path, "authority", what, **said)

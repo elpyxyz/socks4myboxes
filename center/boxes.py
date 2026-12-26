@@ -77,8 +77,14 @@ def _decoded(text: str) -> bytes:
 
 
 def new_secret() -> str:
-    """256 random bits, for a join code or a login."""
+    """256 random bits."""
     return secrets.token_urlsafe(32)
+
+
+def secret_for(box: int) -> str:
+    """For a join code. It says which box it is for, so that nobody in between can make the
+    box believe that it is another one."""
+    return f"box-{box}-{new_secret()}"
 
 
 def join_code(fingerprint: str, secret: str) -> str:

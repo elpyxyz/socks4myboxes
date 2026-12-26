@@ -76,6 +76,9 @@ services:
       - data:/data
       - api:/run/center
       - network:/network
+      - signing:/run/authority:ro
+    # For signing orders.
+    tmpfs: [/tmp]
     healthcheck:
       <<: *often
       test:
@@ -233,4 +236,4 @@ volumes:
   network: # who may connect over WireGuard and SSH, and the public keys of both
   api: # the socket between the page and the API
   records: # the socket between the gate and the records
-  signing: # the socket between the records and the authority
+  signing: # the socket of the authority, for the records and the API
