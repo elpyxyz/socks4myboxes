@@ -179,7 +179,8 @@ class Store:
 
     def boxes(self) -> list[dict]:
         rows = self._db.execute(
-            "SELECT id, name, way, code_expires, certificates > 0 AS joined, seen, report "
+            "SELECT id, name, way, certificates > 0 AS joined, seen, report, "
+            "CASE used_with WHEN '' THEN code_expires ELSE 0 END AS code_expires "
             "FROM boxes ORDER BY folded"
         )
         return [
@@ -265,18 +266,25 @@ class Store:
         rows = self._db.execute("SELECT key FROM boxes WHERE way = 'ssh' ORDER BY id")
         return [key for (key,) in rows]
 
+    def code_hash(self, box: int) -> str:
+        """Of its last join code, or "" if there is no such box."""
+        row = self._db.execute(
+            "SELECT code_hash FROM boxes WHERE id = ?", (box,)
+        ).fetchone()
+        return row["code_hash"] if row else ""
+
     def box_to_join(
         self, code_hash: str, request_hash: str, now: float
     ) -> tuple[int, int] | None:
         """The box that a join code is for, and the number of its next certificate.
 
-        A code is good for one request. The same one again is fine, as the first answer
-        may have got lost: only the box has the key that belongs to it.
+        A code is good for one request. The same one again is fine as long as the code
+        would be, as the first answer may have got lost: only the box has the key for it.
         """
         box = self._db.execute(
-            "SELECT id, certificates + 1 FROM boxes WHERE code_hash = ? AND "
-            "(used_with = ? OR (used_with = '' AND code_expires > ?))",
-            (code_hash, request_hash, now),
+            "SELECT id, certificates + 1 FROM boxes "
+            "WHERE code_hash = ? AND code_expires > ? AND used_with IN ('', ?)",
+            (code_hash, now, request_hash),
         ).fetchone()
         return tuple(box) if box else None
 
@@ -290,7 +298,7 @@ class Store:
                 box, number = joined
                 # The first time, whoever was this box before is out.
                 db.execute(
-                    "UPDATE boxes SET code_expires = 0, certificates = ?, used_with = ?, "
+                    "UPDATE boxes SET certificates = ?, used_with = ?, "
                     "oldest = CASE used_with WHEN '' THEN ? ELSE oldest END WHERE id = ?",
                     (number, request_hash, number, box),
                 )

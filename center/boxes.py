@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import secrets
 
 from .details import has_details
@@ -88,13 +89,27 @@ def secret_for(box: int) -> str:
 
 
 def join_code(fingerprint: str, secret: str) -> str:
-    """In the form that the box expects. See ``JoinCode`` in socks4mybox/identity.py."""
-    return f"s4mb1-{fingerprint}-{secret}"
+    """In the form that the box expects. See ``JoinCode`` in socks4mybox/identity.py.
+
+    It began with "s4mb1" until boxes proved that they have it. Older ones would send the
+    secret, so they must not take it.
+    """
+    return f"s4mb2-{fingerprint}-{secret}"
 
 
 def hash_secret(secret: str) -> str:
     """Fast is enough: nobody can try 2**256 secrets."""
     return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def proves(proof: str, code_hash: str, request: str) -> bool:
+    """Whether somebody with the join code asks for this certificate.
+
+    The code itself is never sent, so nobody in between can use it for a key of their own.
+    See ``JoinCode`` in socks4mybox/identity.py.
+    """
+    right = hmac.new(code_hash.encode(), request.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(right.encode(), proof.encode())
 
 
 # What we keep of a report. A new entry here also goes into ``Report`` in src/api.ts.

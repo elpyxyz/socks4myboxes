@@ -207,10 +207,13 @@ the proxy says `control center: joined`, or
 - **Your login** takes a password, and with the second factor a code that works once. After 10
   wrong passwords an address has to wait a minute. After 5 wrong codes everybody has to wait 15
   minutes.
-- **Join codes** work once, for 15 minutes. The control center stores only a hash of them. A code
-  also has the fingerprint of the control center, so a box cannot be led to another one.
-- **Certificates** of boxes last 30 days, and boxes renew them by themselves. A box that was off
-  for longer needs a new join code. Removing a box ends its access at once.
+- **Join codes** work once, for 15 minutes. A box proves that it has one
+  without sending it. A code also has the fingerprint of the control center, so a box cannot be led
+  to another one.
+- **Certificates** of boxes last 30 days. Boxes renew them by themselves, which takes the old key.
+  A box that was off for longer needs a new join code. Removing a box ends its access at once.
+- **Strangers** can hold at most 20 connections to the gate from one address. [What that does not
+  stop](docs/connectivity.md#if-somebody-floods-the-gate) is in the guide.
 - **Containers** run without the rights they do not need, on a file system that they cannot write
   to. Only `authority` has the key that lets boxes in, and `api`, `records` and `authority` have no network.
 - **The gate** is the only part that you can open to the internet, so it cannot see the database
@@ -245,6 +248,11 @@ country, the law may require it.
 | only build it, without starting anything | `./deploy/build.sh` |
 | set a new password, which logs out every browser | `docker compose exec api python -m center password` |
 | turn off the second factor after you lost the phone, which logs out every browser | `docker compose exec api python -m center second-factor off` |
+
+**Update the boxes after the control center, within a few days.** One from before boxes prove who
+they are (December 2026) cannot renew its certificate until you do. From 20 days after it joined, it
+then reports less often and takes no orders, and after 30 days it needs an update and a new join
+code.
 
 An update keeps `.env`, the password, the boxes and the rest of the data. If `git pull` fails,
 `install.sh` stops and leaves everything as it was. If you started the control center with

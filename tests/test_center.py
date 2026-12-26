@@ -260,7 +260,7 @@ class CenterTest(CenterCase):
         await self.log_in()
         status, answer = await self.add(" home ")
         self.assertEqual(status, 200)
-        self.assertRegex(answer["code"], rf"^s4mb1-{FINGERPRINT}-box-1-[\w-]{{43}}$")
+        self.assertRegex(answer["code"], rf"^s4mb2-{FINGERPRINT}-box-1-[\w-]{{43}}$")
         (box,) = await self.boxes()
         self.assertEqual((box["name"], box["way"]), ("home", "wireguard"))
         self.assertAlmostEqual(box["code_expires"], time.time() + CODE_SECONDS, delta=5)

@@ -8,18 +8,20 @@ sites that were visited, or anything about your devices, and nothing here gives 
 It also asks the authority for the certificates, once it has checked who gets one. The
 gate cannot reach the authority itself.
 
-Whoever takes over the gate can still pose as any box. So everything that comes from
-there is checked here, as if the box itself had sent it.
+Whoever takes over the gate can still send reports in the name of any box, but get no
+certificate for one: that takes its join code or its key, which the gate never sees.
+Everything that comes from there is checked here, as if the box itself had sent it.
 """
 
 import asyncio
 import logging
+import re
 import sqlite3
 import time
 from http import HTTPStatus
 
 from .authority import AuthorityClient
-from .boxes import check_report, hash_secret
+from .boxes import check_report, hash_secret, proves
 from .certificates import check_request, fingerprint
 from .details import check_details, clean
 from .inside import ask, serve
@@ -90,16 +92,26 @@ class Records:
             case "/orders":
                 return {"orders": self._store.take_orders(box, time.time())}, None
             case "/renew":
-                request = _request(data)
-                answer = await self._certify(request, box, self._store.count_up(box))
+                # The gate says which box this is. So the authority checks that the box
+                # itself has signed the request, with the key of its last certificate.
+                certificate = await self._authority.renew_box(
+                    text(data, "signed"),
+                    box,
+                    number(data, "certificate"),
+                    self._store.count_up(box),
+                )
                 log.info("box %d has a new certificate", box)
-                return answer, None
+                return {"certificate": certificate}, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
 
     async def _join(self, data: dict) -> dict:
         request = _request(data)
-        said = hash_secret(text(data, "secret")), hash_secret(request), time.time()
-        box = self._store.box_to_join(*said)
+        name = re.fullmatch(r"box-(\d{1,18})", text(data, "box"))
+        code_hash = self._store.code_hash(int(name[1])) if name else ""
+        said = code_hash, hash_secret(request), time.time()
+        box = None
+        if code_hash and proves(text(data, "proof"), code_hash, request):
+            box = self._store.box_to_join(*said)
         if not box:
             log.warning("refused a join code")
             raise HTTPError(
@@ -107,16 +119,12 @@ class Records:
                 "This code is wrong, used or too old. Get another one.",
             )
         # The code is used up only once there is a certificate.
-        answer = await self._certify(request, *box)
+        certificate = await self._authority.sign_box(request, *box)
         if self._store.join(*said) != box:
             raise HTTPError(
                 HTTPStatus.SERVICE_UNAVAILABLE, "Something else came first. Try again."
             )
         log.info("box %d joined", box[0])
-        return answer
-
-    async def _certify(self, request: str, box: int, number: int) -> dict:
-        certificate = await self._authority.sign_box(request, box, number)
         return {"certificate": certificate}
 
     def _save_report(self, box: int, data: dict, sent: dict) -> None:
@@ -149,13 +157,15 @@ class RecordsClient:
     async def certify_server(self, request: str) -> str:
         return (await self.ask("server", request=request))["certificate"]
 
-    async def join(self, secret: str, request: str) -> str:
-        """Return the first certificate of the box that this join code is for."""
-        return (await self.ask("join", secret=secret, request=request))["certificate"]
+    async def join(self, box: str, request: str, proof: str) -> str:
+        """Return the first certificate of the box, which has proved to have its code."""
+        answer = await self.ask("join", box=box, request=request, proof=proof)
+        return answer["certificate"]
 
-    async def renew(self, box: int, certificate: int, request: str) -> str:
+    async def renew(self, box: int, certificate: int, signed: str) -> str:
+        """``signed`` is a request that the box has signed with its old key."""
         answer = await self.ask(
-            "renew", box=box, certificate=certificate, request=request
+            "renew", box=box, certificate=certificate, signed=signed
         )
         return answer["certificate"]
 

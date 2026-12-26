@@ -10,15 +10,17 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from center.authority import Authority, AuthorityClient
 from center.boxes import hash_secret
-from center.certificates import box_of, end_of, fingerprint
+from center.certificates import box_of, end_of, fingerprint, new_key, openssl
 from center.records import Records, RecordsClient
 from center.store import Store
 from center.web import HTTPError
 from tests.test_details import event, report
+from tests.test_gate import prove, sign
 
 SECRETS = ("PASSWORD-HASH", "SECOND-FACTOR-SECRET", "site1.example", "laptop")
 
@@ -29,10 +31,11 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.authority = Authority(folder.name, ["control.example.com"])
+        cls.key = os.path.join(folder.name, "x.key")
         cls.request = subprocess.run(
             ["openssl", "req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt",
              "ec_paramgen_curve:prime256v1", "-subj", "/CN=box-2-1/O=other", "-keyout",
-             os.path.join(folder.name, "x.key"),
+             cls.key,
              "-addext", "subjectAltName=DNS:evil.example"],
             capture_output=True, text=True, check=True,
         ).stdout  # fmt: skip
@@ -58,7 +61,8 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         await records.start(self.path)
         self.addCleanup(records.close)
         self.records = RecordsClient(self.path)
-        self.home = self.read(await self.records.join("code", self.request))
+        self.pem = await self.records.join(**self.joining("box-1", "code"))
+        self.home = self.read(self.pem)
 
     def read(self, certificate):
         """Which box it is for, and its number."""
@@ -90,11 +94,11 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         box = {"box": self.home[0], "certificate": self.home[1]}
         asked = {
             "box": box,
-            "renew": box | {"request": self.request},
+            "renew": box | {"signed": self.signed()},
             "authority": {},
             "server": {"request": self.request},
             "orders": box,
-            "join": {"secret": "code", "request": self.request},
+            "join": self.joining("box-1", "code"),
             "report": box | {"address": "", "certificate_ends": 0},
         }
         for what, arguments in asked.items():
@@ -123,12 +127,62 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
             status = await self.refused(self.records.ask("orders", **arguments))
             self.assertEqual(status, 400, arguments)
         for request in ("", "x", "-config /etc/passwd", self.request * 2):
-            for what in ("server", "renew", "join"):
-                said = {"box": box, "certificate": number, "secret": "other"}
+            for what, said in (("server", {}), ("join", {"box": "box-2", "proof": ""})):
                 asking = self.records.ask(what, request=request, **said)
                 self.assertEqual(await self.refused(asking), 400, what)
+        for name in ("", "box-", "2", "box-2-1", "box-99", "box-" + "9" * 30):
+            asking = self.records.join(name, self.request, prove("other", self.request))
+            self.assertEqual(await self.refused(asking), 403, name)
         # That did not use up the join code.
-        await self.records.join("other", self.request)
+        await self.records.join(**self.joining("box-2", "other"))
+
+    def joining(self, box, code):
+        return {"box": box, "request": self.request, "proof": prove(code, self.request)}
+
+    def signed(self, request=None, by=None):
+        """A renewal, signed by the box "home" or with another certificate."""
+        with tempfile.NamedTemporaryFile("w") as file:
+            file.write(by or self.pem)
+            file.flush()
+            return sign(request or self.request, self.key, file.name)
+
+    async def test_the_gate_gets_no_certificate_in_the_name_of_a_box(self):
+        """It has everything that boxes send, and a certificate for the server."""
+        # To join, the code itself is needed. What a box sent is for its own key.
+        sent = self.joining("box-2", "other")
+        with tempfile.TemporaryDirectory() as folder:
+            theirs = new_key(Path(folder) / "x.key")
+        asking = self.records.join("box-2", theirs, sent["proof"])
+        self.assertEqual(await self.refused(asking), 403)
+        await self.records.join(**sent)
+        # To renew, the key of that box is needed. Every certificate here is for the same
+        # key, as if the gate had it, but only the box's own counts.
+        server = await self.records.certify_server(self.request)
+        orders = self.authority.sign_orders(self.request)
+        with tempfile.TemporaryDirectory() as folder:
+            other = Authority(folder, []).sign_box(self.request, 1, 1)
+        office = self.authority.sign_box(self.request, 2, 1)
+        older = self.authority.sign_box(self.request, 1, 0)
+        with self.assertLogs("center.authority", "WARNING"):
+            for certificate in (server, orders, other, office, older):
+                asking = self.records.renew(1, 1, self.signed(by=certificate))
+                self.assertEqual(await self.refused(asking), 400)
+            both = self.signed_by_two(office)
+            for box in (1, 2):
+                self.assertEqual(await self.refused(self.records.renew(box, 1, both)), 400)
+        self.assertEqual(self.read(await self.records.renew(1, 1, self.signed()))[0], 1)
+
+    def signed_by_two(self, other):
+        with tempfile.TemporaryDirectory() as folder:
+            first, second = Path(folder) / "1.pem", Path(folder) / "2.pem"
+            first.write_text(self.pem)
+            second.write_text(other)
+            return openssl(
+                *("cms", "-sign", "-binary", "-nodetach", "-outform", "PEM"),
+                *("-signer", str(first), "-inkey", self.key),
+                *("-signer", str(second), "-inkey", self.key),
+                given=self.request,
+            )
 
     async def test_the_join_codes_have_the_fingerprint_of_the_authority(self):
         self.assertEqual(self.store.fingerprint(), fingerprint(self.authority.pem))
@@ -161,14 +215,14 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_box_that_never_joined_gets_nothing(self):
         self.assertFalse(await self.records.knows(2, 1))
-        asking = self.records.renew(2, 1, self.request)
+        asking = self.records.renew(2, 1, self.signed())
         self.assertEqual(await self.refused(asking), 403)
         self.assertFalse(self.store.boxes()[1]["joined"])
 
     async def test_what_a_request_says_about_itself_does_not_count(self):
         self.assertEqual(self.home, (1, 1))
         self.assertNotIn("subjectAltName", self.certificate)
-        renewed = await self.records.renew(*self.home, self.request)
+        renewed = await self.records.renew(*self.home, self.signed())
         self.assertEqual(self.read(renewed), (1, 2))
         # The gate gets one only for the addresses in the settings.
         self.assertIsNone(self.read(await self.records.certify_server(self.request)))
@@ -189,7 +243,7 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.records.knows(*self.home))
         for asking in (
             self.records.take_orders(*self.home),
-            self.records.renew(*self.home, self.request),
+            self.records.renew(*self.home, self.signed()),
             self.send(report()),
         ):
             self.assertEqual(await self.refused(asking), 403)

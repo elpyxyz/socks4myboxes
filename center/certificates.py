@@ -56,6 +56,28 @@ async def server_tls(
     return context
 
 
+def signed_by(message: str, authority: Path, purpose: str) -> tuple[str, str]:
+    """Return who signed this, by the name in the certificate, and what it says.
+
+    Raises OpensslError unless the certificate is from the authority and for this purpose.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        signer = Path(folder) / "signer.pem"
+        said = openssl(
+            *("cms", "-verify", "-inform", "PEM", "-binary", "-purpose", purpose),
+            # And from no other, such as those that the system trusts.
+            *("-CAfile", str(authority), "-no-CApath", "-no-CAstore"),
+            *("-signer", str(signer)),
+            given=message,
+        )
+        if signer.read_text().count("-----BEGIN CERTIFICATE-----") != 1:
+            raise OpensslError("not signed by exactly one")
+        subject = openssl(
+            *("x509", "-noout", "-subject", "-nameopt", "RFC2253", "-in", str(signer))
+        )
+    return subject.strip().removeprefix("subject=").removeprefix("CN="), said
+
+
 def fingerprint(authority: str) -> str:
     """What a join code has, so that the box can tell this control center."""
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(authority)).hexdigest()

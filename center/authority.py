@@ -20,7 +20,7 @@ import tempfile
 from http import HTTPStatus
 from pathlib import Path
 
-from .certificates import NEW_KEY, OpensslError, check_request, openssl
+from .certificates import NEW_KEY, OpensslError, check_request, openssl, signed_by
 from .inside import ask, serve
 from .web import HTTPError, number, read_json, refusing, text
 
@@ -85,9 +85,13 @@ class Authority:
         if path == "/authority":
             return {"authority": self.pem}, None
         data = read_json(body)
-        with refusing():
-            request = check_request(text(data, "request"))
+        if path != "/renew":
+            with refusing():
+                request = check_request(text(data, "request"))
         match path:
+            case "/renew":
+                numbers = (number(data, name) for name in ("box", "old", "number"))
+                signing = self.renew_box, text(data, "signed"), *numbers
             case "/box":
                 box, count = number(data, "box"), number(data, "number")
                 signing = self.sign_box, request, box, count
@@ -113,6 +117,20 @@ class Authority:
         certificates of this box.
         """
         return self._sign(request, f"box-{box}-{number}", "clientAuth", BOX_DAYS)
+
+    def renew_box(self, signed: str, box: int, old: int, number: int) -> str:
+        """Certify a new key for a box, if the box has signed the request for it.
+
+        That takes the key of its certificate number ``old``.
+        """
+        try:
+            name, request = signed_by(signed, self._certificate, "sslclient")
+            check_request(request)
+        except ValueError as error:
+            raise OpensslError(str(error)) from None
+        if name != f"box-{box}-{old}":
+            raise OpensslError(f"signed by {name}, and not by box-{box}-{old}")
+        return self.sign_box(request, box, number)
 
     def sign_server(self, request: str) -> str:
         names = f"subjectAltName={self._names}"
@@ -155,6 +173,10 @@ class AuthorityClient:
     async def sign_box(self, request: str, box: int, number: int) -> str:
         answer = await self._ask("box", request=request, box=box, number=number)
         return answer["certificate"]
+
+    async def renew_box(self, signed: str, box: int, old: int, number: int) -> str:
+        said = {"signed": signed, "box": box, "old": old, "number": number}
+        return (await self._ask("renew", **said))["certificate"]
 
     async def sign_server(self, request: str) -> str:
         return (await self._ask("server", request=request))["certificate"]
