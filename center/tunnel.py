@@ -4,6 +4,7 @@ This runs as root, but only with the right to change the network that the dashbo
 the gate share, and that is not the machine's own.
 """
 
+import glob
 import logging
 import os
 import time
@@ -65,6 +66,11 @@ def settings(private_key: str, peers: dict[str, int], network: Network) -> str:
 
 def run(network: Network, folder: str, dashboard: int, gate: int) -> None:
     """Set the network up, then let in whoever the control center says, until stopped."""
+    if on_the_machines_network():
+        raise ValueError(
+            "This container is in the machine's own network, where its rules would cut "
+            "off other containers. Remove network_mode: host, or what else puts it there."
+        )
     private_key = _private_key(os.path.join(folder, "private.key"))
     # Before there is a tunnel, so that it is never open for more.
     run_command("nft", "-f", "-", given=rules(network, dashboard, gate))
@@ -84,6 +90,11 @@ def run(network: Network, folder: str, dashboard: int, gate: int) -> None:
             log.info("%d devices and boxes may connect", len(peers))
             known = peers
         time.sleep(1)
+
+
+def on_the_machines_network(folder: str = "/sys/class/net") -> bool:
+    """Whether this is not a container's own network: only there are Docker's bridges."""
+    return bool(glob.glob(f"{folder}/*/bridge"))
 
 
 def _private_key(path: str) -> str:

@@ -56,6 +56,14 @@ except OSError:
 END
 }
 
+# Without the right to change anything there, in case it tries.
+said=$(timeout 20 docker run --rm --network host --cap-drop ALL "$image" tunnel 2>&1) &&
+    fail "the tunnel starts in the machine's own network"
+case $said in
+*"machine's own network"*) ;;
+*) fail "the tunnel does not say why it stopped: $said" ;;
+esac
+
 docker run -d --name "$client" --user root --cap-drop ALL --cap-add NET_ADMIN \
     --entrypoint sleep "$image" 600 >/dev/null
 inside ip link add wg0 type wireguard 2>/dev/null || inside wireguard-go wg0
