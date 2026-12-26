@@ -1,7 +1,7 @@
 #!/bin/sh
 # Connects a device and a box to the running control center through real WireGuard tunnels,
 # and tries what each of them must and must not reach. Needs Docker, and the control center
-# started with CENTER_HOST=172.17.0.1, which is this machine for a container.
+# started with CONTROL_CENTER_HOST=172.17.0.1, which is this machine for a container.
 set -eu
 cd "$(dirname "$0")/.."
 

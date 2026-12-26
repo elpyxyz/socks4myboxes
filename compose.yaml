@@ -2,6 +2,16 @@
 
 name: socks4myboxes-center
 
+# Older versions had other names for the settings. Docker Compose alone would ignore those,
+# so it stops here. The scripts in deploy/ change them.
+x-old-names:
+  - ${CENTER_HOST:+${NEW_NAME:?CENTER_HOST has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_BOXES_BIND:+${NEW_NAME:?CENTER_BOXES_BIND has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_SSH_PORT:+${NEW_NAME:?CENTER_SSH_PORT has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_WIREGUARD_ADDRESS:+${NEW_NAME:?CENTER_WIREGUARD_ADDRESS has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_WIREGUARD_PORT:+${NEW_NAME:?CENTER_WIREGUARD_PORT has a new name. Run ./deploy/install.sh, or see the README}}
+  - ${CENTER_PORT:+${NEW_NAME:?CENTER_PORT has a new name. Run ./deploy/install.sh, or see the README}}
+
 x-hardened: &hardened
   read_only: true
   cap_drop: [ALL]
@@ -21,10 +31,10 @@ x-often: &often
 
 # From .env. What is empty has its default in center/__main__.py.
 x-settings: &settings
-  CENTER_HOST: ${CENTER_HOST:-}
-  CENTER_WIREGUARD_ADDRESS: ${CENTER_WIREGUARD_ADDRESS:-}
-  CENTER_WIREGUARD_PORT: ${CENTER_WIREGUARD_PORT:-}
-  CENTER_SSH_PORT: ${CENTER_SSH_PORT:-}
+  CONTROL_CENTER_HOST: ${CONTROL_CENTER_HOST:-}
+  WIREGUARD_ADDRESS: ${WIREGUARD_ADDRESS:-}
+  WIREGUARD_PORT: ${WIREGUARD_PORT:-}
+  BOXES_SSH_PORT: ${BOXES_SSH_PORT:-}
 
 services:
   # The control center as you open it: the page. It passes what you do there on to the API.
@@ -36,14 +46,14 @@ services:
     cap_add: [NET_BIND_SERVICE]
     ports:
       # The page, for this machine only. Your devices come through WireGuard.
-      - "127.0.0.1:${CENTER_PORT:-8090}:8089"
+      - "127.0.0.1:${UI_PORT:-8090}:8089"
       # The gate, for this machine only, which is enough for boxes that come through your
       # own SSH tunnel. With 0.0.0.0, boxes on the internet can reach it too.
-      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
+      - "${BOXES_BIND:-127.0.0.1}:7443:7443"
       # WireGuard, for everyone. It does not answer those it does not know.
-      - "${CENTER_WIREGUARD_PORT:-51820}:51820/udp"
+      - "${WIREGUARD_PORT:-51820}:51820/udp"
       # The SSH login for boxes. Not the one that you manage this machine with.
-      - "${CENTER_SSH_PORT:-2222}:2222"
+      - "${BOXES_SSH_PORT:-2222}:2222"
     volumes:
       - api:/run/center:ro
     tmpfs: [/data, /config]

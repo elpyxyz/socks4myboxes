@@ -384,7 +384,7 @@ class Api:
         if way != "tunnel" and not self._hosts["https"]:
             raise HTTPError(
                 HTTPStatus.CONFLICT,
-                "Set CENTER_HOST on the server first, as the README says.",
+                "Set CONTROL_CENTER_HOST on the server first, as the README says.",
             )
 
     def _invitation(self, secret: str, way: str, host: int | None) -> dict:

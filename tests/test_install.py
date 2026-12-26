@@ -7,6 +7,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
+RENAMED = {
+    "CENTER_HOST": "CONTROL_CENTER_HOST",
+    "CENTER_BOXES_BIND": "BOXES_BIND",
+    "CENTER_SSH_PORT": "BOXES_SSH_PORT",
+    "CENTER_WIREGUARD_ADDRESS": "WIREGUARD_ADDRESS",
+    "CENTER_WIREGUARD_PORT": "WIREGUARD_PORT",
+    "CENTER_PORT": "UI_PORT",
+}
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
@@ -25,7 +33,7 @@ class InstallTests(unittest.TestCase):
         self.environment = {
             name: value
             for name, value in os.environ.items()
-            if not name.startswith("CENTER_")
+            if name not in RENAMED and name not in RENAMED.values()
         } | {
             "PATH": f"{programs}:{os.environ['PATH']}",
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -117,7 +125,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn("building old", self.install()[1])
 
     def test_keeps_an_env_file_that_is_there(self):
-        old = "# mine\nCENTER_HOST=control.example.com\nCOMPOSE_FILE=mine.yaml\n"
+        old = "# mine\nCONTROL_CENTER_HOST=control.example.com\nCOMPOSE_FILE=mine.yaml\n"
         self.env.write_text(old)
         self.assertEqual(self.install()[0], 3)
         self.assertEqual(self.env.read_text(), old)
@@ -125,43 +133,104 @@ class InstallTests(unittest.TestCase):
     def test_forgets_the_old_name_of_the_compose_file(self):
         for end in ("\n", "\r\n"):
             with self.subTest(end):
-                rest = "# mine\nCENTER_HOST=control.example.com\n"
+                rest = "# mine\nCONTROL_CENTER_HOST=control.example.com\n"
                 self.env.write_text(f"COMPOSE_FILE=compose.center.yaml{end}{rest}")
                 self.assertEqual(self.install()[0], 3)
                 self.assertEqual(self.env.read_text(), rest)
 
+    def test_gives_old_settings_their_new_names(self):
+        def env(names):
+            return (
+                f"# {names['CENTER_HOST']} is mine\n"
+                f"{names['CENTER_HOST']}=control.example.com\n"
+                f"  export {names['CENTER_BOXES_BIND']} = '0.0.0.0' # open\n"
+                f"{names['CENTER_SSH_PORT']}=2200\n{names['CENTER_SSH_PORT']}=2223\n"
+                f"{names['CENTER_WIREGUARD_ADDRESS']}=10.99.0.1\r\n"
+                f"{names['CENTER_WIREGUARD_PORT']}=51821\n"
+                f"{names['CENTER_PORT']}=${{{names['CENTER_PORT']}:-8091}}\n"
+                "OTHER_CENTER_HOST=kept\n"
+            )
+
+        self.env.write_bytes(env({name: name for name in RENAMED}).encode())
+        self.env.chmod(0o600)
+        status, output = self.install()
+        self.assertEqual(status, 3, output)
+        self.assertIn("new names", output)
+        self.assertEqual(self.env.read_bytes().decode(), env(RENAMED))
+        self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("new names", self.install()[1])
+
+    def test_with_both_names_no_value_is_lost(self):
+        for text, expected in (
+            ("BOXES_BIND=\nCENTER_BOXES_BIND=0.0.0.0\n", "BOXES_BIND=0.0.0.0\n"),
+            ("BOXES_BIND=0.0.0.0\nCENTER_BOXES_BIND=\n", "BOXES_BIND=0.0.0.0\n"),
+            ("CENTER_PORT=8091\nUI_PORT='8091'\n", "UI_PORT='8091'\n"),
+        ):
+            with self.subTest(text):
+                self.env.write_text(text)
+                status, output = self.install()
+                self.assertEqual(status, 3, output)
+                self.assertEqual(self.env.read_text(), expected)
+        both = "CENTER_HOST=x.example\nCENTER_PORT=8091\nUI_PORT=8090\n"
+        self.env.write_text(both)
+        status, output = self.install()
+        self.assertEqual(status, 1, output)
+        self.assertIn("CENTER_PORT is now UI_PORT", output)
+        self.assertNotIn("building", output)
+        self.assertEqual(self.env.read_text(), both)
+
+    def test_takes_old_names_from_the_environment(self):
+        self.env.write_text("CENTER_HOST=old.example.com\nCENTER_PORT=8091\n")
+        status, output = self.install(
+            CENTER_HOST="new.example.com", CENTER_PORT="8092", UI_PORT="8093"
+        )
+        self.assertEqual(status, 3, output)
+        self.assertEqual(
+            self.env.read_text(), "CONTROL_CENTER_HOST=new.example.com\nUI_PORT=8093\n"
+        )
+        status, output = self.install(CENTER_HOST="127.0.0.1")
+        self.assertEqual(status, 1, output)
+
+    def test_refuses_the_command_that_is_for_a_box(self):
+        status, output = self.install(
+            CONTROL_CENTER_HOST="10.77.0.1", CONTROL_CENTER_JOIN_CODE="s4mb1-AAAA"
+        )
+        self.assertEqual(status, 1, output)
+        self.assertIn("folder of the proxy", output)
+        self.assertFalse(self.env.exists())
+
     def test_takes_settings_from_the_environment(self):
-        status, output = self.install(CENTER_HOST="control.example.com", CENTER_PORT="")
+        status, output = self.install(CONTROL_CENTER_HOST="control.example.com", UI_PORT="")
         self.assertEqual(status, 3, output)
         lines = self.env.read_text().splitlines()
-        self.assertIn("CENTER_HOST=control.example.com", lines)
-        self.assertIn("CENTER_PORT=8090", lines)
+        self.assertIn("CONTROL_CENTER_HOST=control.example.com", lines)
+        self.assertIn("UI_PORT=8090", lines)
         self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
-        self.install(CENTER_PORT="8091")
+        self.install(UI_PORT="8091")
         lines = self.env.read_text().splitlines()
-        self.assertIn("CENTER_HOST=control.example.com", lines)
-        self.assertIn("CENTER_PORT=8091", lines)
+        self.assertIn("CONTROL_CENTER_HOST=control.example.com", lines)
+        self.assertIn("UI_PORT=8091", lines)
 
     def test_checks_the_host(self):
         self.install()
         before = self.env.read_text()
-        for bad in ("https://x.example", "x.example:7443", "x y", "a\nCENTER_PORT=1"):
+        for bad in ("https://x.example", "x.example:7443", "x y", "a\nUI_PORT=1"):
             with self.subTest(bad):
-                status, output = self.install(CENTER_HOST=bad)
+                status, output = self.install(CONTROL_CENTER_HOST=bad)
                 self.assertEqual(status, 1, output)
                 self.assertIn("a name or an address only", output)
                 self.assertNotIn("building", output)
                 self.assertEqual(self.env.read_text(), before)
         for good in ("x.example", "192.0.2.1", "2001:db8::1"):
             with self.subTest(good):
-                self.assertEqual(self.install(CENTER_HOST=good)[0], 3)
+                self.assertEqual(self.install(CONTROL_CENTER_HOST=good)[0], 3)
         for bad in ("localhost", "127.0.0.1", "::1"):
             with self.subTest(bad):
-                status, output = self.install(CENTER_HOST=bad)
+                status, output = self.install(CONTROL_CENTER_HOST=bad)
                 self.assertEqual(status, 1, output)
                 self.assertIn("172.17.0.1", output)
                 self.assertNotIn("building", output)
-        self.env.write_text("CENTER_HOST=https://x.example\n")
+        self.env.write_text("CONTROL_CENTER_HOST=https://x.example\n")
         self.assertEqual(self.install()[0], 1)
 
     def test_asks_again_for_a_host_that_no_box_can_use(self):
@@ -179,7 +248,7 @@ class InstallTests(unittest.TestCase):
         )
         os.close(terminal)
         lines = self.env.read_text().splitlines()
-        self.assertIn("CENTER_HOST=control.example.com", lines)
+        self.assertIn("CONTROL_CENTER_HOST=control.example.com", lines)
 
     def test_unknown_option(self):
         status, output = self.install("--without-help")

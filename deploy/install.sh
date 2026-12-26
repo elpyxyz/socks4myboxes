@@ -16,7 +16,7 @@
 # In a CI job, or another script, give the settings in the environment, by their names in
 # .env.example. They go into .env, and replace what is there:
 #
-#   CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
+#   CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
 #
 # There it asks nothing, and ends with a status other than 0 if anything fails. The
 # password is not a setting: set it once on the server, as the last lines then say.
@@ -43,6 +43,11 @@ as_owner() {
         "$@"
     fi
 }
+
+# It would put the box's settings in the control center's .env.
+[ -z "${CONTROL_CENTER_JOIN_CODE:-}" ] ||
+    fail "this is the folder of the control center, and that command is for a box. Run it on
+the box, in the folder of the proxy. Nothing has changed here."
 
 # Get the newest version. Fails if there may be one that we could not get.
 update() {
@@ -93,11 +98,11 @@ need_env
 check_host
 take_environment
 
-if [ -z "$(value_now CENTER_HOST)" ] && can_ask; then
+if [ -z "$(value_now CONTROL_CENTER_HOST)" ] && can_ask; then
     echo "This server's name or address, as the internet knows it, such as control.example.com."
     echo "Leave it empty if boxes only come through an SSH tunnel of your own."
     while :; do
-        printf 'CENTER_HOST: '
+        printf 'CONTROL_CENTER_HOST: '
         read -r host || fail "no answer, so nothing was started"
         if ! is_host "$host"; then
             echo "Only a name or an address, without https:// or a port."
@@ -107,7 +112,7 @@ if [ -z "$(value_now CENTER_HOST)" ] && can_ask; then
             break
         fi
     done
-    [ -z "$host" ] || set_value CENTER_HOST "$host" || fail "could not write .env"
+    [ -z "$host" ] || set_value CONTROL_CENTER_HOST "$host" || fail "could not write .env"
 fi
 
 ./deploy/run.sh
@@ -126,7 +131,7 @@ fi
 page=$(docker compose port center 8089)
 boxes=$(docker compose port center 7443)
 port=${page##*:}
-host=$(value_now CENTER_HOST)
+host=$(value_now CONTROL_CENTER_HOST)
 
 echo
 echo "The control center is running."
@@ -134,11 +139,11 @@ echo "Page:     http://localhost:$port, on this server only. To open it on your 
 echo "          first run this there, and leave it running:"
 echo "          ssh -L $port:127.0.0.1:$port ${SUDO_USER:-$(id -un)}@${host:-your-server}"
 case $boxes in
-127.*) echo "Boxes:    come through WireGuard, SSH or a tunnel. For HTTPS, see CENTER_BOXES_BIND in .env." ;;
+127.*) echo "Boxes:    come through WireGuard, SSH or a tunnel. For HTTPS, see BOXES_BIND in .env." ;;
 *) echo "Boxes:    can also come over HTTPS, on TCP port 7443." ;;
 esac
 [ -n "$host" ] ||
-    echo "Warning:  CENTER_HOST in .env is empty, so only boxes with a tunnel of your own can join."
+    echo "Warning:  CONTROL_CENTER_HOST in .env is empty, so only boxes with a tunnel of your own can join."
 if [ -n "$password" ]; then
     echo "Password: the one you set."
 else
