@@ -124,8 +124,9 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
 | 51820, UDP | WireGuard, for your devices and boxes | everyone, but it does not answer strangers |
 | 2222, TCP | the SSH login for boxes | everyone, but nothing answers until you add a box that uses SSH |
 
-**Docker opens its ports past firewalls such as ufw.** If your provider has a firewall too, open
-UDP port 51820 there, and TCP port 2222 or 7443 only if a box needs it.
+**Docker opens its ports past firewalls such as ufw.** What decides is `.env` and the firewall of
+your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a box needs it.
+[Ports and firewalls](docs/connectivity.md#ports-and-firewalls) has the steps for a server with ufw.
 
 If the start fails with "address already in use", something else on that machine has the port. For
 51820 that is often a WireGuard connection of its own. Choose another one in `.env` with
@@ -135,7 +136,9 @@ If the start fails with "address already in use", something else on that machine
 
 A box always calls the control center, never the other way round. So a box needs no open port,
 and can be behind a home router. Whichever way you pick, the reports go to port 7443 over TLS 1.3,
-and both sides show each other a certificate.
+and both sides show each other a certificate. [How the control center and a box
+connect](docs/connectivity.md) explains it with diagrams, and says what to do if a box does not
+show up.
 
 | Way | Pick it if | On the server |
 | --- | --- | --- |
@@ -147,11 +150,6 @@ and both sides show each other a certificate.
 For WireGuard and SSH, **Add box** first asks for a public key, and has the command that shows it on
 the box. If you run the proxy without Docker, its own
 [guide](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md) says how it joins.
-For SSH, write 127.0.0.1 there in place of 172.17.0.1.
-
-The SSH login for boxes is not the one that you manage the server with. It leads to port 7443 and
-nowhere else: it has no shell, no commands and no passwords. Removing a box that uses it interrupts
-the others that do for a few seconds.
 
 ### Open it through WireGuard
 
@@ -195,7 +193,8 @@ Run these on the server, in the folder of the control center, unless it says oth
 | The same, as the box saw it | on the box: `docker compose logs proxy \| grep "control center"` | a line for each change |
 
 If a box does not show up, look at its own log first: `docker compose logs proxy` in the folder of
-the proxy says `control center: joined`, or what is wrong.
+the proxy says `control center: joined`, or
+[what is wrong](docs/connectivity.md#if-a-box-does-not-show-up).
 
 ### How it is protected
 
