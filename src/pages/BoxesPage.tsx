@@ -7,13 +7,13 @@ import { Card, Tray } from "../components/Card";
 import { Icon } from "../components/Icon";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
-import type { Proxy } from "../useProxy";
+import type { Server } from "../useServer";
 
 /** Which dialog is open, and for what. */
 type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
 
 /** The first page of the control center: all boxes. */
-export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
+export function BoxesPage({ server, center }: { server: Server; center: Center }) {
   const [open, setOpen] = useState<Open>();
   /** The box that is to join. This takes the place of the dialog that asked for it. */
   const [joining, setJoining] = useState<{ name: string; invitation: Invitation }>();
@@ -21,17 +21,17 @@ export function BoxesPage({ proxy, center }: { proxy: Proxy; center: Center }) {
   const onClose = () => setOpen(undefined);
 
   async function showCode(name: string, invitation: Invitation) {
-    await proxy.check(); // so that the list has the new code, which is not used yet
+    await server.check(); // so that the list has the new code, which is not used yet
     setOpen(undefined);
     setJoining({ name, invitation });
   }
   async function removed(name: string) {
     say(`Removed ${name}`);
-    await proxy.check();
+    await server.check();
   }
 
   return (
-    <Page proxy={proxy} page="" toast={toast}>
+    <Page server={server} page="" toast={toast}>
       <Tray>
         <Card
           title="Your boxes"

@@ -1,11 +1,10 @@
-// Traffic drawn as knitting: one column of stitches per second or day, the newest on the
-// right. Received data grows up from the middle seam, sent data down. Carried over from
-// webui/public/cloth.js in the socks4mybox repository.
+// Traffic drawn as knitting: one column of stitches per day, the newest on the right.
+// Received data grows up from the middle seam, sent data down. Carried over from the web UI
+// in the socks4mybox repository.
 
 /** Bytes sent and received. */
 export type Traffic = [sent: number, received: number];
 
-const STITCH = 10; // the smallest width of one, in CSS pixels
 const ROWS_ABOVE = 11;
 const ROWS = 17; // the charts are sized by this, so that stitches stay square
 
@@ -20,23 +19,6 @@ const BELOW = "--color-accent-hover";
 function roundUp(value: number): number {
   const power = 10 ** Math.floor(Math.log10(value));
   return power * [1, 2, 5, 10].find((step) => step * power >= value * 0.999)!;
-}
-
-/** Draw as many seconds of `history` as fit in the frame of the canvas, which hides one
-    more on the left. If `moved`, there is a new second, and the cloth glides there instead
-    of jumping. */
-export function drawMovingCloth(canvas: HTMLCanvasElement, history: Traffic[], moved: boolean) {
-  const width = canvas.parentElement!.clientWidth;
-  const seconds = Math.max(1, Math.min(history.length - 1, Math.floor(width / STITCH)));
-  const stitch = width / seconds;
-  canvas.style.width = `${width + stitch}px`;
-  canvas.style.marginLeft = `${-stitch}px`;
-  const perStitch = drawCloth(canvas, history.slice(-seconds - 1));
-  if (moved && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    for (const glide of canvas.getAnimations()) glide.cancel();
-    canvas.animate({ translate: [`${stitch}px`, "0px"] }, 1000);
-  }
-  return { perStitch, seconds };
 }
 
 /** Draw each of `visible` as a column; return how many bytes a stitch is. */

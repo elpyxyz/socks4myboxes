@@ -9,6 +9,7 @@ import {
   type Details,
 } from "../api";
 import { ConnectionCard } from "../boxes/ConnectionCard";
+import { Days } from "../boxes/Days";
 import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
 import { OrdersCard } from "../boxes/OrdersCard";
 import { COLUMNS, statusOf } from "../boxes/status";
@@ -19,20 +20,19 @@ import { Icon } from "../components/Icon";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
 import { bytes, clock, counted } from "../format";
-import { Days } from "../overview/Days";
 import { nameOf, placeOf } from "../places";
-import type { Proxy } from "../useProxy";
+import type { Server } from "../useServer";
 import { AddDialog, PasswordDialog, RemoveDialog, type UserActions } from "../users/UserDialogs";
 import { UserRow } from "../users/UserRow";
 
 interface Props {
-  proxy: Proxy;
+  server: Server;
   center: Center;
   box: Box;
 }
 
 /** One box and its users. What they visited is on a page of its own. */
-export function BoxPage({ proxy, center, box }: Props) {
+export function BoxPage({ server, center, box }: Props) {
   const [details, setDetails] = useState<Details>();
   const [error, setError] = useState("");
   /** Whose details to delete, once you agree. */
@@ -76,7 +76,7 @@ export function BoxPage({ proxy, center, box }: Props) {
   };
 
   return (
-    <Page proxy={proxy} page="" toast={toast}>
+    <Page server={server} page="" toast={toast}>
       <Tray>
         <Card title={name} icon="connect">
           <p className="-mt-2 text-text-muted">{statusOf(box, now).text}</p>
@@ -143,7 +143,7 @@ export function BoxPage({ proxy, center, box }: Props) {
       <Tray>
         {/* Not for a box that does not send them, or it would look as if there was no traffic. */}
         {!!(details?.days.length || (second_factor && report?.detailed)) && (
-          <Days state={{ now, days: details?.days ?? [] }} />
+          <Days now={now} known={details?.days ?? []} />
         )}
         <Card title="Stored details" icon="activity">
           <Rules />

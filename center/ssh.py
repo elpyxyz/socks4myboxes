@@ -18,7 +18,7 @@ from .network import read_file, replace_file, run_command
 log = logging.getLogger(__name__)
 
 USER = "boxes"
-PORT = 2222  # in the container; compose.center.yaml says which one the internet sees
+PORT = 2222  # in the container; compose.yaml says which one the internet sees
 
 
 class Ssh:

@@ -20,7 +20,7 @@ export function Header({ running, more = "", children }: Props) {
     <header className="flex items-center gap-[clamp(0.75rem,2vw,1.25rem)] px-(--edge) pt-[clamp(1rem,3vw,2.5rem)] pb-[clamp(1rem,2.5vw,2rem)]">
       <img className="w-[clamp(3rem,14vw,4.5rem)] flex-none" src="/icon.svg" alt="" />
       <div className="min-w-0 grow">
-        <h1 className="text-new-title text-[clamp(0.875rem,8vw-0.75rem,2.25rem)] leading-[1.15] min-[640px]:max-[768px]:text-[1.375rem] min-[1280px]:max-[1360px]:text-[2rem]">
+        <h1 className="text-new-title text-[clamp(0.875rem,8vw-0.75rem,2.25rem)] leading-[1.15] min-[640px]:max-[768px]:text-[1.375rem]">
           SOCKS4MyBOXES
         </h1>
         <p className="text-new-body-bold text-[clamp(1rem,2.5vw,1.25rem)] leading-[1.35] text-accent">

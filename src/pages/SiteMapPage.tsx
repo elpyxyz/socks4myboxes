@@ -1,13 +1,11 @@
-import { isCenter } from "../api";
 import { Page } from "../components/Page";
-import { CENTER_SITE, SITE, type SitePage } from "../sitemap";
-import type { Proxy } from "../useProxy";
+import { SITE, type SitePage } from "../sitemap";
+import type { Server } from "../useServer";
 
-/** Every page of the dashboard, as in the web UI. */
-export function SiteMapPage({ proxy }: { proxy: Proxy }) {
-  const site = isCenter(proxy.state) ? CENTER_SITE : SITE;
+/** Every page of the dashboard, as in the web UI of a box. */
+export function SiteMapPage({ server }: { server: Server }) {
   return (
-    <Page proxy={proxy} page="sitemap">
+    <Page server={server} page="sitemap">
       <section className="grid gap-4" aria-labelledby="sitemap">
         <h2 id="sitemap" className="text-new-heading">
           Site map
@@ -17,7 +15,7 @@ export function SiteMapPage({ proxy }: { proxy: Proxy }) {
           the row of tabs at the bottom.
         </p>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(19rem,100%),1fr))] gap-4">
-          {site.map((page) => (
+          {SITE.map((page) => (
             <PageCard key={page.name} {...page} />
           ))}
         </div>

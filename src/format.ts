@@ -1,4 +1,4 @@
-// How numbers and times are written. The same as in the proxy's own web UI.
+// How numbers and times are written. The same as in a box's own web UI.
 
 /** Such as "1.3 GB". The space in it does not break. */
 export function bytes(count: number): string {
@@ -11,8 +11,6 @@ export function bytes(count: number): string {
   const number = unit && count < 9.95 ? count.toFixed(1).replace(".0", "") : Math.round(count);
   return `${number}\u00a0${units[unit]}`;
 }
-
-export const rate = (count: number) => `${bytes(count)}/s`;
 
 export function duration(seconds: number): string {
   seconds = Math.max(0, Math.round(seconds));
@@ -37,6 +35,3 @@ export const counted = (count: number, noun: string) => `${count} ${noun}${count
 
 export const withoutPort = (address: string) =>
   address.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-
-/** Stands for the user where a program used the proxy without logging in. */
-export const NO_LOGIN = "No login";

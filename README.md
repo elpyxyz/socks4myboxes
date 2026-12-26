@@ -14,7 +14,6 @@ The control center watches your boxes. On boxes that allow it, you can also
 - [Change things on a box](#change-things-on-a-box)
 - [Connectivity and security](#connectivity-and-security)
 - [Look after it](#look-after-it)
-- [Next to a single proxy](#next-to-a-single-proxy)
 - [Develop](#develop)
 
 ## Quick start
@@ -40,24 +39,26 @@ docker compose exec center python -m center password
 The second command asks for the password that you will log in with. Before that, nobody can log
 in.
 
-**2. Open it from your own machine.** The page is not open to the internet, so go through SSH
-the first time:
+**2. Open it from your own computer.** The page is not open to the internet, so go through SSH
+the first time. Run this on your computer, not on the server:
 
 ```sh
 ssh -L 8090:127.0.0.1:8090 you@your-server
 ```
 
-Leave that running, open <http://localhost:8090> and log in. Later you can use
-[WireGuard](#open-it-through-wireguard) instead, on a phone too.
+Leave that running, open <http://localhost:8090> and log in. You are in the right place if it is
+red and says **SOCKS4MyBOXES**, with **Control center** under it. The purple page that says
+SOCKS4MyBOX is the web UI of one box. Later you can use [WireGuard](#open-it-through-wireguard)
+instead of SSH, on a phone too.
 
-**3. Turn on the second factor** in **Settings**. From then on, logging in also takes a code from
+**3. Add a box.** Choose **Add box** at the top right of the first page, give the box a name and
+pick [how it connects](#how-a-box-connects). The page then shows one command to run on the box, in
+the folder of the proxy, and says when the box has joined. The command works once, for 15 minutes.
+It also gets the newest version of the proxy, or installs it if the box has none yet. If Docker
+needs `sudo` on the box, put `sudo` in front of `CONTROL_CENTER_HOST`.
+
+**4. Turn on the second factor** in **Settings**. From then on, logging in also takes a code from
 an app on your phone. Until it is on, the control center does not store who visited what.
-
-**4. Add a box.** Choose **Add box**, give it a name and pick
-[how it connects](#how-a-box-connects). The page then shows one command to run on the box, in the
-folder of the proxy, and says when the box has joined. The command works once, for 15 minutes. It
-also gets the newest version of the proxy, or installs it if the box has none yet. If Docker needs
-`sudo` on the box, put `sudo` in front of `CONTROL_CENTER_HOST`.
 
 ## What is on each page
 
@@ -242,25 +243,10 @@ Everything is in these volumes. Back them up, and treat the backups like passwor
 
 `.env.example` explains every setting. `docker compose up -d` applies what you change in `.env`.
 
-## Next to a single proxy
-
-The same dashboard also runs next to one proxy, without a control center. There it shows what that
-proxy is doing, closes its connections and manages its users. The proxy's settings stay in its own
-web UI, which the **Manage** button opens.
-
-Install SOCKS4MyBOX with Docker first, then:
-
-```sh
-docker compose -f compose.yaml up -d --build
-```
-
-Open <http://localhost:8089> and log in with the web UI's password. Only this machine can open it.
-`DASHBOARD_PORT` sets another port. To stop it, run `docker compose -f compose.yaml down`. The
-proxy keeps running.
-
 ## Develop
 
-Needs Node 26 and a running proxy, whose web UI at port 8088 answers the API calls.
+Needs Node 26 and a control center that runs on this machine, whose port 8090 answers the API
+calls.
 
 ```sh
 npm ci
@@ -278,18 +264,16 @@ Where things are:
 | | |
 | --- | --- |
 | `center/` | the control center's server: login, database, join codes, the gate where boxes join and report, the WireGuard network and the SSH login |
-| `src/api.ts` | the calls to the proxy or the control center, and what they answer |
-| `src/useProxy.ts` | asks one of them every second, and keeps the latest answer |
+| `src/api.ts` | the calls to the control center, and what it answers |
+| `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
 | `src/pages/` | the pages |
-| `src/sitemap.ts` | the lists of pages and what is on them, which the site map page shows |
-| `src/overview/` | the four cards of the overview |
-| `src/boxes/` | the control center's list of boxes, how each connects, and the dialogs |
-| `src/connections/` | the table of open connections |
-| `src/users/` | the list of users, and the dialogs that change it |
-| `src/settings/` | the dashboard's own settings: its password and the second factor |
+| `src/sitemap.ts` | the list of pages and what is on them, which the site map page shows |
+| `src/boxes/` | the list of boxes, how each connects, and the dialogs |
+| `src/users/` | a user of a box, and the dialogs that change one |
+| `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
-| `src/cloth.ts` | draws the knitted charts, as the web UI does |
+| `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so
 code exported from there fits in. The colors differ on purpose: the dashboard is red and a box's

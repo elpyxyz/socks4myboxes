@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-compose() { docker compose -f compose.center.yaml "$@"; }
+compose() { docker compose "$@"; }
 client=center-test-ssh
 port=${CENTER_SSH_PORT:-2222}
 inside() { docker exec -i "$client" "$@"; }

@@ -1,17 +1,23 @@
 import { useLayoutEffect, useState } from "react";
-import type { Day, State } from "../api";
+import type { Day } from "../api";
 import { drawCloth, type Traffic } from "../cloth";
 import { Card } from "../components/Card";
 import { Chart, Key, useCanvas } from "../components/Chart";
 import { DAYS, dayName, lastDays } from "../days";
 import { bytes, counted } from "../format";
 
+interface Props {
+  now: number;
+  /** Those that had any traffic, oldest first. */
+  known: Day[];
+}
+
 /** The traffic of each of the last 30 days. */
-export function Days({ state }: { state: Pick<State, "now" | "days"> }) {
+export function Days({ now, known }: Props) {
   const { canvas, size } = useCanvas();
   const [perStitch, setPerStitch] = useState(0);
   const [pointed, setPointed] = useState<number | null>(null); // an index in `days`
-  const days = lastDays(state);
+  const days = lastDays(now, known);
   const drawing = JSON.stringify(days); // to draw again only when a number has changed
 
   useLayoutEffect(() => {

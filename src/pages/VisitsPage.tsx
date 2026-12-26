@@ -16,10 +16,10 @@ import { useToast } from "../components/useToast";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
 import { nameOf, placeOf } from "../places";
-import type { Proxy } from "../useProxy";
+import type { Server } from "../useServer";
 
 interface Props {
-  proxy: Proxy;
+  server: Server;
   center: Center;
   box: Box;
   user: string;
@@ -30,7 +30,7 @@ const SIZES = [20, 50, 100];
 
 /** What one user of a box visited. Asked for once and not every second, as the server writes
     down every look. */
-export function VisitsPage({ proxy, center: { now, second_factor }, box, user }: Props) {
+export function VisitsPage({ server, center: { now, second_factor }, box, user }: Props) {
   const [answer, setAnswer] = useState<Visits>();
   const [size, setSize] = useState(20);
   /** For each page up to this one, the number of the visit it comes after. 0 is the first page. */
@@ -87,7 +87,7 @@ export function VisitsPage({ proxy, center: { now, second_factor }, box, user }:
   const connections = starts.length === 1 ? (answer?.connections ?? []) : [];
   const skipped = (starts.length - 1) * size;
   return (
-    <Page proxy={proxy} page="" toast={toast}>
+    <Page server={server} page="" toast={toast}>
       <Tray>
         <Card
           title={user ? `Visited sites of ${user}` : "Visited sites without a user"}

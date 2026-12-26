@@ -8,22 +8,13 @@ through WireGuard, so the login page is not open to the internet. **Proposed, no
 the [security rules](#security-rules) and how
 [user names and visited sites](#user-names-and-visited-sites) are handled.
 
-## From one proxy to many
-
-```mermaid
-flowchart LR
-    B1[Your browser] --> D1
-
-    subgraph now [Now: one machine]
-        D1[Dashboard] -->|private socket| P1[Proxy]
-    end
-```
+## How it fits together
 
 ```mermaid
 flowchart LR
     B2[Your browser] -->|WireGuard, login| C
 
-    subgraph later [Later: a rented server]
+    subgraph server [A rented server]
         C[Control center<br>dashboard + API + database]
     end
 
@@ -39,9 +30,9 @@ center never connects to a box, so boxes need no open port and work behind a hom
 
 | | Step | Result |
 | --- | --- | --- |
-| 1 | Login page on the proxy's existing API | done |
-| 2 | Overview, designed in Subframe first | done, for one box: this proxy |
-| 3 | Connections and users of this proxy | done; the proxy's own settings stay in its web UI |
+| 1 | Login page | done |
+| 2 | Overview, designed in Subframe first | done |
+| 3 | Connections and users of a single proxy | done, and removed again: a box's own web UI shows them, and the control center shows all boxes |
 | 4 | Control center server: own login, database, list of boxes, which join and report over HTTPS with keys and mutual TLS | done |
 | 5 | Agent in the proxy: join, report totals, renew the certificate | done, in socks4mybox |
 | 6 | WireGuard network on the rented server, for your browser and for boxes | done, in this repository, and so is the SSH login for boxes that cannot use it |

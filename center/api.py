@@ -1,8 +1,7 @@
 """The API of the dashboard: JSON over HTTP on a Unix socket.
 
 Caddy serves the page and passes /api/ on to this socket, as it does for the proxy's
-own web UI. The login and the answers work the same way there, so the dashboard has one
-login page for both.
+own web UI.
 """
 
 import asyncio
