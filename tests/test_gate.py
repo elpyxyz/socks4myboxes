@@ -1,6 +1,8 @@
 """What boxes connect to, over real TLS and with real certificates."""
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 import socket
@@ -14,7 +16,7 @@ from unittest import mock
 from center import authority
 from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
-from center.certificates import OpensslError
+from center.certificates import OpensslError, openssl
 from center.gate import Gate
 from center.records import Records, RecordsClient
 from center.store import Store
@@ -44,6 +46,23 @@ class Box:
         with open(self.file, "w") as file:
             file.write(certificate)
 
+    def renewal(self, request):
+        """What it asks for a new certificate with."""
+        return {"signed": sign(request, self.key, self.file)}
+
+
+def sign(text, key, certificate):
+    return openssl(
+        *("cms", "-sign", "-binary", "-nodetach", "-nosmimecap", "-outform", "PEM"),
+        *("-signer", certificate, "-inkey", key),
+        given=text,
+    )
+
+
+def prove(secret, request):
+    key = hashlib.sha256(secret.encode()).hexdigest()
+    return hmac.new(key.encode(), request.encode(), hashlib.sha256).hexdigest()
+
 
 class GateTest(unittest.IsolatedAsyncioTestCase):
     @classmethod
@@ -72,12 +91,14 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.gate.renew()
         self.port = self.gate.start("127.0.0.1", 0)
         self.addCleanup(self.gate.close)
+        self.names = {}  # of the boxes, by the secret in their code
         self.add("home", SECRET)
 
     def add(self, name, secret, seconds=CODE_SECONDS):
         now = time.time()
         box = self.store.add_box(name, "https", "", now)
         self.store.replace_code(box, hash_secret(secret), now + seconds)
+        self.names[secret] = f"box-{box}"
 
     async def connect(self, box=None, host="127.0.0.1"):
         """Checks the server as a box does."""
@@ -106,9 +127,12 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         return int(head.split()[1]), body
 
     async def join(self, box, secret=SECRET):
-        status, body = await self.ask(
-            "join", {"secret": secret, "request": box.request}
-        )
+        joining = {
+            "box": self.names.get(secret, "box-1"),
+            "request": box.request,
+            "proof": prove(secret, box.request),
+        }
+        status, body = await self.ask("join", joining)
         if status == 200:
             box.keep(json.loads(body)["certificate"])
         return status
@@ -271,7 +295,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     async def test_without_the_authority_boxes_still_report(self):
         await self.join(self.box)
         self.authority.close()
-        renewal = {"request": self.box.request}
+        renewal = self.box.renewal(self.box.request)
         with self.assertLogs("center.inside", "ERROR"):
             self.assertEqual((await self.ask("renew", renewal, self.box))[0], 503)
         self.assertEqual(await self.report(self.box), 200)
@@ -394,6 +418,50 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.join(self.other), 403)
         self.assertEqual(await self.join(self.box), 200)  # its answer may have got lost
         self.assertEqual(await self.report(self.box), 200)
+        self.assertEqual(self.store.boxes()[0]["code_expires"], 0)
+        with mock.patch(
+            "center.records.time.time", return_value=time.time() + CODE_SECONDS + 1
+        ):
+            self.assertEqual(await self.join(self.box), 403)
+
+    async def test_boxes_from_before_the_proofs_are_told_to_update(self):
+        old = {"secret": SECRET, "request": self.box.request}
+        with self.assertLogs("center.gate", "WARNING"):
+            self.assertEqual((await self.ask("join", old))[0], 400)
+        await self.join(self.box)
+        with self.assertLogs("center.gate", "WARNING"):
+            self.assertEqual((await self.ask("renew", old, self.box))[0], 400)
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_a_stranger_can_hold_only_so_many_connections(self):
+        def silent():
+            return asyncio.open_connection("127.0.0.1", self.port)
+
+        await self.join(self.box)
+        with (
+            mock.patch("center.gate.seen_address", lambda _: "192.0.2.7"),
+            mock.patch("center.gate.MOST_STRANGERS", 2),
+        ):
+            # A box does not count once it has shown its certificate.
+            _, known = await self.connect(self.box)
+            await asyncio.sleep(0.1)
+            held = [(await silent())[1] for _ in range(2)]
+            reader, turned_away = await silent()
+            async with asyncio.timeout(3):
+                self.assertEqual(await reader.read(), b"")
+            with mock.patch("center.gate.seen_address", lambda _: "192.0.2.8"):
+                self.assertEqual((await self.ask("ca"))[0], 200)
+            # Those whose address nobody can tell are not counted as one.
+            with mock.patch("center.gate.seen_address", lambda _: ""):
+                held += [(await silent())[1] for _ in range(3)]
+                self.assertEqual((await self.ask("ca"))[0], 200)
+            for writer in (known, turned_away, *held):
+                writer.close()
+            await asyncio.sleep(0.2)
+            self.assertEqual((await self.ask("ca"))[0], 200)
+        async with asyncio.timeout(3):
+            while self.gate._strangers:
+                await asyncio.sleep(0.05)
 
     async def test_wrong_and_old_codes(self):
         self.add("late", "l" * 43, seconds=-1)
@@ -408,14 +476,14 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.join(self.box)
         self.store.remove_box(self.store.boxes()[0]["id"])
         self.assertEqual(await self.report(self.box), 403)
-        renewal = {"request": self.box.request}
+        renewal = self.box.renewal(self.box.request)
         self.assertEqual((await self.ask("renew", renewal, self.box))[0], 403)
         self.assertEqual(await self.join(self.box), 403)
 
     async def test_renewing_ends_the_old_key_once_the_new_one_is_used(self):
         await self.join(self.box)
         status, body = await self.ask(
-            "renew", {"request": self.other.request}, self.box
+            "renew", self.box.renewal(self.other.request), self.box
         )
         self.assertEqual(status, 200)
         self.assertEqual(
@@ -467,8 +535,14 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.boxes()[0]["report"])
         broken = self.box.request.replace("MI", "MM", 1)
         for request in ("", "x", "-config /etc/passwd", self.box.request * 2, broken):
-            status, _ = await self.ask("renew", {"request": request}, self.box)
+            renewal = self.box.renewal(request)
+            with self.assertLogs("center.authority", "WARNING"):
+                status, _ = await self.ask("renew", renewal, self.box)
             self.assertEqual(status, 400, request)
+        for signed in ("", "x", self.box.request, "\ud800"):
+            with self.assertLogs("center.authority", "WARNING"):
+                status, _ = await self.ask("renew", {"signed": signed}, self.box)
+            self.assertEqual(status, 400, signed)
 
     async def test_the_authority_is_kept_and_its_key_private(self):
         again = Authority(self.folder, ADDRESSES)

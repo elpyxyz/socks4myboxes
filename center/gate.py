@@ -18,6 +18,7 @@ from http import HTTPStatus
 from .certificates import OpensslError, box_of, end_of, server_tls
 from .network import seen_address
 from .records import MAX_REPORT, RecordsClient
+from .throttle import network
 from .web import HTTPError, answer_one, json_object, text
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,9 @@ log = logging.getLogger(__name__)
 # At once, for everybody together. The memory in compose.yaml is enough for them and
 # for the largest report.
 PLACES = 200
+# Of those, for strangers from one address. Boxes do not count once they have shown their
+# certificate, so many can share an address.
+MOST_STRANGERS = 20
 HANDSHAKE_TIMEOUT = 10
 SHUTDOWN_TIMEOUT = 5
 # For a request without the certificate of a box, which is small.
@@ -54,6 +58,8 @@ class Gate:
         self._busy: set[int] = set()
         self._waiting = 0
         self._open: set[asyncio.Task] = set()
+        # Those of them that are not from a box, as far as we know, and their address.
+        self._strangers: dict[asyncio.Task, str] = {}
         self._accepting: asyncio.Task | None = None
 
     async def run(self, host: str, port: int) -> None:
@@ -101,7 +107,7 @@ class Gate:
             while True:
                 await self._places.acquire()
                 try:
-                    accepted, _ = await asyncio.get_running_loop().sock_accept(
+                    accepted, peer = await asyncio.get_running_loop().sock_accept(
                         listening
                     )
                 except OSError as error:
@@ -112,10 +118,26 @@ class Gate:
                 except asyncio.CancelledError:
                     self._places.release()
                     raise
+                # "" is for many, such as all who come through an SSH login.
+                address = network(seen_address(peer[0]))
+                if address and self._strangers_from(address) >= MOST_STRANGERS:
+                    accepted.close()
+                    self._places.release()
+                    await asyncio.sleep(
+                        0
+                    )  # or many of them keep everybody else waiting
+                    continue
                 answering = asyncio.create_task(self._answer(accepted))
+                self._strangers[answering] = address
                 self._open.add(answering)  # or Python may drop it halfway
                 answering.add_done_callback(self._open.discard)
                 answering.add_done_callback(lambda _: self._places.release())
+                answering.add_done_callback(
+                    lambda done: self._strangers.pop(done, None)
+                )
+
+    def _strangers_from(self, address: str) -> int:
+        return list(self._strangers.values()).count(address)
 
     async def _answer(self, accepted: socket.socket) -> None:
         loop = asyncio.get_running_loop()
@@ -149,6 +171,8 @@ class Gate:
                 known = await self._records.knows(*box)
             except HTTPError:
                 known = True  # maybe, but ``route`` asks them again and says so
+        if known:
+            self._strangers.pop(asyncio.current_task(), None)
         if not known:
             await answer_one(reader, writer, route, seconds=STRANGER_TIMEOUT)
         elif await self._is_busy(box[0]):
@@ -180,8 +204,10 @@ class Gate:
             return self._authority, None
         if (method, path) == ("POST", "/v1/join"):
             data = json_object(headers, body)
-            secret, request = text(data, "secret"), text(data, "request")
-            return {"certificate": await self._records.join(secret, request)}, None
+            if "proof" not in data:
+                raise _too_old()
+            said = (text(data, name) for name in ("box", "request", "proof"))
+            return {"certificate": await self._records.join(*said)}, None
 
         if not certified:
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Join first.")
@@ -193,8 +219,10 @@ class Gate:
             case "POST", "/v1/orders":
                 return {"orders": await self._orders(certified, reader)}, None
             case "POST", "/v1/renew":
-                request = text(json_object(headers, body), "request")
-                renewed = await self._records.renew(*certified, request)
+                data = json_object(headers, body)
+                if "signed" not in data:
+                    raise _too_old()
+                renewed = await self._records.renew(*certified, text(data, "signed"))
                 return {"certificate": renewed}, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
 
@@ -218,6 +246,12 @@ class Gate:
             return []
         finally:
             self._waiting -= 1
+
+
+def _too_old() -> HTTPError:
+    """For a box that would have us trust the gate."""
+    log.warning("a box needs an update before it can join or renew its certificate")
+    return HTTPError(HTTPStatus.BAD_REQUEST, "Update SOCKS4MyBOX on the box first.")
 
 
 async def _busy(*_request) -> tuple[dict, None]:

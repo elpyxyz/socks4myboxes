@@ -82,8 +82,8 @@ def _gateway() -> str:
                 if target == "00000000":
                     packed = bytes.fromhex(gateway)[::-1]
                     return str(ipaddress.IPv4Address(packed))
-    except (FileNotFoundError, ValueError):
-        pass  # not on Linux, as when the tests run elsewhere
+    except (OSError, ValueError):
+        pass  # such as not on Linux, as when the tests run elsewhere
     return ""
 
 

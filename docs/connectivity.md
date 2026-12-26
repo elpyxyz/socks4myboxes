@@ -62,7 +62,7 @@ sequenceDiagram
     B->>C: Who are you?
     C-->>B: My authority's certificate
     B->>B: Compare it with the join code, then make a private key
-    B->>C: The code's secret and a request for a certificate
+    B->>C: A request for a certificate, and proof of having the code
     C-->>B: A certificate for this box only, for 30 days
 
     Note over C,B: From now on, both show their certificate
@@ -74,12 +74,12 @@ sequenceDiagram
         C-->>B: Remove user bob
         B->>C: Report, and what came of the order
     end
-    B->>C: After 20 days: a new certificate, please
+    B->>C: After 20 days: a new certificate, please, signed with the old key
 ```
 
 | Step | Good to know |
 | --- | --- |
-| **Join code** | Works once, for 15 minutes. It holds the fingerprint of the control center and a secret. If the fingerprint does not match, the box stops before it sends the secret. |
+| **Join code** | Works once, for 15 minutes. It holds the fingerprint of the control center and a secret. If the fingerprint does not match, the box stops. It never sends the secret, only a proof of having it, which is good for its own key and no other. |
 | **Private key** | Is made on the box and never leaves it. |
 | **Report** | Totals, users, open connections and visited sites, or [only totals](../README.md#who-visited-what). Never passwords. |
 | **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](../README.md#change-things-on-a-box). |
@@ -93,22 +93,22 @@ The gate is the only part that can be open to the internet, so it has as little 
 | They could not | They still could |
 | --- | --- |
 | read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
-| read visited sites that are stored already | get certificates in the name of your boxes, and renew them until the box joins with a new code |
-| copy the key that signs certificates | pose as the control center, for up to 2 days after you got rid of them |
+| read visited sites that are stored already | shut boxes out |
+| get certificates in the name of boxes that prove who they are, or copy the key that signs them | pose as the control center, for up to 2 days after you got rid of them |
 | see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
-| use the database in any other way | shut boxes out |
-| give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](../README.md#change-things-on-a-box), such as adding a user. Update those |
+| use the database in any other way, or give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](../README.md#change-things-on-a-box), such as adding a user. Update those |
 
 To get rid of them:
 
 1. Run `docker compose stop gate`. The proxies go on working.
-2. Wait 2 days, until nobody can pose as the control center any more. They could catch a new code
-   otherwise, if they sit between a box and your server. If you cannot wait, make a new key as below.
+2. Wait 2 days. Until then they could pose as the control center and read reports, if they sit
+   between a box and your server. If you cannot wait, make a new key as below.
 3. Update to a version without the flaw that let them in: `./deploy/install.sh`. That also starts
    the gate again.
-4. Choose **New code** for every box and let it join again, which ends all certificates that were
-   made in its name.
+4. If a box cannot get in any more, choose **New code** and let it join again. Do that for every box
+   if the gate was from before boxes proved who they are (December 2026). It ends all certificates
+   that were made in their names.
 5. Check the users of every box that allowed orders. One that you removed could still be there, and on
    a box from before signed orders they could have added some.
 
@@ -120,6 +120,18 @@ you want to be sure, make a new one. All boxes then have to join again with a ne
 docker volume rm socks4myboxes-center_authority
 ./deploy/run.sh
 ```
+
+### If somebody floods the gate
+
+It takes 200 connections at once. Strangers get at most 20 of them from one address, and about 20
+seconds each. Boxes do not count once they have shown their certificate, so many can share an address.
+But somebody at the same address as a box, such as a user of its proxy, can take those 20 and keep
+that box out for as long. Somebody with many addresses can still delay reports. The proxies go on
+working, and the boxes send later what they could not. A firewall that lets in only the addresses of
+your boxes stops that too.
+
+The gate has to see where a connection comes from. For what comes over IPv6, the SSH login or a
+tunnel of yours, it cannot tell, so there is no limit per address.
 
 ## The four ways to get there
 
@@ -297,6 +309,9 @@ docker compose logs proxy | grep "control center"
 | `Connect call failed` with another address | nothing answers there, or the port is not 7443 | for HTTPS, [open port 7443](#https). For SSH, look at `systemctl status socks4mybox-ssh` on the box |
 | `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, `sudo wg show` on the box should show a `latest handshake` |
 | `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
+| `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/install.sh` |
+| `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](../README.md#look-after-it) |
+| `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New code** |
 | `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
 | `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CONTROL_CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
 | `refused /v1/report with status 403` | the box was removed | add it again |
