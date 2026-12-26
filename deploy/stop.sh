@@ -6,4 +6,5 @@ cd "$(dirname "$0")/.."
 . ./deploy/common.sh
 
 need_docker
+[ ! -e .env ] || need_env
 docker compose down --remove-orphans

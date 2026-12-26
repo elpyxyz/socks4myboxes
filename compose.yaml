@@ -1,6 +1,4 @@
 # The control center. To install or update it: ./deploy/install.sh
-#
-# compose.center.yaml is this same file, for a .env from when it had that name.
 
 name: socks4myboxes-center
 
@@ -126,6 +124,8 @@ services:
       test: ["CMD", "test", "-s", "/network/ssh_host.pub"]
     init: true
 
+  # The control center's own web page. The gate, the tunnel and the SSH login use its
+  # network, so nothing works without it.
   dashboard:
     <<: *hardened
     build: .

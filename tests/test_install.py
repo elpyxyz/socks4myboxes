@@ -116,11 +116,18 @@ class InstallTests(unittest.TestCase):
         self.assertIn("building old", self.install()[1])
 
     def test_keeps_an_env_file_that_is_there(self):
-        # From when the control center had a file of its own.
-        old = "COMPOSE_FILE=compose.center.yaml\nCENTER_HOST=control.example.com\n"
+        old = "# mine\nCENTER_HOST=control.example.com\nCOMPOSE_FILE=mine.yaml\n"
         self.env.write_text(old)
         self.assertEqual(self.install()[0], 3)
         self.assertEqual(self.env.read_text(), old)
+
+    def test_forgets_the_old_name_of_the_compose_file(self):
+        for end in ("\n", "\r\n"):
+            with self.subTest(end):
+                rest = "# mine\nCENTER_HOST=control.example.com\n"
+                self.env.write_text(f"COMPOSE_FILE=compose.center.yaml{end}{rest}")
+                self.assertEqual(self.install()[0], 3)
+                self.assertEqual(self.env.read_text(), rest)
 
     def test_takes_settings_from_the_environment(self):
         status, output = self.install(CENTER_HOST="control.example.com", CENTER_PORT="")
