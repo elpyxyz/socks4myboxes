@@ -71,8 +71,8 @@ Behind it are five containers, each with only the rights that it needs:
 
 | Container | What it does | What it can reach |
 | --- | --- | --- |
-| `dashboard` | serves the page, and passes your clicks on to `center` | the socket of `center` |
-| `center` | the login, the list of boxes and the database | no network at all |
+| `center` | the control center as you open it: serves the page, and passes your clicks on to `api` | the socket of `api` |
+| `api` | what is behind the page: the login, the list of boxes and the database | no network at all |
 | `gate` | where boxes join and report. Has the key that signs their certificates | the database |
 | `tunnel` | the WireGuard network | the settings of its own network |
 | `ssh` | the SSH login for boxes | the gate |
@@ -148,7 +148,7 @@ the others that do for a few seconds.
 2. On the server, let the device in:
 
    ```sh
-   docker compose exec center python -m center device add laptop '<its public key>'
+   docker compose exec api python -m center device add laptop '<its public key>'
    ```
 
 3. Add the lines that it prints to the tunnel, switch it on and open <http://10.77.0.1:8089>.
@@ -174,7 +174,7 @@ Run these on the server, in the folder of the control center, unless it says oth
 | It is the right control center | `docker compose exec gate openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
-| Who tried to log in | `docker compose logs center` | `wrong password from` and an address |
+| Who tried to log in | `docker compose logs api` | `wrong password from` and an address |
 | Which boxes joined or were refused | `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
@@ -194,7 +194,7 @@ the proxy says `control center: joined`, or what is wrong.
 - **Certificates** of boxes last 30 days, and boxes renew them by themselves. A box that was off
   for longer needs a new join code. Removing a box ends its access at once.
 - **Containers** run without the rights they do not need, on a file system that they cannot write
-  to. Only `gate` has the key that lets boxes in, and `center` has no network.
+  to. Only `gate` has the key that lets boxes in, and `api` has no network.
 
 ### Who visited what
 
@@ -222,14 +222,19 @@ country, the law may require it.
 | restart all of it | `./deploy/restart.sh` |
 | stop it, and keep everything | `./deploy/stop.sh` |
 | only build it, without starting anything | `./deploy/build.sh` |
-| set a new password, which logs out every browser | `docker compose exec center python -m center password` |
-| turn off the second factor after you lost the phone, which logs out every browser | `docker compose exec center python -m center second-factor off` |
+| set a new password, which logs out every browser | `docker compose exec api python -m center password` |
+| turn off the second factor after you lost the phone, which logs out every browser | `docker compose exec api python -m center second-factor off` |
 
 An update keeps `.env`, the password, the boxes and the rest of the data. If `git pull` fails,
 `install.sh` stops and leaves everything as it was. If you started the control center with
 `docker compose` before, just run `install.sh` in the same folder. It also takes the old name of
 the Compose file, `compose.center.yaml`, out of your `.env`. Commands with
 `-f compose.center.yaml` work without that part now.
+
+The page was a service called `dashboard` once, and is `center` now. What was `center` is `api`.
+Update with `install.sh` and not with `docker compose up`, which leaves the old container on the
+ports that the new one needs. In commands that you wrote down, `docker compose exec center` is now
+`docker compose exec api`.
 
 In a CI job or another script, `install.sh` asks nothing, and ends with a status other than 0 if
 something fails. Give it the settings in the environment, by their names in `.env.example`:

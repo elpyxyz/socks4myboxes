@@ -10,7 +10,7 @@ client=center-test-client
 inside() { docker exec -i "$client" "$@"; }
 image=$(compose images -q tunnel)
 remove_box() {
-    compose exec -T center python - <<'END'
+    compose exec -T api python - <<'END'
 from center.__main__ import DATABASE, HOSTS, NETWORK
 from center.network import Network
 from center.store import Store
@@ -23,7 +23,7 @@ END
 }
 clean_up() {
     docker rm -f "$client" >/dev/null 2>&1 || true
-    compose exec -T center python -m center device remove "test laptop" || true
+    compose exec -T api python -m center device remove "test laptop" || true
     remove_box || true
 }
 trap clean_up EXIT
@@ -62,7 +62,7 @@ inside ip link add wg0 type wireguard 2>/dev/null || inside wireguard-go wg0
 key=$(inside wg genkey)
 public=$(echo "$key" | inside wg pubkey)
 
-printed=$(compose exec -T center python -m center device add "test laptop" "$public")
+printed=$(compose exec -T api python -m center device add "test laptop" "$public")
 echo "$printed"
 value() { echo "$printed" | sed -n "s/^$1 = //p"; }
 add_server() {
@@ -81,12 +81,12 @@ connect 10.77.0.200
 ! reaches 7443 /v1/ca || fail "a device can pose as a box"
 connect "${address%/32}"
 
-compose exec -T center python -m center device remove "test laptop"
+compose exec -T api python -m center device remove "test laptop"
 sleep 2
 ! reaches 8089 / || fail "a removed device still reaches the dashboard"
 
 # The same key again, now as a box.
-compose exec -T center python - "$public" <<'END'
+compose exec -T api python - "$public" <<'END'
 import sys
 from center.__main__ import DATABASE, HOSTS, NETWORK
 from center.network import Network
@@ -95,7 +95,7 @@ store = Store(DATABASE)
 store.add_box("test box", "wireguard", sys.argv[1], 0, "test", 0)
 Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
 END
-host=$(compose exec -T center python - "$public" <<'END'
+host=$(compose exec -T api python - "$public" <<'END'
 import sys
 from center.__main__ import DATABASE
 from center.store import Store

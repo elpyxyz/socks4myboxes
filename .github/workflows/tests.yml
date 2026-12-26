@@ -48,7 +48,7 @@ jobs:
         run: sh tests/ssh.sh
       - name: Update as root, restart, stop and run, and keep the password
         run: |
-          docker compose exec -T center python - <<'END'
+          docker compose exec -T api python - <<'END'
           from center.__main__ import DATABASE
           from center.passwords import hash_password
           from center.store import Store

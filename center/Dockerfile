@@ -12,7 +12,7 @@ RUN useradd --no-create-home --uid 10001 center \
     && install -d -m 1777 /network
 ENTRYPOINT ["python", "-m", "center"]
 
-FROM base AS center
+FROM base AS api
 COPY center ./center
 # With a strict umask, only the owner may read the files of the checkout.
 RUN chmod -R a+rX center
