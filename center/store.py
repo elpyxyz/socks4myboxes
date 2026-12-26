@@ -267,46 +267,48 @@ class Store:
         rows = self._db.execute("SELECT key FROM boxes WHERE way = 'ssh' ORDER BY id")
         return [key for (key,) in rows]
 
-    def join(
+    def box_to_join(
         self, code_hash: str, request_hash: str, now: float
     ) -> tuple[int, int] | None:
-        """Use a join code. Return the box and the number of its new certificate.
+        """The box that a join code is for, and the number of its next certificate.
 
         A code is good for one request. The same one again is fine, as the first answer
         may have got lost: only the box has the key that belongs to it.
         """
+        box = self._db.execute(
+            "SELECT id, certificates + 1 FROM boxes WHERE code_hash = ? AND "
+            "(used_with = ? OR (used_with = '' AND code_expires > ?))",
+            (code_hash, request_hash, now),
+        ).fetchone()
+        return tuple(box) if box else None
+
+    def join(
+        self, code_hash: str, request_hash: str, now: float
+    ) -> tuple[int, int] | None:
+        """Use a join code, and return the same as ``box_to_join``."""
         with self._transaction() as db:
-            box = db.execute(
-                "SELECT id, used_with, code_expires, certificates FROM boxes "
-                "WHERE code_hash = ?",
-                (code_hash,),
-            ).fetchone()
-            if not box:
-                return None
-            number = box["certificates"] + 1
-            if not box["used_with"] and box["code_expires"] > now:
-                # Whoever was this box before is out.
+            joined = self.box_to_join(code_hash, request_hash, now)
+            if joined:
+                box, number = joined
+                # The first time, whoever was this box before is out.
                 db.execute(
-                    "UPDATE boxes SET used_with = ?, code_expires = 0, oldest = ? "
-                    "WHERE id = ?",
-                    (request_hash, number, box["id"]),
+                    "UPDATE boxes SET code_expires = 0, certificates = ?, used_with = ?, "
+                    "oldest = CASE used_with WHEN '' THEN ? ELSE oldest END WHERE id = ?",
+                    (number, request_hash, number, box),
                 )
-            elif box["used_with"] != request_hash:
-                return None
-            db.execute(
-                "UPDATE boxes SET certificates = ? WHERE id = ?", (number, box["id"])
-            )
-        return box["id"], number
+        return joined
 
     def may_come_in(self, box: int, number: int) -> bool:
         """Whether the box is still wanted. Its older certificates stop working."""
         # Asked for all the time, so without writing as long as nothing changes.
         if self._db.execute(
-            "SELECT 1 FROM boxes WHERE id = ? AND oldest = ?", (box, number)
+            "SELECT 1 FROM boxes WHERE id = ? AND oldest = ? AND certificates > 0",
+            (box, number),
         ).fetchone():
             return True
         changed = self._db.execute(
-            "UPDATE boxes SET oldest = ? WHERE id = ? AND oldest <= ?",
+            "UPDATE boxes SET oldest = ? "
+            "WHERE id = ? AND oldest <= ? AND certificates > 0",
             (number, box, number),
         )
         return changed.rowcount > 0

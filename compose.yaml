@@ -91,8 +91,8 @@ services:
           assert b" 200 " in s.recv(64)
     init: true
 
-  # Where boxes join and report. Only this part has the key that lets boxes in, and only
-  # this part can be open to the internet. So it cannot see the database, and must not.
+  # Where boxes join and report. Only this part can be open to the internet. So it cannot see
+  # the database and the key that lets boxes in, and must not.
   gate:
     <<: *hardened
     build: *server
@@ -101,14 +101,15 @@ services:
     mem_limit: 512m
     # The tunnel leads to both of them, so they share a network. See the ports of the center.
     network_mode: service:center
+    # It does not read them. But with other names, Docker starts it again, and it gets a
+    # certificate with those.
+    environment: *settings
     # Only so that its log does not start with an error. It would wait for them anyway.
     depends_on:
       records: { condition: service_healthy }
-    environment: *settings
     volumes:
       - records:/run/records:ro
-      - authority:/authority
-    # For making certificates.
+    # For its own key, which is a new one every day.
     tmpfs: [/tmp]
     healthcheck:
       <<: *often
@@ -118,11 +119,14 @@ services:
         - -c
         - |
           import ssl, urllib.request
-          urllib.request.urlopen(
-              "https://127.0.0.1:7443/v1/ca",
-              timeout=3,
-              context=ssl.create_default_context(cafile="/authority/ca.pem"),
-          )
+          def ask(context):
+              url = "https://127.0.0.1:7443/v1/ca"
+              return urllib.request.urlopen(url, timeout=2, context=context).read().decode()
+          context = ssl.create_default_context()
+          context.check_hostname = False
+          context.verify_mode = ssl.CERT_NONE
+          # Whether a box would take its certificate, or whether that is too old.
+          ask(ssl.create_default_context(cadata=ask(context)))
     init: true
 
   # Stores what boxes report, and answers the few questions of the gate. See center/records.py.
@@ -134,9 +138,12 @@ services:
     mem_limit: 1g
     # It listens on a socket only, and calls nobody.
     network_mode: none
+    depends_on:
+      authority: { condition: service_healthy }
     volumes:
       - data:/data
       - records:/run/records
+      - signing:/run/authority:ro
     healthcheck:
       <<: *often
       test:
@@ -148,6 +155,33 @@ services:
           s = socket.socket(socket.AF_UNIX)
           s.settimeout(3)
           s.connect("/run/records/records.sock")
+          s.sendall(b"GET /health HTTP/1.1\r\n\r\n")
+          assert b" 200 " in s.recv(64)
+    init: true
+
+  # Has the key that lets boxes in, and does nothing but sign. It listens on a socket only.
+  authority:
+    <<: *hardened
+    build: *server
+    command: authority
+    network_mode: none
+    environment: *settings
+    volumes:
+      - authority:/authority
+      - signing:/run/authority
+    # For making certificates.
+    tmpfs: [/tmp]
+    healthcheck:
+      <<: *often
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import socket
+          s = socket.socket(socket.AF_UNIX)
+          s.settimeout(3)
+          s.connect("/run/authority/authority.sock")
           s.sendall(b"GET /health HTTP/1.1\r\n\r\n")
           assert b" 200 " in s.recv(64)
     init: true
@@ -199,3 +233,4 @@ volumes:
   network: # who may connect over WireGuard and SSH, and the public keys of both
   api: # the socket between the page and the API
   records: # the socket between the gate and the records
+  signing: # the socket between the records and the authority

@@ -1,43 +1,50 @@
 """The certificate authority: it says which box is which, and that this is the server.
 
-It is used for nothing else. Python can use certificates but not make them, so the
-``openssl`` command does that. The folder has the authority's key, which can let any box
-in, so only the part that boxes connect to can see it (see compose.yaml).
+It does nothing else, and is a part of its own because of its key. Whoever has that can
+let any box in, and pose as the control center. So only this part can see it, and it has
+no network. It signs what the records ask for over a Unix socket. What the gate gets that
+way is a certificate for the server, with the names in the settings, and for few days.
 """
 
-import hashlib
+import asyncio
 import ipaddress
+import logging
 import os
 import re
 import secrets
-import ssl
-import subprocess
 import tempfile
+from http import HTTPStatus
 from pathlib import Path
 
+from .certificates import NEW_KEY, OpensslError, check_request, openssl
+from .inside import ask, serve
+from .web import HTTPError, number, read_json, refusing, text
+
+log = logging.getLogger(__name__)
+
 BOX_DAYS = 30
-# The server makes itself a new one every day.
-SERVER_DAYS = 30
+# The gate gets itself a new one every day. If somebody copies it from there, together with
+# its key, it is soon of no use.
+SERVER_DAYS = 2
 # Every box has to join again if the authority changes, so it stays for long.
 AUTHORITY_DAYS = 20 * 365
-OPENSSL_TIMEOUT = 10
-
-_NEW_KEY = ("-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1")
-_BOX = re.compile(r"box-(\d{1,18})-(\d{1,18})")
-
-
-class AuthorityError(Exception):
-    """openssl refused."""
 
 
 class Authority:
-    def __init__(self, folder: str) -> None:
-        """Use the authority in this folder, or make one if there is none yet."""
+    def __init__(self, folder: str, addresses: list[str]) -> None:
+        """Use the authority in this folder, or make one if there is none yet.
+
+        ``addresses`` are where boxes find the server.
+        """
+        self._names = ",".join(f"{_kind(address)}:{address}" for address in addresses)
         self._key = Path(folder) / "ca.key"
         self._certificate = Path(folder) / "ca.pem"
         if not self._certificate.exists():
             self._make()
         self.pem = self._certificate.read_text()
+        # One at a time, so that a box asking all the time cannot take up the machine.
+        self._signing = asyncio.Lock()
+        self._server: asyncio.Server | None = None
 
     def _make(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -48,8 +55,8 @@ class Authority:
                 "[ca]\nbasicConstraints=critical,CA:TRUE,pathlen:0\n"
                 "keyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n"
             )
-            made = _openssl(
-                *("req", "-new", "-x509", "-config", str(config), *_NEW_KEY),
+            made = openssl(
+                *("req", "-new", "-x509", "-config", str(config), *NEW_KEY),
                 *("-days", str(AUTHORITY_DAYS), "-keyout", str(self._key)),
             )
         self._key.chmod(0o600)
@@ -58,10 +65,38 @@ class Authority:
         new.write_text(made)
         os.replace(new, self._certificate)
 
-    @property
-    def fingerprint(self) -> str:
-        """What a join code has, so that the box can tell this control center."""
-        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.pem)).hexdigest()
+    async def start(self, path: str) -> None:
+        self._server = await serve(path, self._route)
+
+    def close(self) -> None:
+        self._server.close()
+
+    async def _route(
+        self, _method: str, path: str, _headers: dict[str, str], body: bytes
+    ) -> tuple[dict, None]:
+        if path == "/health":
+            return {}, None
+        if path == "/authority":
+            return {"authority": self.pem}, None
+        data = read_json(body)
+        with refusing():
+            request = check_request(text(data, "request"))
+        match path:
+            case "/box":
+                box, count = number(data, "box"), number(data, "number")
+                signing = self.sign_box, request, box, count
+            case "/server":
+                signing = self.sign_server, request
+            case _:
+                raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
+        try:
+            async with self._signing:
+                return {"certificate": await asyncio.to_thread(*signing)}, None
+        except OpensslError as error:
+            log.warning("signed nothing for %s: %s", path, error)
+            raise HTTPError(
+                HTTPStatus.BAD_REQUEST, "That certificate request does not work."
+            ) from None
 
     def sign_box(self, request: str, box: int, number: int) -> str:
         """Certify the key in ``request`` as this box's. Slow, so use a thread.
@@ -71,31 +106,9 @@ class Authority:
         """
         return self._sign(request, f"box-{box}-{number}", "clientAuth", BOX_DAYS)
 
-    def tls(self, addresses: list[str]) -> ssl.SSLContext:
-        """For a server that boxes find at these addresses. Slow, so use a thread."""
-        names = ",".join(f"{_kind(address)}:{address}" for address in addresses)
-        with tempfile.TemporaryDirectory() as folder:
-            key = Path(folder) / "server.key"
-            request = _openssl(
-                "req", "-new", "-subj", "/CN=x", *_NEW_KEY, "-keyout", str(key)
-            )
-            chain = Path(folder) / "server.pem"
-            chain.write_text(
-                self._sign(
-                    request,
-                    "server",
-                    "serverAuth",
-                    SERVER_DAYS,
-                    f"subjectAltName={names}",
-                )
-            )
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.minimum_version = ssl.TLSVersion.TLSv1_3
-            context.load_cert_chain(chain, key)
-        context.load_verify_locations(cadata=self.pem)
-        # Optional, as a box that joins has none yet. One that is wrong is refused here.
-        context.verify_mode = ssl.CERT_OPTIONAL
-        return context
+    def sign_server(self, request: str) -> str:
+        names = f"subjectAltName={self._names}"
+        return self._sign(request, "server", "serverAuth", SERVER_DAYS, names)
 
     def _sign(
         self, request: str, name: str, usage: str, days: int, more: str = ""
@@ -109,7 +122,7 @@ class Authority:
             )
             asked = Path(folder) / "request.pem"
             asked.write_text(request)
-            return _openssl(
+            return openssl(
                 *("x509", "-req", "-in", str(asked), "-sha256", "-days", str(days)),
                 *("-CA", str(self._certificate), "-CAkey", str(self._key)),
                 *("-set_serial", f"0x{secrets.token_hex(16)}", "-subj", f"/CN={name}"),
@@ -117,17 +130,25 @@ class Authority:
             )
 
 
-def box_of(certificate: dict | None) -> tuple[int, int] | None:
-    """Which box a certificate is for, and its number, once TLS has checked it."""
-    for ((kind, value),) in (certificate or {}).get("subject", ()):
-        if kind == "commonName" and (match := _BOX.fullmatch(value)):
-            return int(match[1]), int(match[2])
-    return None
+class AuthorityClient:
+    """The side of the records. Everything here can raise HTTPError."""
 
+    def __init__(self, path: str) -> None:
+        self._path = path
 
-def end_of(certificate: dict) -> int:
-    """When it runs out."""
-    return ssl.cert_time_to_seconds(certificate["notAfter"])
+    async def pem(self) -> str:
+        """The authority's own certificate, which is public."""
+        return (await self._ask("authority"))["authority"]
+
+    async def sign_box(self, request: str, box: int, number: int) -> str:
+        answer = await self._ask("box", request=request, box=box, number=number)
+        return answer["certificate"]
+
+    async def sign_server(self, request: str) -> str:
+        return (await self._ask("server", request=request))["certificate"]
+
+    async def _ask(self, what: str, **said: str | int) -> dict:
+        return await ask(self._path, "authority", what, **said)
 
 
 def _kind(address: str) -> str:
@@ -141,20 +162,3 @@ def _kind(address: str) -> str:
                 f"“{address}” is neither a domain nor an IP address."
             ) from None
         return "DNS"
-
-
-def _openssl(*arguments: str) -> str:
-    try:
-        done = subprocess.run(
-            ["openssl", *arguments],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=OPENSSL_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        raise AuthorityError("openssl did not finish") from None
-    if done.returncode:
-        reason = done.stderr.strip().partition("\n")[0]
-        raise AuthorityError(f"openssl {arguments[0]} failed: {reason}")
-    return done.stdout

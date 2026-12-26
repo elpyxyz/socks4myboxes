@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -11,13 +12,15 @@ import unittest
 from unittest import mock
 
 from center import authority
-from center.authority import Authority
+from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
+from center.certificates import OpensslError
 from center.gate import Gate
 from center.records import Records, RecordsClient
 from center.store import Store
 
 SECRET = "s" * 43
+ADDRESSES = ["control.example.com", "127.0.0.1"]
 REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
@@ -48,7 +51,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.folder = folder.name
-        cls.authority = Authority(cls.folder)
+        cls.authority = Authority(cls.folder, ADDRESSES)
         cls.box, cls.other = Box(cls.folder, "box"), Box(cls.folder, "other")
 
     async def asyncSetUp(self):
@@ -56,17 +59,18 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         self.store = Store(os.path.join(folder.name, "center.db"))
         self.addCleanup(self.store.close)
-        # As in compose.yaml: the gate has only this socket, and not the database.
+        # As in compose.yaml: the gate has only the socket of the records, which have the
+        # database and the socket of the authority, which has the key.
+        self.signing = os.path.join(folder.name, "authority.sock")
+        await self.authority.start(self.signing)
+        self.addCleanup(self.authority.close)
         self.socket = os.path.join(folder.name, "records.sock")
-        self.records = Records(self.store)
+        self.records = Records(self.store, AuthorityClient(self.signing))
         await self.records.start(self.socket)
         self.addCleanup(self.records.close)
-        self.gate = Gate(
-            RecordsClient(self.socket),
-            self.authority,
-            ["control.example.com", "127.0.0.1"],
-        )
-        self.port = await self.gate.start("127.0.0.1", 0)
+        self.gate = Gate(RecordsClient(self.socket))
+        await self.gate.renew()
+        self.port = self.gate.start("127.0.0.1", 0)
         self.addCleanup(self.gate.close)
         self.add("home", SECRET)
 
@@ -255,13 +259,73 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     async def test_without_the_records_boxes_are_told_to_come_back(self):
         await self.join(self.box)
         self.records.close()
-        with self.assertLogs("center.records", "ERROR"):
+        with self.assertLogs("center.inside", "ERROR"):
             self.assertEqual(await self.report(self.box), 503)
             self.assertEqual(await self.report(self.box, more="x" * 60_000), 503)
             self.assertEqual(await self.join(self.other), 503)
         self.assertEqual((await self.ask("ca"))[0], 200)
         await self.records.start(self.socket)
         self.assertEqual(await self.report(self.box), 200)
+
+    async def test_without_the_authority_boxes_still_report(self):
+        await self.join(self.box)
+        self.authority.close()
+        renewal = {"request": self.box.request}
+        with self.assertLogs("center.inside", "ERROR"):
+            self.assertEqual((await self.ask("renew", renewal, self.box))[0], 503)
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_a_code_is_not_used_up_without_a_certificate(self):
+        self.authority.close()
+        with self.assertLogs("center.inside", "ERROR"):
+            self.assertEqual(await self.join(self.other), 503)
+        await self.authority.start(self.signing)
+        # In the form of a request, but openssl refuses it.
+        head, _, tail = self.box.request.partition("\n")
+        self.other.request, real = f"{head}\nAAAA{tail}", self.other.request
+        try:
+            with self.assertLogs("center.authority", "WARNING"):
+                self.assertEqual(await self.join(self.other), 400)
+        finally:
+            self.other.request = real
+        # The box started again meanwhile, so it has another key.
+        self.assertEqual(await self.join(self.box), 200)
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_the_gate_keeps_its_certificate_until_it_gets_a_new_one(self):
+        with (
+            mock.patch("center.gate.NEW_CERTIFICATE_SECONDS", 0.1),
+            mock.patch("center.gate.CHECK_SECONDS", 0.1),
+        ):
+            self.gate.close()
+            with socket.create_server(("127.0.0.1", 0)) as free:
+                self.port = free.getsockname()[1]
+            running = asyncio.create_task(self.gate.run("127.0.0.1", self.port))
+            self.addCleanup(running.cancel)
+            await asyncio.sleep(0.5)
+            first = await self.serial_number()
+            await asyncio.sleep(0.5)
+            self.assertNotEqual(await self.serial_number(), first)
+            self.records.close()
+            with self.assertLogs("center", "ERROR"):
+                await asyncio.sleep(0.5)
+                kept = await self.serial_number()
+                await asyncio.sleep(0.5)
+                self.assertEqual(await self.serial_number(), kept)
+                # openssl can fail too, or there is no room for its files.
+                for error in (OpensslError("no"), OSError("no"), ssl.SSLError("no")):
+                    with mock.patch("center.gate.server_tls", side_effect=error):
+                        await asyncio.sleep(0.2)
+                self.assertFalse(running.done())
+            await self.records.start(self.socket)
+            await asyncio.sleep(0.5)
+            self.assertNotEqual(await self.serial_number(), kept)
+
+    async def serial_number(self):
+        """Of the certificate that the gate shows."""
+        _, writer = await self.connect()
+        writer.close()
+        return writer.get_extra_info("peercert")["serialNumber"]
 
     async def test_strangers_cannot_send_much(self):
         status, _ = await self.ask("join", {"secret": "x" * 20_000})
@@ -289,8 +353,9 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_silent_strangers_take_up_only_so_many_places(self):
         with mock.patch("center.gate.PLACES", 2, create=True):
-            gate = Gate(RecordsClient(self.socket), self.authority, ["127.0.0.1"])
-        self.port = await gate.start("127.0.0.1", 0)
+            gate = Gate(RecordsClient(self.socket))
+        await gate.renew()
+        self.port = gate.start("127.0.0.1", 0)
         self.addCleanup(gate.close)
         silent = [
             await asyncio.open_connection("127.0.0.1", self.port) for _ in range(2)
@@ -370,7 +435,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_certificates_from_elsewhere_and_expired_ones_are_refused(self):
         with tempfile.TemporaryDirectory() as folder:
-            self.box.keep(Authority(folder).sign_box(self.box.request, 1, 1))
+            self.box.keep(Authority(folder, ADDRESSES).sign_box(self.box.request, 1, 1))
         with self.assertRaises((ssl.SSLError, ConnectionError, IndexError)):
             await self.report(self.box)
         with mock.patch.object(authority, "BOX_DAYS", 0):
@@ -405,15 +470,15 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 400, request)
 
     async def test_the_authority_is_kept_and_its_key_private(self):
-        again = Authority(self.folder)
-        self.assertEqual(again.fingerprint, self.authority.fingerprint)
+        again = Authority(self.folder, ADDRESSES)
+        self.assertEqual(again.pem, self.authority.pem)
         mode = os.stat(os.path.join(self.folder, "ca.key")).st_mode
         self.assertEqual(mode & 0o777, 0o600)
 
     async def test_only_names_and_addresses_get_into_the_certificate(self):
         for wrong in ("a b", "x,IP:1.2.3.4", "a\nb", ""):
             with self.assertRaises(ValueError):
-                self.authority.tls([wrong])
+                Authority(self.folder, [wrong])
 
 
 def without(report, name):
