@@ -1,0 +1,109 @@
+# shellcheck shell=sh
+# What the scripts in this folder share. They run in the main folder.
+
+PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
+
+fail() {
+    echo "$(basename "$0"): $*" >&2
+    exit 1
+}
+
+# Whether $1 as a whole matches the pattern $2.
+matches() {
+    [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | LC_ALL=C grep -Eqx "$2"
+}
+
+need_docker() {
+    command -v docker >/dev/null ||
+        fail "Docker is not installed. See https://docs.docker.com/engine/install/"
+    docker compose version >/dev/null 2>&1 ||
+        fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
+    docker info >/dev/null 2>&1 ||
+        fail "cannot reach Docker. Start it. Or, if your user may not use it, put sudo in front of
+the whole command, also before any settings: sudo CENTER_PORT=8091 ./deploy/install.sh"
+}
+
+need_env() {
+    [ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
+    [ -r .env ] && [ -w .env ] || fail "your user may not change .env. Run this script with sudo."
+}
+
+# The value of $1 in .env as Compose reads it: the last one, without quotes or comment.
+value_now() {
+    value=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env |
+        tail -n 1 | tr -d '\r')
+    case $value in
+    \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
+    \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
+    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
+    esac
+}
+
+# Whether $1 can be CENTER_HOST: a name or an address, without https:// or a port. What
+# has a $ may stand for something else, which only Compose knows.
+is_host() {
+    case $1 in
+    '' | *'$'*) return ;;
+    esac
+    matches "$1" '[A-Za-z0-9._-]+|[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*'
+}
+
+# End before anything restarts if boxes and devices could not use CENTER_HOST.
+check_host() {
+    is_host "${CENTER_HOST:-$(value_now CENTER_HOST)}" ||
+        fail "CENTER_HOST has to be a name or an address only, such as control.example.com,
+without https:// or a port. Nothing was started or stopped."
+}
+
+# Write $1 to .env, in place, so that it keeps its owner and permissions.
+write_env() {
+    printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
+}
+
+# Set $1 to $2 in .env, on the line where it is or on a new one.
+set_value() {
+    text=$(NAME=$1 VALUE=$2 awk '
+        BEGIN { name = ENVIRON["NAME"]; line = name "=" ENVIRON["VALUE"] }
+        $0 ~ "^[ \t]*(export[ \t]+)?" name "[ \t]*=" { if (!done++) print line; next }
+        { print }
+        END { if (!done) print line }' .env) && [ -n "$text" ] && write_env "$text"
+}
+
+# Put the settings that are in the environment in .env, where later runs find them.
+# Compose would otherwise use them for this run only. An empty one counts as not set,
+# because that is what many CI systems make of a missing variable.
+take_environment() {
+    taken=
+    for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.example); do
+        eval "value=\${$name:-}"
+        if [ -z "$value" ]; then
+            unset "$name"
+            continue
+        fi
+        case $value in
+        *"'"* | *"
+"*) fail "$name cannot have a ' or a line break" ;;
+        *[!A-Za-z0-9.,:/_-]*) value="'$value'" ;; # Compose changes nothing between these
+        esac
+        set_value "$name" "$value" || fail "could not write .env"
+        taken="$taken $name"
+    done
+    [ -z "$taken" ] || echo "Put these from the environment in .env:$taken"
+}
+
+# Start what is not running or has changed. Always all containers: most of them share the
+# network of the dashboard's, and would lose it if only that one was replaced.
+# --remove-orphans stops containers that older versions had and this one does not.
+start() {
+    docker compose up -d --wait --wait-timeout 180 --remove-orphans "$@"
+}
+
+# End because the containers did not start. A CI job's machine may be gone before
+# somebody can look at the logs, so show them there.
+start_failed() {
+    if [ ! -t 1 ]; then
+        docker compose ps -a >&2 || true
+        docker compose logs --no-color --tail 50 >&2 || true
+    fi
+    fail "the $1 failed. The reason is above, or in: docker compose logs"
+}

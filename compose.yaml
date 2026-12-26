@@ -1,7 +1,4 @@
-# The control center:
-#
-#   docker compose up -d --build
-#   docker compose exec center python -m center password
+# The control center. To install or update it: ./deploy/install.sh
 #
 # compose.center.yaml is this same file, for a .env from when it had that name.
 

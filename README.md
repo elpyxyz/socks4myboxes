@@ -26,18 +26,11 @@ center needs no domain and no proxy on that server.
 ```sh
 git clone https://github.com/elpyxyz/socks4myboxes.git
 cd socks4myboxes
-cp .env.example .env
+./deploy/install.sh
 ```
 
-Open `.env` and set `CENTER_HOST` to the server's name or public address. Then:
-
-```sh
-docker compose up -d --build
-docker compose exec center python -m center password
-```
-
-The second command asks for the password that you will log in with. Before that, nobody can log
-in.
+It asks for the server's name or public address and for the password that you will log in with,
+and starts everything. If Docker needs `sudo` on the server, put `sudo` in front.
 
 **2. Open it from your own computer.** The page is not open to the internet, so go through SSH
 the first time. Run this on your computer, not on the server:
@@ -133,7 +126,7 @@ and both sides show each other a certificate.
 
 | Way | Pick it if | On the server |
 | --- | --- | --- |
-| **HTTPS** | you want the least to set up | set `CENTER_BOXES_BIND=0.0.0.0` in `.env`, run `docker compose up -d`, and open TCP port 7443 |
+| **HTTPS** | you want the least to set up | set `CENTER_BOXES_BIND=0.0.0.0` in `.env`, run `./deploy/run.sh`, and open TCP port 7443 |
 | **WireGuard** | you want port 7443 closed to the internet | nothing more |
 | **SSH** | the box can only get out over SSH | open TCP port 2222 |
 | **My own SSH tunnel** | you already keep one running from the box | nothing more |
@@ -224,10 +217,31 @@ country, the law may require it.
 
 | To | Run |
 | --- | --- |
-| update it | `git pull && docker compose up -d --build` |
-| stop it, and keep everything | `docker compose down` |
+| update it | `./deploy/install.sh` |
+| apply what you changed in `.env` | `./deploy/run.sh` |
+| restart all of it | `./deploy/restart.sh` |
+| stop it, and keep everything | `./deploy/stop.sh` |
+| only build it, without starting anything | `./deploy/build.sh` |
 | set a new password, which logs out every browser | `docker compose exec center python -m center password` |
 | turn off the second factor after you lost the phone, which logs out every browser | `docker compose exec center python -m center second-factor off` |
+
+An update keeps `.env`, the password, the boxes and the rest of the data. If `git pull` fails,
+`install.sh` stops and leaves everything as it was. If you started the control center with
+`docker compose` before, just run `install.sh` in the same folder.
+
+In a CI job or another script, `install.sh` asks nothing, and ends with a status other than 0 if
+something fails. Give it the settings in the environment, by their names in `.env.example`:
+
+```sh
+CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
+```
+
+- `--without-pull` installs the version that the job checked out, not a newer one.
+- The settings go into `.env` and replace what is there. Empty ones are ignored.
+- Many CI systems empty the folder before each job, and `.env` goes with it. Then give every
+  setting that is not at its default each time.
+- The password is not a setting. Set it once on the server, with the command in the table.
+- Let only one job at a time install on the same server.
 
 If the codes from your phone are refused, check the time on the phone and on the server. Both have
 to be right.
@@ -241,7 +255,7 @@ Everything is in these volumes. Back them up, and treat the backups like passwor
 | `socks4myboxes-center_tunnel` | the private key of the WireGuard network | every device and box needs the new public key |
 | `socks4myboxes-center_ssh` | the private key of the SSH login | boxes that use SSH need the new public key |
 
-`.env.example` explains every setting. `docker compose up -d` applies what you change in `.env`.
+`.env.example` explains every setting.
 
 ## Develop
 
@@ -264,6 +278,7 @@ Where things are:
 | | |
 | --- | --- |
 | `center/` | the control center's server: login, database, join codes, the gate where boxes join and report, the WireGuard network and the SSH login |
+| `deploy/` | the scripts that install, start and stop it |
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |

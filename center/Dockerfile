@@ -14,6 +14,8 @@ ENTRYPOINT ["python", "-m", "center"]
 
 FROM base AS center
 COPY center ./center
+# With a strict umask, only the owner may read the files of the checkout.
+RUN chmod -R a+rX center
 USER center
 
 FROM base AS tunnel
@@ -31,5 +33,6 @@ RUN apt-get update \
     && useradd --no-create-home --uid 10002 --shell /usr/sbin/nologin boxes \
     && install -d -o boxes -m 700 /ssh
 COPY center ./center
+RUN chmod -R a+rX center
 # sshd without root can log in nobody but its own user.
 USER boxes
