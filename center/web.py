@@ -109,6 +109,10 @@ def json_object(headers: dict[str, str], body: bytes) -> dict:
     # cannot act through a logged-in browser.
     if headers.get("content-type") != "application/json":
         raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
+    return read_json(body)
+
+
+def read_json(body: bytes) -> dict:
     try:
         data = json.loads(body)
     except (ValueError, RecursionError):

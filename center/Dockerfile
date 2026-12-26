@@ -8,6 +8,7 @@ WORKDIR /app
 RUN useradd --no-create-home --uid 10001 center \
     && install -d -o center -m 700 /data /authority \
     && install -d -o center -m 755 /run/center \
+    && install -d -o center -m 700 /run/records \
     && install -d -m 700 /tunnel \
     && install -d -m 1777 /network
 ENTRYPOINT ["python", "-m", "center"]

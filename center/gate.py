@@ -1,8 +1,8 @@
 """What boxes connect to: they join here, report, and get new certificates.
 
 It is the only part of the control center that can be open to the internet. The website
-and its login are not here. The box's side, and the rules for this one, are in
-docs/control-center.md of the socks4mybox repository.
+and its login are not here, and neither is the database: see records.py. The box's side,
+and the rules for this one, are in docs/control-center.md of the socks4mybox repository.
 """
 
 import asyncio
@@ -16,12 +16,10 @@ import time
 from http import HTTPStatus
 
 from .authority import Authority, AuthorityError, box_of, end_of
-from .boxes import check_report, hash_secret
-from .details import check_details
+from .boxes import hash_secret
 from .network import seen_address
-from .orders import check_done
-from .store import Store
-from .web import HTTPError, answer_one, json_object, refusing, text
+from .records import MAX_REPORT, RecordsClient
+from .web import HTTPError, answer_one, json_object, text
 
 log = logging.getLogger(__name__)
 
@@ -32,8 +30,6 @@ HANDSHAKE_TIMEOUT = 10
 SHUTDOWN_TIMEOUT = 5
 # For a request without the certificate of a box, which is small.
 STRANGER_TIMEOUT = 10
-# Of a report. Strangers cannot send as much.
-MAX_REPORT = 16 * 1024 * 1024
 # A box that asks for orders waits this long for one, so that it gets them at once. Not all
 # places are for those who wait: the other boxes get their answer right away.
 WAIT_SECONDS = 25
@@ -51,9 +47,9 @@ _REQUEST = re.compile(
 
 class Gate:
     def __init__(
-        self, store: Store, authority: Authority, addresses: list[str]
+        self, records: RecordsClient, authority: Authority, addresses: list[str]
     ) -> None:
-        self._store = store
+        self._records = records
         self._authority = authority
         self._addresses = addresses
         # One at a time, so that a box asking all the time cannot take up the machine.
@@ -130,10 +126,16 @@ class Gate:
         certificate = writer.get_extra_info("peercert")
         box = box_of(certificate)
         address, *_ = writer.get_extra_info("peername")
-        connection = (seen_address(address), end_of(certificate)) if box else ("", 0.0)
+        connection = (seen_address(address), end_of(certificate)) if box else ("", 0)
         route = functools.partial(self._route, box, connection, reader)
         # A certificate outlives the removal of its box, so it is not enough.
-        if not box or not self._store.may_come_in(*box):
+        known = False
+        if box:
+            try:
+                known = await self._records.knows(*box)
+            except HTTPError:
+                known = True  # maybe, but ``route`` asks them again and says so
+        if not known:
             await answer_one(reader, writer, route, seconds=STRANGER_TIMEOUT)
         elif await self._is_busy(box[0]):
             await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
@@ -153,7 +155,7 @@ class Gate:
     async def _route(
         self,
         certified: tuple[int, int] | None,
-        connection: tuple[str, float],
+        connection: tuple[str, int],
         reader: asyncio.StreamReader,
         method: str,
         path: str,
@@ -167,37 +169,36 @@ class Gate:
 
         if not certified:
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Join first.")
-        box, number = certified
-        if not self._store.may_come_in(box, number):
-            raise HTTPError(HTTPStatus.FORBIDDEN, "This box has been removed.")
-
+        # The records refuse each of these if the box has been removed.
         match method, path:
             case "POST", "/v1/report":
-                data = json_object(headers, body)
-                with refusing():
-                    report = check_report(data)
-                self._store.save_report(box, time.time(), report, check_details(data))
-                self._store.save_connection(box, *connection)
-                self._store.finish_orders(box, check_done(data))
+                await self._records.save_report(*certified, *connection, body)
                 return {}, None
             case "POST", "/v1/orders":
-                return {"orders": await self._orders(box, reader)}, None
+                return {"orders": await self._orders(certified, reader)}, None
             case "POST", "/v1/renew":
                 request = _request(json_object(headers, body))
-                answer = await self._certify(request, box, self._store.count_up(box))
+                box, _ = certified
+                number = await self._records.new_certificate(*certified)
+                answer = await self._certify(request, box, number)
                 log.info("box %d has a new certificate", box)
                 return answer, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
 
-    async def _orders(self, box: int, reader: asyncio.StreamReader) -> list[dict]:
-        """Wait for some. They are not taken if the box has hung up meanwhile."""
+    async def _orders(
+        self, certified: tuple[int, int], reader: asyncio.StreamReader
+    ) -> list[dict]:
+        """Wait for some. They are not taken if the box has hung up meanwhile.
+
+        If it does so just as they are taken, they are lost: better never than twice.
+        """
         until = time.monotonic() + WAIT_SECONDS
         if self._waiting >= MOST_WAITING:
             until = 0
         self._waiting += 1
         try:
             while not reader.at_eof():
-                orders = self._store.take_orders(box, time.time())
+                orders = await self._records.take_orders(*certified)
                 if orders or time.monotonic() > until:
                     return orders
                 await asyncio.sleep(LOOK_SECONDS)
@@ -207,8 +208,8 @@ class Gate:
 
     async def _join(self, data: dict) -> dict:
         request = _request(data)
-        joined = self._store.join(
-            hash_secret(text(data, "secret")), hash_secret(request), time.time()
+        joined = await self._records.join(
+            hash_secret(text(data, "secret")), hash_secret(request)
         )
         if not joined:
             log.warning("refused a join code")

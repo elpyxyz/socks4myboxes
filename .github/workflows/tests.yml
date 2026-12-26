@@ -42,6 +42,15 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/health)" = 200
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/state)" = 401
           curl -sS -H 'Content-Type: application/json' -d '{"password":""}' http://127.0.0.1:8090/api/login | grep 'No password is set yet'
+      - name: The gate cannot see the database, and what can see it has no network
+        run: |
+          docker compose exec -T api test -s /data/center.db
+          docker compose exec -T gate test -S /run/records/records.sock
+          mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$(docker compose ps -q gate)")
+          test "$(echo $mounts | tr ' ' '\n' | sort | xargs)" = '/authority /run/records'
+          for service in api records; do
+            test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$(docker compose ps -q $service)")" = none
+          done
       - name: Devices and boxes reach what they should through WireGuard, and nothing else
         run: sh tests/wireguard.sh
       - name: Boxes reach the gate over SSH, and nothing else

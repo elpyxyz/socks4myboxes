@@ -300,6 +300,11 @@ class Store:
 
     def may_come_in(self, box: int, number: int) -> bool:
         """Whether the box is still wanted. Its older certificates stop working."""
+        # Asked for all the time, so without writing as long as nothing changes.
+        if self._db.execute(
+            "SELECT 1 FROM boxes WHERE id = ? AND oldest = ?", (box, number)
+        ).fetchone():
+            return True
         changed = self._db.execute(
             "UPDATE boxes SET oldest = ? WHERE id = ? AND oldest <= ?",
             (number, box, number),

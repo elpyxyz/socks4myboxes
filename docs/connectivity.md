@@ -14,6 +14,7 @@ flowchart LR
     end
     subgraph server [Control center]
         G["gate<br>port 7443"]
+        R["records"]
         D[("database")]
         A["api"]
         C["center<br>the page"]
@@ -21,7 +22,8 @@ flowchart LR
     Y["Your browser"]
 
     P -->|"HTTPS, on its own or inside<br>WireGuard or SSH"| G
-    G --> D
+    G -->|"a few fixed questions"| R
+    R --> D
     A --> D
     C --> A
     Y -->|"WireGuard or SSH"| C
@@ -32,8 +34,10 @@ The arrows show who opens the connection. The box and your browser never use the
 - The **agent** is the part of the proxy that talks to the control center. It is off until you give
   it an address and a join code.
 - The **gate** is all that a box can reach: no login page, no API, no other box.
-- The gate and the API share only the database. When you click **Disconnect**, the API leaves an
-  order there, and the box picks it up at the gate.
+- The gate cannot see the database. It passes reports on to **records**, which has no network, checks
+  them again and stores them.
+- When you click **Disconnect**, the API leaves an order in the database. The box asks for it at the
+  gate, and the gate asks the records.
 
 ## What happens, step by step
 
@@ -74,6 +78,30 @@ sequenceDiagram
 | **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](../README.md#change-things-on-a-box). |
 | **Outage** | The proxy goes on working. The box tries again after about 2 minutes, then 4, then 8, and from then on every 15. It sends what it missed, up to the latest 10,000 events. |
 | **Removing a box** | Ends its access at once, although its certificate is still valid. |
+
+### If somebody takes over the gate
+
+The gate is the only part that can be open to the internet, so it has as little as possible:
+
+| They could not | They still could |
+| --- | --- |
+| read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
+| read visited sites that are stored already | copy the key that signs certificates, and pose as a box or as the control center |
+| see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy |
+| get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
+| use the database in any other way | give orders to the boxes that [allow them](../README.md#change-things-on-a-box), such as adding a user, and shut boxes out |
+
+To get rid of them, update to a version without the flaw that let them in. Then replace the key that
+signs certificates:
+
+```sh
+./deploy/stop.sh
+docker volume rm socks4myboxes-center_authority
+./deploy/run.sh
+```
+
+After that, choose **New code** for every box and let it join again. If a box allowed orders, check
+its users too.
 
 ## The four ways to get there
 
@@ -260,7 +288,7 @@ Then ask the control center, in its folder:
 
 | Command | What you should see |
 | --- | --- |
-| `docker compose ps` | five containers, all `healthy` |
+| `docker compose ps` | six containers, all `healthy` |
 | `docker compose port center 7443` | where the gate listens. `127.0.0.1` is right for WireGuard and SSH, but not for HTTPS |
 | `docker compose logs gate` | `box 1 joined`, or `refused a join code` |
 | `docker compose exec tunnel wg show` | for WireGuard, a `latest handshake` for the box |
