@@ -92,18 +92,21 @@ services:
     init: true
 
   # Where boxes join and report. Only this part has the key that lets boxes in, and only
-  # this part can be open to the internet.
+  # this part can be open to the internet. So it cannot see the database, and must not.
   gate:
     <<: *hardened
     build: *server
     command: gate
-    # Taking apart the largest report takes up to 800 MB for a moment. Most take a few.
-    mem_limit: 1g
+    # For the reports of several boxes at once, the largest of 16 MB.
+    mem_limit: 512m
     # The tunnel leads to both of them, so they share a network. See the ports of the center.
     network_mode: service:center
+    # Only so that its log does not start with an error. It would wait for them anyway.
+    depends_on:
+      records: { condition: service_healthy }
     environment: *settings
     volumes:
-      - data:/data
+      - records:/run/records:ro
       - authority:/authority
     # For making certificates.
     tmpfs: [/tmp]
@@ -120,6 +123,33 @@ services:
               timeout=3,
               context=ssl.create_default_context(cafile="/authority/ca.pem"),
           )
+    init: true
+
+  # Stores what boxes report, and answers the few questions of the gate. See center/records.py.
+  records:
+    <<: *hardened
+    build: *server
+    command: records
+    # Taking apart the largest report takes up to 800 MB for a moment. Most take a few.
+    mem_limit: 1g
+    # It listens on a socket only, and calls nobody.
+    network_mode: none
+    volumes:
+      - data:/data
+      - records:/run/records
+    healthcheck:
+      <<: *often
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import socket
+          s = socket.socket(socket.AF_UNIX)
+          s.settimeout(3)
+          s.connect("/run/records/records.sock")
+          s.sendall(b"GET /health HTTP/1.1\r\n\r\n")
+          assert b" 200 " in s.recv(64)
     init: true
 
   # The WireGuard network. The page and the gate are in it, but not this machine.
@@ -167,4 +197,5 @@ volumes:
   tunnel: # the private key of the WireGuard network
   ssh: # the key that boxes know the SSH login by
   network: # who may connect over WireGuard and SSH, and the public keys of both
-  api: # the socket between the two
+  api: # the socket between the page and the API
+  records: # the socket between the gate and the records

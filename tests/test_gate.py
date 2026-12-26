@@ -14,6 +14,7 @@ from center import authority
 from center.authority import Authority
 from center.boxes import CODE_SECONDS, hash_secret
 from center.gate import Gate
+from center.records import Records, RecordsClient
 from center.store import Store
 
 SECRET = "s" * 43
@@ -55,8 +56,15 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         self.store = Store(os.path.join(folder.name, "center.db"))
         self.addCleanup(self.store.close)
+        # As in compose.yaml: the gate has only this socket, and not the database.
+        self.socket = os.path.join(folder.name, "records.sock")
+        self.records = Records(self.store)
+        await self.records.start(self.socket)
+        self.addCleanup(self.records.close)
         self.gate = Gate(
-            self.store, self.authority, ["control.example.com", "127.0.0.1"]
+            RecordsClient(self.socket),
+            self.authority,
+            ["control.example.com", "127.0.0.1"],
         )
         self.port = await self.gate.start("127.0.0.1", 0)
         self.addCleanup(self.gate.close)
@@ -244,6 +252,17 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.store.remove_box(1)
         self.assertEqual((await self.ask("orders", {}, self.box))[0], 403)
 
+    async def test_without_the_records_boxes_are_told_to_come_back(self):
+        await self.join(self.box)
+        self.records.close()
+        with self.assertLogs("center.records", "ERROR"):
+            self.assertEqual(await self.report(self.box), 503)
+            self.assertEqual(await self.report(self.box, more="x" * 60_000), 503)
+            self.assertEqual(await self.join(self.other), 503)
+        self.assertEqual((await self.ask("ca"))[0], 200)
+        await self.records.start(self.socket)
+        self.assertEqual(await self.report(self.box), 200)
+
     async def test_strangers_cannot_send_much(self):
         status, _ = await self.ask("join", {"secret": "x" * 20_000})
         self.assertEqual(status, 413)
@@ -270,7 +289,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_silent_strangers_take_up_only_so_many_places(self):
         with mock.patch("center.gate.PLACES", 2, create=True):
-            gate = Gate(self.store, self.authority, ["127.0.0.1"])
+            gate = Gate(RecordsClient(self.socket), self.authority, ["127.0.0.1"])
         self.port = await gate.start("127.0.0.1", 0)
         self.addCleanup(gate.close)
         silent = [
