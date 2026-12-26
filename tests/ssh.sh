@@ -11,7 +11,7 @@ port=${CENTER_SSH_PORT:-2222}
 inside() { docker exec -i "$client" "$@"; }
 # center ACTION [KEY]: as the page does it
 center() {
-    compose exec -T center python - "$@" <<'END'
+    compose exec -T api python - "$@" <<'END'
 import sys
 from center.__main__ import DATABASE, HOSTS, NETWORK
 from center.ssh import Ssh
@@ -50,7 +50,7 @@ HTTP='GET / HTTP/1.0\r\n\r\n'
 docker run -d --name "$client" --entrypoint sleep "$(compose images -q ssh)" 600 >/dev/null
 inside ssh-keygen -q -t ed25519 -N "" -C "" -f /tmp/key
 inside ssh-keygen -q -t ed25519 -N "" -C "" -f /tmp/other
-echo "center $(compose exec -T center cat /network/ssh_host.pub)" | inside sh -c 'cat >/tmp/known'
+echo "center $(compose exec -T api cat /network/ssh_host.pub)" | inside sh -c 'cat >/tmp/known'
 
 ! inside timeout 5 ssh-keyscan -p "$port" 172.17.0.1 2>/dev/null | grep -q . ||
     fail "it answers although no box needs it"

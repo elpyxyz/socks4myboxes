@@ -66,7 +66,7 @@ can_ask() {
 }
 
 has_password() {
-    docker compose exec -T center python -c '
+    docker compose exec -T api python -c '
 import sys
 from center.__main__ import DATABASE
 from center.store import Store
@@ -109,17 +109,17 @@ fi
 
 password=yes
 has_password || {
-    [ $? = 3 ] || fail "could not look for the password. See: docker compose logs center"
+    [ $? = 3 ] || fail "could not look for the password. See: docker compose logs api"
     password=
 }
 if [ -z "$password" ] && can_ask; then
     echo
     echo "Choose the password that you will log in to the control center with."
-    if docker compose exec center python -m center password; then password=yes; fi
+    if docker compose exec api python -m center password; then password=yes; fi
 fi
 
-page=$(docker compose port dashboard 8089)
-boxes=$(docker compose port dashboard 7443)
+page=$(docker compose port center 8089)
+boxes=$(docker compose port center 7443)
 port=${page##*:}
 host=$(value_now CENTER_HOST)
 
@@ -138,7 +138,7 @@ if [ -n "$password" ]; then
     echo "Password: the one you set."
 else
     echo "Password: none yet, so nobody can log in. Set it on this server, in this folder:"
-    echo "          docker compose exec center python -m center password"
+    echo "          docker compose exec api python -m center password"
 fi
 if [ "$(id -u)" = 0 ] &&
     [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ]; then

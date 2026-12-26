@@ -102,7 +102,7 @@ take_environment() {
 }
 
 # Start what is not running or has changed. Always all containers: most of them share the
-# network of the dashboard's, and would lose it if only that one was replaced.
+# network of the center's, and would lose it if only that one was replaced.
 # --remove-orphans stops containers that older versions had and this one does not.
 start() {
     docker compose up -d --wait --wait-timeout 180 --remove-orphans "$@"

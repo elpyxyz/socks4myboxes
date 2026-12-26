@@ -26,12 +26,38 @@ x-settings: &settings
   CENTER_SSH_PORT: ${CENTER_SSH_PORT:-}
 
 services:
+  # The control center as you open it: the page. It passes what you do there on to the API.
+  # The gate, the tunnel and the SSH login use its network, so nothing works without it.
   center:
     <<: *hardened
-    build: &center
+    build: .
+    # Caddy's program has this one set and does not start without it.
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      # The page, for this machine only. Your devices come through WireGuard.
+      - "127.0.0.1:${CENTER_PORT:-8090}:8089"
+      # The gate, for this machine only, which is enough for boxes that come through your
+      # own SSH tunnel. With 0.0.0.0, boxes on the internet can reach it too.
+      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
+      # WireGuard, for everyone. It does not answer those it does not know.
+      - "51820:51820/udp"
+      # The SSH login for boxes. Not the one that you manage this machine with.
+      - "${CENTER_SSH_PORT:-2222}:2222"
+    volumes:
+      - api:/run/center:ro
+    tmpfs: [/data, /config]
+    healthcheck:
+      <<: *often
+      # Not the API: this container is fine while the API is down.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8089/"]
+
+  # What is behind the page: the login, the list of boxes and the database.
+  api:
+    <<: *hardened
+    build: &server
       context: .
       dockerfile: center/Dockerfile
-      target: center
+      target: api
     # It listens on a socket only, and calls nobody.
     network_mode: none
     environment: *settings
@@ -58,12 +84,12 @@ services:
   # this part can be open to the internet.
   gate:
     <<: *hardened
-    build: *center
+    build: *server
     command: gate
     # Taking apart the largest report takes up to 800 MB for a moment. Most take a few.
     mem_limit: 1g
-    # The tunnel leads to both of them, so they share a network. See the dashboard's ports.
-    network_mode: service:dashboard
+    # The tunnel leads to both of them, so they share a network. See the ports of the center.
+    network_mode: service:center
     environment: *settings
     volumes:
       - data:/data
@@ -85,14 +111,14 @@ services:
           )
     init: true
 
-  # The WireGuard network. The dashboard and the gate are in it, but not this machine.
+  # The WireGuard network. The page and the gate are in it, but not this machine.
   tunnel:
     <<: *hardened
     build:
-      <<: *center
+      <<: *server
       target: tunnel
     command: tunnel
-    network_mode: service:dashboard
+    network_mode: service:center
     cap_add: [NET_ADMIN]
     environment: *settings
     volumes:
@@ -108,13 +134,13 @@ services:
   ssh:
     <<: *hardened
     build:
-      <<: *center
+      <<: *server
       target: ssh
     command: ssh
     # For 100 strangers who say nothing, which is when sshd turns more away, and the boxes.
     mem_limit: 512m
     pids_limit: 500
-    network_mode: service:dashboard
+    network_mode: service:center
     volumes:
       - ssh:/ssh
       - network:/network
@@ -123,31 +149,6 @@ services:
       <<: *often
       test: ["CMD", "test", "-s", "/network/ssh_host.pub"]
     init: true
-
-  # The control center's own web page. The gate, the tunnel and the SSH login use its
-  # network, so nothing works without it.
-  dashboard:
-    <<: *hardened
-    build: .
-    # Caddy's program has this one set and does not start without it.
-    cap_add: [NET_BIND_SERVICE]
-    ports:
-      # The dashboard, for this machine only. Your devices come through WireGuard.
-      - "127.0.0.1:${CENTER_PORT:-8090}:8089"
-      # The gate, for this machine only, which is enough for boxes that come through your
-      # own SSH tunnel. With 0.0.0.0, boxes on the internet can reach it too.
-      - "${CENTER_BOXES_BIND:-127.0.0.1}:7443:7443"
-      # WireGuard, for everyone. It does not answer those it does not know.
-      - "51820:51820/udp"
-      # The SSH login for boxes. Not the one that you manage this machine with.
-      - "${CENTER_SSH_PORT:-2222}:2222"
-    volumes:
-      - api:/run/center:ro
-    tmpfs: [/data, /config]
-    healthcheck:
-      <<: *often
-      # Not the API: this container is fine while the other one is down.
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8089/"]
 
 volumes:
   data: # the database
