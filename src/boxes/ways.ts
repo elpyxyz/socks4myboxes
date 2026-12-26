@@ -1,6 +1,6 @@
 import type { Way } from "../api";
 
-/** The port where the control center waits for boxes. See compose.center.yaml. */
+/** The port where the control center waits for boxes. See compose.yaml. */
 export const PORT = 7443;
 /** For ssh on the box. The first address is the box's own, as programs in Docker see it. */
 export const FORWARD = `-L 172.17.0.1:${PORT}:127.0.0.1:${PORT}`;

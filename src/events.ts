@@ -1,4 +1,4 @@
-import type { ProxyEvent } from "./api";
+import type { Visit } from "./api";
 import { duration } from "./format";
 
 const LOGIN_PROBLEMS: Record<string, string> = {
@@ -13,7 +13,7 @@ export function describe({
   target,
   detail,
   seconds,
-}: Pick<ProxyEvent, "kind" | "target" | "detail" | "seconds">): [string, string] {
+}: Pick<Visit, "kind" | "target" | "detail" | "seconds">): [string, string] {
   if (kind === "login") return ["text-bad", LOGIN_PROBLEMS[detail] ?? "Did not offer a login"];
   if (kind === "failed")
     return ["text-warn", target ? `${target}: ${detail}` : `Bad request: ${detail}`];

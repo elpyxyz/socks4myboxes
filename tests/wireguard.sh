@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-compose() { docker compose -f compose.center.yaml "$@"; }
+compose() { docker compose "$@"; }
 client=center-test-client
 inside() { docker exec -i "$client" "$@"; }
 image=$(compose images -q tunnel)

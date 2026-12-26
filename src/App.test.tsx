@@ -1,91 +1,142 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Connection, ProxyEvent, Settings, State } from "./api";
+import type { Box, Center, Details } from "./api";
 import { App } from "./App";
-import { webUiAddress } from "./webUi";
 import { monogram } from "./users/UserRow";
 
-// Stands in for the proxy: one password, and a login that is on or off.
+// Stands in for center/api.py.
+const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
+const HOME: Box = {
+  id: 1,
+  name: "home",
+  way: "wireguard",
+  code_expires: NOW + 700,
+  joined: false,
+  seen: null,
+  report: null,
+};
+const REPORT = {
+  version: "0.1.0",
+  started: NOW - 9000,
+  open: 12,
+  opened: 340,
+  sent: 1e6,
+  received: 73e6,
+  users: 3,
+  needs_login: true,
+  local: false,
+};
+const TUNNEL = {
+  address: "10.77.0.16",
+  center_address: "10.77.0.1",
+  center_key: "KEY=",
+  center_endpoint: "control.example.com:51820",
+};
+const SSH = { server: "control.example.com", port: 2222, host_key: "ssh-ed25519 HOSTKEY" };
+const OPEN = {
+  id: 7,
+  client: "192.0.2.7:5000",
+  user: "alice",
+  host: "example.net",
+  port: 443,
+  udp: false,
+  started: NOW - 90,
+  sent: 1000,
+  received: 2000,
+};
+const visit = (number: number, changed = {}) => ({
+  number,
+  kind: "closed",
+  target: `site${number}.example:443`,
+  client: "192.0.2.7:4000",
+  detail: "",
+  sent: 1,
+  received: 1,
+  seconds: 5,
+  time: NOW - 100,
+  ...changed,
+});
+let details: Details;
+let center: Center;
 let loggedIn: boolean;
 let down: boolean;
-let state: State;
-let settings: Settings;
-let passwords: Record<string, string>;
-let posted: { path: string; type: string | null }[];
+/** Why the box refuses an order, or "". */
+let refusal: string;
+let posted: { path: string; body: unknown }[];
 
-const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
-const EVENT: ProxyEvent = {
-  kind: "closed",
-  client: "192.168.1.21:51180",
-  user: "laptop",
-  target: "example.net:443",
-  detail: "",
-  sent: 12e3,
-  received: 900e3,
-  seconds: 60,
-  time: NOW - 60,
-};
+const answer = (status: number, body: object) => new Response(JSON.stringify(body), { status });
 
-const CONNECTION: Connection = {
-  id: 1,
-  client: "192.168.1.22:52210",
-  user: "phone",
-  host: "example.org",
-  port: 443,
-  ip: "203.0.113.20",
-  started: NOW - 41,
-  sent: 88e3,
-  received: 2.1e6,
-  udp: false,
-};
-
-function answer(status: number, body: object) {
-  return new Response(JSON.stringify(body), { status });
-}
-
-async function fakeProxy(path: string, options: RequestInit = {}) {
+async function fakeCenter(path: string, options: RequestInit = {}) {
   if (down) return new Response("", { status: 502 }); // as Caddy does
-  if (options.method === "POST")
-    posted.push({ path, type: new Headers(options.headers).get("content-type") });
+  if (path === "/api/state")
+    return loggedIn ? answer(200, center) : answer(401, { error: "Log in first." });
+  const body = JSON.parse(String(options.body));
+  // The server refuses other types, as other sites could send those.
+  expect(new Headers(options.headers).get("content-type")).toBe("application/json");
+  posted.push({ path, body });
   switch (path) {
-    case "/api/login": {
-      const { password } = JSON.parse(String(options.body));
-      if (password !== "right") return answer(403, { error: "That password is not right." });
+    case "/api/boxes/add":
+      if (center.boxes.some(({ name }) => name === body.name))
+        return answer(409, { error: `There is already a box “${body.name}”.` });
+      center = {
+        ...center,
+        boxes: [...center.boxes, { ...HOME, id: 2, name: body.name, way: body.way }],
+      };
+      return answer(200, {
+        code: "s4mb1-AAAA",
+        host: "control.example.com",
+        tunnel: body.way === "wireguard" ? TUNNEL : undefined,
+        ssh: body.way === "ssh" ? SSH : undefined,
+      });
+    case "/api/login":
+      if (body.password !== "right") return answer(403, { error: "That password is not right." });
+      if (center.second_factor && !body.code) return answer(200, { needs_code: true });
+      if (center.second_factor && body.code !== "123456")
+        return answer(403, { error: "That code is not right." });
       loggedIn = true;
       return answer(200, {});
-    }
     case "/api/logout":
       if (!loggedIn) return answer(401, { error: "Log in first." });
       loggedIn = false;
       return answer(200, {});
-    case "/api/state":
-      return loggedIn ? answer(200, state) : answer(401, { error: "Log in first." });
-    case "/api/settings":
-      return answer(200, settings);
-    case "/api/password": {
-      const { current, new: chosen } = JSON.parse(String(options.body));
-      if (current !== "right") return answer(403, { error: "That password is not right." });
-      passwords.own = chosen;
+    case "/api/password":
       return answer(200, {});
-    }
-    case "/api/connections/close": {
-      const { id } = JSON.parse(String(options.body));
-      state = { ...state, connections: state.connections.filter((c) => c.id !== id) };
+    case "/api/second-factor/new":
+      return answer(200, { secret: "ABCDEFGHIJ", qr: ["10", "01"] });
+    case "/api/second-factor/on":
+    case "/api/second-factor/off":
+      center = { ...center, second_factor: path.endsWith("on") };
       return answer(200, {});
-    }
-    case "/api/users/save": {
-      const { name, password, replace } = JSON.parse(String(options.body));
-      if (!replace && state.users.includes(name))
-        return answer(409, { error: `There is already a user “${name}”.` });
-      passwords[name] = password;
-      state = { ...state, users: [...new Set([...state.users, name])].sort() };
+    case "/api/details":
+      return answer(200, details);
+    case "/api/details/visits":
+      if (body.before)
+        return answer(200, { connections: [], visits: [visit(1)], more: false, total: 21 });
+      return answer(200, {
+        connections: [OPEN],
+        visits: [
+          visit(9, { kind: "login", detail: "wrong login", target: "" }),
+          visit(8, { target: "<b>example.org</b>:443" }),
+        ],
+        more: true,
+        total: 21,
+      });
+    case "/api/details/delete":
+      details = { ...details, users: details.users.filter(({ name }) => name !== body.user) };
       return answer(200, {});
-    }
-    case "/api/users/remove": {
-      const { name } = JSON.parse(String(options.body));
-      state = { ...state, users: state.users.filter((user) => user !== name) };
+    case "/api/orders/give":
+      details = {
+        ...details,
+        orders: [{ ...body, id: 5, time: NOW, state: refusal ? "failed" : "done", error: refusal }],
+      };
+      return answer(200, { id: 5 });
+    case "/api/orders/state":
+      return answer(200, refusal ? { state: "failed", error: refusal } : { state: "done" });
+    case "/api/boxes/code":
+      return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
+    case "/api/boxes/remove":
+      center = { ...center, boxes: center.boxes.filter(({ id }) => id !== body.id) };
       return answer(200, {});
-    }
     default:
       return answer(404, { error: "No such endpoint." });
   }
@@ -93,80 +144,189 @@ async function fakeProxy(path: string, options: RequestInit = {}) {
 
 beforeEach(() => {
   location.hash = "";
-  loggedIn = false;
-  down = false;
   posted = [];
-  passwords = {};
-  state = {
-    now: NOW,
-    started: NOW - 9000,
-    public_address: "198.51.100.42",
-    public_address_failed: false,
-    opened: 214,
-    sent: 0.3e9,
-    received: 1e9,
-    history: [
-      [0, 0],
-      [543e3, 1.2e6],
+  loggedIn = true;
+  down = false;
+  refusal = "";
+  details = {
+    stored: true,
+    users: [
+      { name: "alice", known: true, open: 1, sent: 1e6, received: 2e6 },
+      { name: "a/b ü", known: false, open: 0, sent: 0, received: 0 },
+      { name: "", known: false, open: 0, sent: 5, received: 5 },
     ],
-    users: ["laptop", "phone"],
-    needs_login: true,
-    local: false,
-    usage: { laptop: { opened: 9, sent: 1e9, received: 60e9 } },
-    connections: [
-      CONNECTION,
-      { ...CONNECTION, id: 2, user: "laptop", host: "example.com", started: NOW - 300 },
-      { ...CONNECTION, id: 3, host: "example.net", received: 5e6, started: NOW - 10 },
+    days: [],
+    looks: [
+      { time: NOW - 5, user: "alice" },
+      { time: NOW - 9, user: null },
     ],
-    events: [EVENT],
-    days: [
-      { day: "2026-12-01", opened: 1000, sent: 1e9, received: 50e9 },
-      { day: "2026-12-25", opened: 1, sent: 1e9, received: 3e9 },
-    ],
+    orders: [],
+    connection: {
+      way: "wireguard",
+      host: "10.77.0.1",
+      address: "10.77.0.16",
+      key: "BOX-KEY=",
+      certificate_ends: NOW + 20 * 24 * 60 * 60,
+      added: NOW - 9000,
+    },
   };
-  settings = { docker: { UI_BIND: "127.0.0.1", UI_PORT: "8088", UI_DOMAIN: "" } };
-  vi.stubGlobal("fetch", vi.fn(fakeProxy));
+  center = { now: NOW, started: NOW - 9000, second_factor: false, boxes: [HOME] };
+  vi.stubGlobal("fetch", vi.fn(fakeCenter));
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+async function openAdd() {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add box" }));
+  return within(screen.getByRole("dialog"));
+}
+
+test("the control center lists its boxes, and what is with each", async () => {
+  const joined = { ...HOME, way: "https" as const, joined: true, code_expires: 0 };
+  center.boxes = [
+    HOME,
+    { ...HOME, id: 2, name: "late", way: "tunnel", code_expires: NOW - 1 },
+    { ...joined, id: 3, name: "new" },
+    { ...joined, id: 4, name: "quiet", seen: NOW - 600, report: REPORT },
+    { ...joined, id: 5, name: "well", seen: NOW - 50, report: REPORT },
+  ];
+  render(<App />);
+  await screen.findByText("home");
+  const rows = screen.getAllByRole("listitem").map((row) => row.querySelector("p")!.textContent);
+  expect(rows).toEqual([
+    "Waiting for it to join over WireGuard. Its code works for 12 more minutes.",
+    "Waiting for it to join over your SSH tunnel. Its code has run out.",
+    "Has joined over HTTPS. Its first report is on the way.",
+    "No report for 10 min, over HTTPS.",
+    "Connected over HTTPS",
+  ]);
+  const numbers = [...screen.getAllByRole("listitem")[4]!.querySelectorAll("p")].slice(1);
+  expect(numbers.map((number) => number.textContent)).toEqual([
+    "Running for 2 h 30 min",
+    "Connections 12",
+    "Users 3",
+    "Traffic 74\u00a0MB",
+  ]);
+  screen.getByRole("button", { name: "New join code for quiet" });
+  expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
+});
+
+test("adding a box shows once what to run on it, and when it has joined", async () => {
+  const dialog = await openAdd();
+  type(dialog.getByLabelText("Name"), "office");
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect office" });
+  expect(document.querySelector("pre")!.textContent).toBe(
+    "CONTROL_CENTER_HOST=control.example.com CONTROL_CENTER_PORT=7443 \\\n" +
+      "CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n./deploy/install.sh\n",
+  );
+  expect(posted).toEqual([
+    { path: "/api/boxes/add", body: { name: "office", way: "https", key: "" } },
+  ]);
+  screen.getByText(/^Waiting for office/);
+  center.boxes = center.boxes.map((box) => ({ ...box, code_expires: 0 }));
+  await screen.findByText("office has joined.", {}, { timeout: 3000 });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  screen.getByRole("button", { name: "Remove office" });
+  expect(screen.queryByText(/s4mb1/)).toBeNull();
+});
+
+test("each way to connect asks for what it needs", async () => {
+  const dialog = await openAdd();
+  type(dialog.getByLabelText("Name"), "office");
+  fireEvent.click(dialog.getByRole("radio", { name: "My own SSH tunnel" }));
+  dialog.getByText("-L 172.17.0.1:7443:127.0.0.1:7443");
+  fireEvent.click(dialog.getByRole("radio", { name: "WireGuard" }));
+  type(dialog.getByLabelText("WireGuard public key of the box"), "a key");
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect office" });
+  expect(posted[0]!.body).toEqual({ name: "office", way: "wireguard", key: "a key" });
+  expect(document.querySelector("pre")!.textContent).toBe(
+    "sudo ./deploy/wireguard.sh --address 10.77.0.16 \\\n" +
+      "  --center-address 10.77.0.1 --center-key KEY= \\\n" +
+      "  --center-endpoint control.example.com:51820 && \\\n" +
+      "CONTROL_CENTER_HOST=control.example.com CONTROL_CENTER_PORT=7443 \\\n" +
+      "CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n./deploy/install.sh\n",
+  );
+});
+
+test("a box that uses SSH gets a service that keeps it logged in", async () => {
+  const dialog = await openAdd();
+  type(dialog.getByLabelText("Name"), "garage");
+  fireEvent.click(dialog.getByRole("radio", { name: "SSH" }));
+  type(dialog.getByLabelText("SSH public key of the box"), "ssh-ed25519 KEY");
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect garage" });
+  const script = document.querySelector("pre")!.textContent;
+  expect(script).toContain("\ncenter ssh-ed25519 HOSTKEY\n");
+  expect(script).toContain("-p 2222 \\\n");
+  expect(script).toContain("-L 172.17.0.1:7443:127.0.0.1:7443 boxes@control.example.com\n");
+  expect(script).toMatch(/CONTROL_CENTER_JOIN_CODE=s4mb1-AAAA \\\n\.\/deploy\/install\.sh\n$/);
+});
+
+test("a box that is refused keeps the dialog open, and says why", async () => {
+  const dialog = await openAdd();
+  type(dialog.getByLabelText("Name"), "home");
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await dialog.findByText("There is already a box “home”.");
+});
+
+test("a new code is asked for first, then shown", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "New join code for home" }));
+  fireEvent.click(screen.getByRole("button", { name: "Get new code" }));
+  await screen.findByText(/s4mb1-CCCC/);
+  expect(posted).toEqual([{ path: "/api/boxes/code", body: { id: 1 } }]);
+});
+
+test("removing asks first", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove home" }));
+  expect(posted).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove box" }));
+  await screen.findByText("Removed home");
+  await screen.findByText(/^There are no boxes yet/);
+});
+
+test("the site map lists every page", async () => {
+  location.hash = "#sitemap";
+  render(<App />);
+  const map = within(await screen.findByRole("region", { name: "Site map" }));
+  map.getByRole("heading", { name: "Visited sites" });
+  const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
+  expect(links).toEqual(["#", "#settings", "#sitemap"]);
+});
+
 async function tryPassword(password: string) {
-  fireEvent.change(await screen.findByLabelText("Password"), { target: { value: password } });
+  type(await screen.findByLabelText("Password"), password);
   fireEvent.click(screen.getByRole("button", { name: "Log in" }));
 }
 
 test("the right password logs in, and Log out leaves", async () => {
+  loggedIn = false;
   render(<App />);
   await tryPassword("right");
   await screen.findByText("Your boxes");
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByLabelText("Password");
-  expect(loggedIn).toBe(false);
-  // The proxy refuses other types, as other sites could send those.
-  expect(posted).toEqual([
-    { path: "/api/login", type: "application/json" },
-    { path: "/api/logout", type: "application/json" },
-  ]);
+  expect(posted.map(({ path }) => path)).toEqual(["/api/login", "/api/logout"]);
 });
 
-test("a wrong password shows what the proxy says", async () => {
+test("a wrong password shows what the server says", async () => {
+  loggedIn = false;
   render(<App />);
   await tryPassword("wrong");
   await screen.findByText("That password is not right.");
   expect(screen.queryByText("Your boxes")).toBeNull();
 });
 
-test("someone who is logged in already does not see the login page", async () => {
-  loggedIn = true;
-  render(<App />);
-  await screen.findByText("Your boxes");
-  expect(screen.queryByLabelText("Password")).toBeNull();
-});
-
 test("logging out works when the login has ended by itself", async () => {
-  loggedIn = true;
   render(<App />);
   const button = await screen.findByRole("button", { name: "Log out" });
   loggedIn = false;
@@ -174,9 +334,10 @@ test("logging out works when the login has ended by itself", async () => {
   await screen.findByLabelText("Password");
 });
 
-test("it says so while the proxy is down, and notices when it is back", async () => {
+test("it says so while the control center is down, and notices when it is back", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
+    loggedIn = false;
     down = true;
     render(<App />);
     await screen.findByText("Not answering");
@@ -190,208 +351,22 @@ test("it says so while the proxy is down, and notices when it is back", async ()
   }
 });
 
-test("the overview shows what the proxy says", async () => {
-  loggedIn = true;
-  render(<App />);
-  const boxes = await screen.findByRole("region", { name: "Your boxes" });
-  // Written with spaces that do not break.
-  const text = (node: Element) => node.textContent!.replaceAll("\u00a0", " ");
-  expect(text(boxes)).toContain("198.51.100.42");
-  const row = boxes.querySelector("li")!;
-  expect(text(row)).toContain("Running for 2 h 30 min");
-  expect(text(row)).toContain("Connections 3");
-  expect(text(row)).toContain("Users 2");
-  expect(text(row)).toContain("Today (UTC) 4 GB");
-
-  const traffic = text(screen.getByRole("region", { name: "Traffic" }));
-  expect(traffic).toContain("Received1.2 MB/s");
-  expect(traffic).toContain("Sent543 kB/s");
-  expect(traffic).toContain("1.3 GB in 214 connections since the start.");
-
-  const days = text(screen.getByRole("region", { name: "The last 30 days" }));
-  expect(days).toContain("53 GB received");
-  expect(days).toContain("2 GB sent");
-  expect(days).toContain("1001 connections");
-});
-
-test("recent activity says what happened, and to whom", async () => {
-  loggedIn = true;
-  state.events = [
-    EVENT,
-    { ...EVENT, kind: "failed", detail: "connection refused", time: NOW - 70 },
-    { ...EVENT, kind: "login", detail: "wrong login", user: "guest", time: NOW - 80 },
-    { ...EVENT, user: null, time: NOW - 90 },
-  ];
-  render(<App />);
-  const activity = await screen.findByRole("region", { name: "Recent activity" });
-  const rows = [...activity.querySelectorAll("li")].map((row) =>
-    [...row.querySelectorAll("p")].map((line) => line.textContent!.replaceAll("\u00a0", " ")),
-  );
-  expect(rows).toEqual([
-    ["example.net:443, open for 1 min", "laptop, 912 kB"],
-    ["example.net:443: connection refused", "laptop"],
-    ["Wrong username or password", "guest, from 192.168.1.21"],
-    ["example.net:443, open for 1 min", "No login, 912 kB"],
-  ]);
-});
-
-test("a proxy that stops leaves its last numbers, marked as old", async () => {
+test("a control center that stops leaves its last answer, marked as old", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    loggedIn = true;
     render(<App />);
     await screen.findByText("Your boxes");
     down = true;
     await vi.advanceTimersByTimeAsync(1000);
     await screen.findByText("Not answering");
     expect(screen.getByRole("alert").textContent).toMatch(/Below is what it said last/);
-    expect(screen.getByText("198.51.100.42")).toBeTruthy();
+    screen.getByText("home");
   } finally {
     vi.useRealTimers();
   }
 });
 
-/** The first cells of the rows, as "who" for a user and "who > where" for a connection. */
-const tableRows = () =>
-  screen
-    .getAllByRole("row")
-    .slice(1) // the headings
-    .map((row) =>
-      [...row.querySelectorAll("td")]
-        .slice(0, 2)
-        // Before the second text is a label that only a phone shows.
-        .map((cell, index) => cell.childNodes[index]?.textContent),
-    )
-    .map(([who, where]) => (where?.startsWith("example") ? `${who} > ${where}` : who));
-
-test("the connections page groups by user, sorts, and folds", async () => {
-  loggedIn = true;
-  location.hash = "#connections";
-  render(<App />);
-  await screen.findByText("3 connections open");
-  const [phone, laptop, address] = ["phone", "laptop", "192.168.1.22"];
-  expect(tableRows()).toEqual([
-    phone,
-    `${address} > example.net`,
-    `${address} > example.org`,
-    laptop,
-    `${address} > example.com`,
-  ]);
-  fireEvent.click(screen.getByRole("button", { name: /^Connection time/ }));
-  expect(tableRows()).toEqual([
-    laptop,
-    `${address} > example.com`,
-    phone,
-    `${address} > example.org`,
-    `${address} > example.net`,
-  ]);
-  fireEvent.click(screen.getByRole("button", { name: "Hide the connections of phone" }));
-  expect(tableRows()).toEqual([laptop, `${address} > example.com`, phone]);
-});
-
-test("Disconnect closes that connection only, and says so", async () => {
-  loggedIn = true;
-  location.hash = "#connections";
-  render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Details of example.org:443" }));
-  expect(screen.getByText("192.168.1.22:52210")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect example.org:443" }));
-  await screen.findByText("2 connections open");
-  expect(screen.getByText("Disconnected example.org:443")).toBeTruthy();
-  expect(state.connections.map(({ id }) => id)).toEqual([2, 3]);
-  expect(posted).toEqual([{ path: "/api/connections/close", type: "application/json" }]);
-});
-
-test("a disconnect that fails says why", async () => {
-  loggedIn = true;
-  location.hash = "#connections";
-  render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Details of example.org:443" }));
-  down = true;
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect example.org:443" }));
-  await screen.findByText("Not answering");
-  expect(screen.queryByText(/^Disconnected/)).toBeNull();
-  expect(screen.getByText("3 connections open")).toBeTruthy();
-});
-
-async function openUsers() {
-  loggedIn = true;
-  location.hash = "#users";
-  render(<App />);
-  await screen.findByRole("heading", { name: "Users" });
-}
-
-test("the users page says who uses the proxy, and how much", async () => {
-  state.users.push("constructor"); // a name that every object has something for
-  await openUsers();
-  const rows = [...document.querySelectorAll("li")].map((row) =>
-    row.querySelector("p")!.textContent!.replaceAll("\u00a0", " "),
-  );
-  expect(rows).toEqual([
-    "1 connection open, 2.2 MB so far, 61 GB in the last year",
-    "2 connections open, 7.3 MB so far",
-    "Not connected",
-  ]);
-});
-
-test("adding a user sends the name and the password", async () => {
-  await openUsers();
-  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
-  const dialog = within(screen.getByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Username"), { target: { value: "tablet" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Generate password" }));
-  const { value } = dialog.getByLabelText<HTMLInputElement>("Password");
-  expect(value).toMatch(/^[A-Za-z0-9]{20}$/);
-  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
-  await screen.findByText("Added tablet");
-  await screen.findByRole("button", { name: "Remove tablet" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(passwords).toEqual({ tablet: value });
-});
-
-test("a name that is taken keeps the dialog open, and says so", async () => {
-  await openUsers();
-  fireEvent.click(screen.getByRole("button", { name: "Add user" }));
-  const dialog = within(screen.getByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Username"), { target: { value: "phone" } });
-  fireEvent.change(dialog.getByLabelText("Password"), { target: { value: "secret" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
-  await dialog.findByText("There is already a user “phone”.");
-  expect(passwords).toEqual({});
-});
-
-test("changing a password replaces that user's", async () => {
-  await openUsers();
-  fireEvent.click(screen.getByRole("button", { name: "Change password of phone" }));
-  const dialog = within(screen.getByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("Password"), { target: { value: "secret" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
-  await screen.findByText("Changed the password of phone");
-  expect(passwords).toEqual({ phone: "secret" });
-});
-
-test("removing asks first, and warns before the last user goes", async () => {
-  await openUsers();
-  fireEvent.click(screen.getByRole("button", { name: "Remove phone" }));
-  expect(screen.queryByText(/This is the last user/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(state.users).toEqual(["laptop", "phone"]);
-
-  for (const name of ["phone", "laptop"]) {
-    fireEvent.click(await screen.findByRole("button", { name: `Remove ${name}` }));
-    if (name === "laptop") screen.getByText(/This is the last user/);
-    fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
-    await screen.findByText(`Removed ${name}`);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  }
-  screen.getByText(/^Nobody can use the proxy yet/);
-});
-
-const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
-
 test("the password changes only if the new one was typed the same twice", async () => {
-  loggedIn = true;
   location.hash = "#settings";
   render(<App />);
   const own = within(await screen.findByRole("region", { name: "Password" }));
@@ -400,34 +375,239 @@ test("the password changes only if the new one was typed the same twice", async 
   type(own.getByLabelText("New password again"), "long enough 2");
   fireEvent.click(own.getByRole("button", { name: "Change password" }));
   await own.findByText("The two new passwords are not the same.");
+  expect(posted).toEqual([]);
   type(own.getByLabelText("New password again"), "long enough 1");
   fireEvent.click(own.getByRole("button", { name: "Change password" }));
   await screen.findByText("Changed the password");
-  expect(passwords.own).toBe("long enough 1");
+  expect(posted).toEqual([
+    { path: "/api/password", body: { current: "right", new: "long enough 1" } },
+  ]);
   expect(own.getByLabelText<HTMLInputElement>("New password").value).toBe("");
 });
 
-test("the site map leads to every page that is built", async () => {
-  loggedIn = true;
-  location.hash = "#sitemap";
+test("the login asks for a code once the password is right", async () => {
+  loggedIn = false;
+  center.second_factor = true;
   render(<App />);
-  const map = within(await screen.findByRole("region", { name: "Site map" }));
-  const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
-  expect(links).toEqual(["#", "#connections", "#users", "#settings", "#sitemap"]);
+  type(await screen.findByLabelText("Password"), "right");
+  expect(screen.queryByLabelText("Code")).toBeNull();
+  const button = screen.getByRole("button", { name: "Log in" });
+  fireEvent.click(button);
+  const code = await screen.findByLabelText("Code");
+  type(code, "000000");
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.click(button);
+  await screen.findByText("That code is not right.");
+  type(code, "123456");
+  fireEvent.click(button);
+  await screen.findByRole("button", { name: "Add box" });
+  expect(posted.at(-1)!.body).toEqual({ password: "right", code: "123456" });
+});
+
+test("the second factor is set up with a code, and turned off with one", async () => {
+  location.hash = "#settings";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+  type(screen.getByLabelText("Your password"), "a password");
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByText("ABCD EFGH IJ");
+  const picture = screen.getByRole("img", { name: /QR code/ });
+  expect(picture.querySelector("path")!.getAttribute("d")).toBe("M0 0h1v1h-1zM1 1h1v1h-1z");
+  type(screen.getByLabelText("Code that the app shows"), "123456");
+  fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  await screen.findByText(/^On\. /);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Code that the app shows"), "654321");
+  fireEvent.click(dialog.getByRole("button", { name: "Turn off" }));
+  await screen.findByText(/^Off\. /);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posted.map(({ path, body }) => [path, body])).toEqual([
+    ["/api/second-factor/new", { password: "a password" }],
+    ["/api/second-factor/on", { code: "123456" }],
+    ["/api/second-factor/off", { code: "654321" }],
+  ]);
+});
+
+const reporting = (more = {}): Box => ({
+  ...HOME,
+  joined: true,
+  seen: NOW - 20,
+  report: { ...REPORT, detailed: true, ...more },
+});
+
+test("a box shows how it connects", async () => {
+  center = { ...center, boxes: [reporting()] };
+  location.hash = "#box-1";
+  render(<App />);
+  const card = within(await screen.findByRole("region", { name: "Connection" }));
+  for (const text of ["WireGuard, with HTTPS inside", "10.77.0.1:7443", "10.77.0.16", "BOX-KEY="])
+    card.getByText(text);
+  card.getByText("20 s ago");
+  card.getByText(/^Works until .* renews it by itself\.$/);
+});
+
+test("a box shows its users, and deletes the details of one", async () => {
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  expect((await screen.findByRole("link", { name: "home" })).getAttribute("href")).toBe("#box-1");
+  location.hash = "#box-1";
+  await screen.findByText("1 connection open, 3 MB in the last 30 days");
+  const links = screen.getAllByRole("link", { name: /^Visited sites of/ });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "#box-1/alice",
+    "#box-1/a%2Fb%20%C3%BC",
+    "#box-1/",
+  ]);
+  screen.getByText(/, alice$/);
+  screen.getByText(/, deleted since$/);
+  fireEvent.click(screen.getByRole("button", { name: "Delete details of alice" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete details" }));
+  await screen.findByText("Deleted the details of alice");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
+  expect(posted.filter(({ path }) => path === "/api/details/delete")).toEqual([
+    { path: "/api/details/delete", body: { box: 1, user: "alice" } },
+  ]);
+});
+
+test("a box says why it has no names", async () => {
+  location.hash = "#box-1";
+  center.boxes = [reporting({ detailed: false })];
+  const { unmount } = render(<App />);
+  await screen.findByText(/not stored or shown while your second factor is off/);
+  unmount();
+  center.second_factor = true;
+  render(<App />);
+  await screen.findByText(/sends only totals.* is still stored until you delete it/);
+  expect(screen.queryByRole("heading", { name: "The last 30 days" })).toBeNull();
+});
+
+test("visited sites are asked for once, and shown as text", async () => {
+  location.hash = "#box-1/a%2Fb%20%C3%BC";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByText("<b>example.org</b>:443, open for 5 s");
+  screen.getByText("example.net:443, open for 1 min");
+  screen.getByText("Wrong username or password");
+  screen.getByText("1 to 2 of 21");
+  fireEvent.click(screen.getByRole("button", { name: "Older" }));
+  await screen.findByText(/^site1\.example/);
+  screen.getByText("21 to 21 of 21");
+  expect(screen.queryByText(/^example\.net/)).toBeNull(); // open now, so on the first page
+  const older = screen.getByRole("button", { name: "Older" });
+  expect(older.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Newer" }));
+  await screen.findByText(/^example\.net/);
+  type(screen.getByLabelText("Per page"), "100");
+  await waitFor(() => expect(posted).toHaveLength(4));
+  expect(posted.map(({ body }) => body)).toEqual([
+    { box: 1, user: "a/b ü", most: 20, before: 0 },
+    { box: 1, user: "a/b ü", most: 20, before: 8 },
+    { box: 1, user: "a/b ü", most: 20, before: 0 },
+    { box: 1, user: "a/b ü", most: 100, before: 0 },
+  ]);
+});
+
+test("a box that allows it gets its users changed from here", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  render(<App />);
+  // Only its own users, and not everybody in the records.
+  await screen.findByRole("button", { name: "Remove alice" });
+  expect(screen.queryByRole("button", { name: "Remove a/b ü" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Change password of alice" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Password"), "correct horse");
+  refusal = "There is no user “alice”.";
+  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
+  await dialog.findByText(refusal);
+  refusal = "";
+  fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
+  await screen.findByText("Changed the password of alice");
+  await screen.findByText("Change the password of alice");
+  screen.getByText("Done");
+  expect(posted.filter(({ path }) => path === "/api/orders/give").at(-1)!.body).toEqual({
+    box: 1,
+    action: "change_password",
+    user: "alice",
+    password: "correct horse",
+  });
+});
+
+test("adding a user sends the password that was generated", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Username"), "tablet");
+  fireEvent.click(dialog.getByRole("button", { name: "Generate password" }));
+  const { value } = dialog.getByLabelText<HTMLInputElement>("Password");
+  expect(value).toMatch(/^[A-Za-z0-9]{20}$/);
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  await screen.findByText("Added tablet");
+  expect(posted.find(({ path }) => path === "/api/orders/give")!.body).toEqual({
+    box: 1,
+    action: "add_user",
+    user: "tablet",
+    password: value,
+  });
+});
+
+test("removing a user asks first, and warns before the last one goes", async () => {
+  location.hash = "#box-1";
+  const box = (users: number) => reporting({ allows_orders: true, users });
+  center = { ...center, second_factor: true, boxes: [box(2)] };
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove alice" }));
+  expect(screen.queryByText(/This is the last user/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posted.some(({ path }) => path === "/api/orders/give")).toBe(false);
+
+  center = { ...center, boxes: [box(1)] };
+  fireEvent.click(screen.getByRole("button", { name: "Remove alice" }));
+  await screen.findByText(/This is the last user/, {}, { timeout: 3000 });
+  fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
+  await screen.findByText("Removed alice");
 });
 
 test("a user is shown by two letters", () => {
   expect(["laptop", "my-phone", "x", "--"].map(monogram)).toEqual(["La", "MP", "X", "?"]);
 });
 
-test("Manage leads to where the web UI listens", () => {
-  const docker = { UI_BIND: "127.0.0.1", UI_PORT: "8088", UI_DOMAIN: "" };
-  expect(webUiAddress(docker, "localhost")).toBe("http://localhost:8088");
-  expect(webUiAddress({ ...docker, UI_BIND: "0.0.0.0" }, "box")).toBe("http://box:8088");
-  expect(webUiAddress({ ...docker, UI_BIND: "192.168.1.5" }, "box")).toBe(
-    "http://192.168.1.5:8088",
-  );
-  expect(webUiAddress({ ...docker, UI_DOMAIN: "ui.example.com" }, "box")).toBe(
-    "https://ui.example.com",
-  );
+test("an open connection is ended from the visited sites", async () => {
+  location.hash = "#box-1/alice";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect example.net" }));
+  await screen.findByText("Disconnected example.net");
+  expect(posted.find(({ path }) => path === "/api/orders/give")!.body).toEqual({
+    box: 1,
+    action: "disconnect",
+    user: "alice",
+    connection: 7,
+  });
+});
+
+test("nothing can be changed on a box that does not allow it", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByRole("button", { name: "Delete details of alice" });
+  screen.getByText(/choose “Make changes” on the settings page/);
+  for (const name of [/^Add user/, /^Change password/, /^Remove/])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("the details of all boxes are deleted in the settings", async () => {
+  location.hash = "#settings";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete details of all boxes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete details" }));
+  await screen.findByText("Deleted the details of all boxes");
+  expect(posted).toEqual([{ path: "/api/details/delete", body: {} }]);
 });

@@ -25,7 +25,7 @@ from .web import HTTPError, answer_one, json_object, refusing, text
 
 log = logging.getLogger(__name__)
 
-# At once, for everybody together. The memory in compose.center.yaml is enough for them and
+# At once, for everybody together. The memory in compose.yaml is enough for them and
 # for the largest report.
 PLACES = 200
 HANDSHAKE_TIMEOUT = 10

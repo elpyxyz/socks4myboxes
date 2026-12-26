@@ -4,12 +4,12 @@ import { Button } from "../components/Button";
 import { Header } from "../components/Header";
 import { Panel } from "../components/Panel";
 import { CodeField, TextField } from "../components/TextField";
-import type { Proxy } from "../useProxy";
+import type { Server } from "../useServer";
 
-export function LogInPage({ proxy }: { proxy: Proxy }) {
+export function LogInPage({ server }: { server: Server }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  /** The control center asks for a code too, if it has a second factor. */
+  /** It asks for a code too, if there is a second factor. */
   const [needsCode, setNeedsCode] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -23,7 +23,7 @@ export function LogInPage({ proxy }: { proxy: Proxy }) {
     setError("");
     try {
       if (await logIn(password.value, code?.value))
-        await proxy.check(); // which shows the next page
+        await server.check(); // which shows the next page
       else setNeedsCode(true);
     } catch (error) {
       setError(messageOf(error));
@@ -35,7 +35,7 @@ export function LogInPage({ proxy }: { proxy: Proxy }) {
 
   return (
     <>
-      <Header running={!proxy.problem} />
+      <Header running={!server.problem} />
       <Panel title="Log in">
         <form className="grid gap-5" onSubmit={submit}>
           <TextField
@@ -55,7 +55,7 @@ export function LogInPage({ proxy }: { proxy: Proxy }) {
             </div>
           )}
           <p className="text-bad empty:hidden" role="alert">
-            {proxy.problem || error}
+            {server.problem || error}
           </p>
           <Button type="submit" busy={busy}>
             Log in

@@ -27,16 +27,11 @@ jobs:
       - run: npm test
       - run: npm run check
       - run: python3 -m unittest
-      - name: The container serves the page, also without a proxy
-        run: |
-          docker volume create socks4mybox_control
-          docker compose up -d --build --wait
-          curl -sS --fail -D- -o /dev/null http://127.0.0.1:8089/ | grep -i '^content-security-policy:'
-          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/api/health)" = 502
       - name: The control center runs, and lets nobody in before it has a password
         run: |
           echo CENTER_HOST=172.17.0.1 >.env
-          docker compose -f compose.center.yaml up -d --build --wait
+          docker compose up -d --build --wait
+          curl -sS --fail -D- -o /dev/null http://127.0.0.1:8090/ | grep -i '^content-security-policy:'
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/health)" = 200
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/state)" = 401
           curl -sS -H 'Content-Type: application/json' -d '{"password":""}' http://127.0.0.1:8090/api/login | grep 'No password is set yet'

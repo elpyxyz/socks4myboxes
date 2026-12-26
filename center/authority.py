@@ -2,7 +2,7 @@
 
 It is used for nothing else. Python can use certificates but not make them, so the
 ``openssl`` command does that. The folder has the authority's key, which can let any box
-in, so only the part that boxes connect to can see it (see compose.center.yaml).
+in, so only the part that boxes connect to can see it (see compose.yaml).
 """
 
 import hashlib

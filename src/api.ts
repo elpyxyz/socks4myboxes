@@ -1,8 +1,5 @@
-// Calls to the server behind this page. That is either the proxy on this machine
-// (socks4mybox/control.py in the socks4mybox repository) or the control center (center/api.py
-// here). Logging in and out and the password work the same way in both.
-
-import type { Traffic } from "./cloth";
+// Calls to the control center (center/api.py), and what it answers. Times are in seconds since
+// 1970, amounts in bytes.
 
 const TIMEOUT = 10_000;
 
@@ -18,34 +15,6 @@ export class ApiError extends Error {
 
 const NOT_ANSWERING = "The server is not answering. Check that its container is running.";
 
-/** What the proxy is doing now. Times are in seconds since 1970, amounts in bytes. */
-export interface State {
-  now: number;
-  started: number;
-  /** The address others see this machine at, or "" if that is not known. */
-  public_address: string;
-  public_address_failed: boolean;
-  /** Connections and bytes since the start. */
-  opened: number;
-  sent: number;
-  received: number;
-  /** The last seconds, oldest first. */
-  history: Traffic[];
-  users: string[];
-  /** Whether programs have to log in to use the proxy. */
-  needs_login: boolean;
-  /** Whether only programs on the proxy's own machine can reach it. */
-  local: boolean;
-  /** What each user did in about the last year, by name. Not everyone is in it. */
-  usage: Record<string, { opened: number; sent: number; received: number }>;
-  /** Those open now. */
-  connections: Connection[];
-  /** Newest first. */
-  events: ProxyEvent[];
-  /** The last days that had any traffic, oldest first. */
-  days: Day[];
-}
-
 /** A connection that is open, or a UDP relay with the place it last sent to. */
 export interface Connection {
   id: number;
@@ -56,26 +25,10 @@ export interface Connection {
   /** What the program asked for; "" for a UDP relay that has sent nothing yet. */
   host: string;
   port: number;
-  /** The address that led to, or "" while it is being looked up. */
-  ip: string;
   started: number;
   sent: number;
   received: number;
   udp: boolean;
-}
-
-/** Something that ended: a connection, a request that failed or a refused login. */
-export interface ProxyEvent {
-  kind: "closed" | "failed" | "login";
-  client: string;
-  /** Null if no login was used. */
-  user: string | null;
-  target: string;
-  detail: string;
-  sent: number;
-  received: number;
-  seconds: number;
-  time: number;
 }
 
 export interface Day {
@@ -86,7 +39,7 @@ export interface Day {
   received: number;
 }
 
-/** What the control center knows. Times are in seconds since 1970. */
+/** What the control center knows. */
 export interface Center {
   now: number;
   started: number;
@@ -95,10 +48,6 @@ export interface Center {
   /** By name. */
   boxes: Box[];
 }
-
-/** Whether this is the control center's answer, and not a proxy's. */
-export const isCenter = (state: State | Center | null | undefined): state is Center =>
-  !!state && "boxes" in state;
 
 /** How a box reaches the control center. "tunnel" is an SSH tunnel of yours. */
 export type Way = "https" | "wireguard" | "ssh" | "tunnel";
@@ -191,7 +140,7 @@ export interface BoxUser {
 /** What one user of a box visited. */
 export interface Visits {
   /** Those open when the box reported last. */
-  connections: Omit<Connection, "ip">[];
+  connections: Connection[];
   /** Newest first. */
   visits: Visit[];
   /** Whether there are older ones. */
@@ -199,7 +148,18 @@ export interface Visits {
   /** How many are stored, on all pages. */
   total: number;
 }
-export type Visit = Omit<ProxyEvent, "user"> & { number: number };
+/** Something that ended: a connection, a request that failed or a refused login. */
+export interface Visit {
+  number: number;
+  kind: "closed" | "failed" | "login";
+  client: string;
+  target: string;
+  detail: string;
+  sent: number;
+  received: number;
+  seconds: number;
+  time: number;
+}
 
 /** What to enter on a box so that it joins. The code cannot be asked for again. */
 export interface Invitation {
@@ -225,11 +185,6 @@ export interface Tunnel {
   center_endpoint: string;
 }
 
-export interface Settings {
-  /** What the proxy was started with in Docker. */
-  docker: { UI_BIND: string; UI_PORT: string; UI_DOMAIN: string };
-}
-
 /** Get `path`, or post `data` to it. Throws nothing but ApiError. */
 async function call(path: string, data?: object): Promise<unknown> {
   let response: Response;
@@ -243,7 +198,7 @@ async function call(path: string, data?: object): Promise<unknown> {
         body: JSON.stringify(data),
       }),
     });
-    // Caddy answers without JSON when the proxy is down.
+    // Caddy answers without JSON when the control center is down.
     answer = await response.json();
   } catch {
     throw new ApiError(0, NOT_ANSWERING);
@@ -257,19 +212,17 @@ function errorIn(answer: unknown): string {
   return "The server gave an answer that makes no sense here.";
 }
 
-/** What the proxy or the control center says now, or null if not logged in. */
-export async function getState(): Promise<State | Center | null> {
+/** What the control center says now, or null if not logged in. */
+export async function getState(): Promise<Center | null> {
   try {
-    return (await call("state")) as State | Center;
+    return (await call("state")) as Center;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null;
     throw error;
   }
 }
 
-export const getSettings = async () => (await call("settings")) as Settings;
-
-/** Change the password of this dashboard. A proxy's web UI has the same one. */
+/** Change the password of the control center. */
 export async function changeOwnPassword(current: string, chosen: string): Promise<void> {
   await call("password", { current, new: chosen });
 }
@@ -298,26 +251,6 @@ export async function turnOnSecondFactor(code: string): Promise<void> {
 
 export async function turnOffSecondFactor(code: string): Promise<void> {
   await call("second-factor/off", { code });
-}
-
-/** Close an open connection. Also fine if it has ended by itself. */
-export async function disconnect(id: number): Promise<void> {
-  await call("connections/close", { id });
-}
-
-/** Fails if there is a user with that name already. */
-export async function addUser(name: string, password: string): Promise<void> {
-  await call("users/save", { name, password });
-}
-
-/** Also ends the open connections of that user. */
-export async function changePassword(name: string, password: string): Promise<void> {
-  await call("users/save", { name, password, replace: true });
-}
-
-/** Also ends the open connections of that user. */
-export async function removeUser(name: string): Promise<void> {
-  await call("users/remove", { name });
 }
 
 export async function addBox(name: string, way: Way, key: string): Promise<Invitation> {

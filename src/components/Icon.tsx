@@ -8,7 +8,6 @@ export type IconName =
   | "days"
   | "leave"
   | "lock"
-  | "now"
   | "settings"
   | "total"
   | "users";

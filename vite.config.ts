@@ -4,8 +4,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // While developing, the API is that of the web UI on this machine.
-  server: { proxy: { "/api": "http://127.0.0.1:8088" } },
+  // While developing, the API is that of a control center that runs on this machine.
+  server: { proxy: { "/api": "http://127.0.0.1:8090" } },
   // The Content-Security-Policy allows no files written into the page itself.
   build: { assetsInlineLimit: 0 },
   test: { environment: "happy-dom" },

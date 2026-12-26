@@ -6,14 +6,8 @@ import { TextField } from "../components/TextField";
 
 const NEW = { type: "password", autoComplete: "new-password", required: true };
 
-interface Props {
-  say: (text: string) => void;
-  /** What else to know about this password. */
-  note: string;
-}
-
-/** The password of this dashboard. */
-export function PasswordCard({ say, note }: Props) {
+/** The password of the control center. */
+export function PasswordCard({ say }: { say: (text: string) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -54,7 +48,8 @@ export function PasswordCard({ say, note }: Props) {
         <TextField label="New password" name="new" minLength={12} maxLength={1000} {...NEW} />
         <TextField label="New password again" name="again" {...NEW} />
         <p className="text-text-muted">
-          At least 12 characters. Other browsers are logged out. {note}
+          At least 12 characters. Other browsers are logged out. If you forget it, set another one
+          on the server, as the README says.
         </p>
         <p className="text-bad empty:hidden" role="alert">
           {error}

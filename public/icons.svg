@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <!-- From webui/public/icons.svg in the socks4mybox repository; Icon.tsx sets their color and width. -->
-  <symbol id="now" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></symbol>
   <symbol id="activity" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></symbol>
   <symbol id="days" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="4" /><path d="M8 2.5V7M16 2.5V7M3.5 11h17" /></symbol>
   <symbol id="total" viewBox="0 0 24 24"><path d="M5 20v-6M12 20V4M19 20V10" /></symbol>
