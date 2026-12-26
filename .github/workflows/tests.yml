@@ -27,10 +27,17 @@ jobs:
       - run: npm test
       - run: npm run check
       - run: python3 -m unittest
+      # Not SC1111, curly quotes, which are meant.
+      - run: shellcheck --severity=warning --exclude=SC1111 deploy/*.sh tests/*.sh
+      - name: Build without a .env, from files that only their owner may read
+        run: |
+          chmod -R go= .
+          ./deploy/build.sh
+          test ! -e .env
       - name: The control center runs, and lets nobody in before it has a password
         run: |
-          echo CENTER_HOST=172.17.0.1 >.env
-          docker compose up -d --build --wait
+          CENTER_HOST=172.17.0.1 ./deploy/install.sh --without-pull | tee install.log
+          grep 'Password: none yet' install.log
           curl -sS --fail -D- -o /dev/null http://127.0.0.1:8090/ | grep -i '^content-security-policy:'
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/health)" = 200
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/api/state)" = 401
@@ -39,3 +46,32 @@ jobs:
         run: sh tests/wireguard.sh
       - name: Boxes reach the gate over SSH, and nothing else
         run: sh tests/ssh.sh
+      - name: Update as root, restart, stop and run, and keep the password
+        run: |
+          docker compose exec -T center python - <<'END'
+          from center.__main__ import DATABASE
+          from center.passwords import hash_password
+          from center.store import Store
+          Store(DATABASE).save_password(hash_password("only-for-this-test"))
+          END
+          sudo ./deploy/install.sh --without-pull | tee install.log
+          grep 'Password: the one you set' install.log
+          before=$(docker compose ps -q)
+          ./deploy/restart.sh
+          test "$before" != "$(docker compose ps -q)"
+          ./deploy/stop.sh
+          ./deploy/stop.sh
+          test -z "$(docker compose ps -aq)"
+          ./deploy/run.sh
+          curl -sS --fail -H 'Content-Type: application/json' \
+            -d '{"password":"only-for-this-test"}' http://127.0.0.1:8090/api/login
+      - name: Another port, and a start that fails fails the job
+        run: |
+          CENTER_PORT=8091 ./deploy/install.sh --without-pull
+          curl -sS --fail -o /dev/null http://127.0.0.1:8091/
+          if CENTER_PORT=7443 ./deploy/install.sh --without-pull; then exit 1; fi
+          CENTER_PORT=8090 ./deploy/install.sh --without-pull
+          curl -sS --fail -o /dev/null http://127.0.0.1:8090/
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs
