@@ -9,18 +9,21 @@ import json
 import os
 import subprocess
 
-PORT = 51820
+PORT = 51820  # in the container, and outside unless .env says otherwise
 # The last part of an address says what it is for, and tunnel.py what it may reach.
 DEVICES = range(2, 16)
 BOXES = range(16, 255)
 
 
 class Network:
-    def __init__(self, address: str, server: str, folder: str) -> None:
+    def __init__(
+        self, address: str, server: str, folder: str, port: int = PORT
+    ) -> None:
         """``address`` is the control center's own in the network, and ``server`` where
-        the internet finds it, or "" if nobody said."""
+        the internet finds it, or "" if nobody said. ``port`` is the one there."""
         self.address = address
         self.server = server
+        self.port = port
         own = ipaddress.IPv4Address(address)
         if not own.is_private or own.packed[-1] != 1:
             raise ValueError(
@@ -48,7 +51,7 @@ class Network:
             "address": self.address_of(host),
             "center_address": self.address,
             "center_key": self.public_key(),
-            "center_endpoint": f"{server}:{PORT}",
+            "center_endpoint": f"{server}:{self.port}",
         }
 
     def save_peers(self, peers: dict[str, int]) -> None:

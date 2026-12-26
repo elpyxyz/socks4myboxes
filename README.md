@@ -118,6 +118,10 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
 **Docker opens its ports past firewalls such as ufw.** If your provider has a firewall too, open
 UDP port 51820 there, and TCP port 2222 or 7443 only if a box needs it.
 
+If the start fails with "address already in use", something else on that machine has the port. For
+51820 that is often a WireGuard connection of its own. Choose another one in `.env` with
+`CENTER_WIREGUARD_PORT`, `CENTER_SSH_PORT` or `CENTER_PORT`, then run `./deploy/run.sh`.
+
 ### How a box connects
 
 A box always calls the control center, never the other way round. So a box needs no open port,
