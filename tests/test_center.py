@@ -290,7 +290,7 @@ class CenterTest(CenterCase):
         self.api._hosts["https"] = ""
         status, answer = await self.add("office", "https", "")
         self.assertEqual(status, 409)
-        self.assertIn("CENTER_HOST", answer["error"])
+        self.assertIn("CONTROL_CENTER_HOST", answer["error"])
         self.assertEqual(await self.boxes(), [])
 
     async def test_a_box_gets_a_place_in_the_wireguard_network(self):

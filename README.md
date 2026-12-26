@@ -57,7 +57,7 @@ an app on your phone. Until it is on, the control center does not store who visi
 that containers can reach. `127.0.0.1` is no use to a box, as that is its own container.
 
 ```sh
-CENTER_HOST=172.17.0.1 CENTER_BOXES_BIND=172.17.0.1 ./deploy/install.sh
+CONTROL_CENTER_HOST=172.17.0.1 BOXES_BIND=172.17.0.1 ./deploy/install.sh
 ```
 
 Then add the box with **HTTPS**. Do not use `network_mode: host`.
@@ -120,7 +120,7 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
 | Port | For | Who can reach it |
 | --- | --- | --- |
 | 8090, TCP | the dashboard | only the server itself, so you, through SSH |
-| 7443, TCP | boxes that join and report | only the server itself, until you set `CENTER_BOXES_BIND=0.0.0.0` |
+| 7443, TCP | boxes that join and report | only the server itself, until you set `BOXES_BIND=0.0.0.0` |
 | 51820, UDP | WireGuard, for your devices and boxes | everyone, but it does not answer strangers |
 | 2222, TCP | the SSH login for boxes | everyone, but nothing answers until you add a box that uses SSH |
 
@@ -130,7 +130,7 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
 
 If the start fails with "address already in use", something else on that machine has the port. For
 51820 that is often a WireGuard connection of its own. Choose another one in `.env` with
-`CENTER_WIREGUARD_PORT`, `CENTER_SSH_PORT` or `CENTER_PORT`, then run `./deploy/run.sh`.
+`WIREGUARD_PORT`, `BOXES_SSH_PORT` or `UI_PORT`, then run `./deploy/run.sh`.
 
 ### How a box connects
 
@@ -142,7 +142,7 @@ show up.
 
 | Way | Pick it if | On the server |
 | --- | --- | --- |
-| **HTTPS** | you want the least to set up | set `CENTER_BOXES_BIND=0.0.0.0` in `.env`, run `./deploy/run.sh`, and open TCP port 7443 |
+| **HTTPS** | you want the least to set up | set `BOXES_BIND=0.0.0.0` in `.env`, run `./deploy/run.sh`, and open TCP port 7443 |
 | **WireGuard** | you want port 7443 closed to the internet | nothing more |
 | **SSH** | the box can only get out over SSH | open TCP port 2222 |
 | **My own SSH tunnel** | you already keep one running from the box | nothing more |
@@ -248,11 +248,24 @@ Update with `install.sh` and not with `docker compose up`, which leaves the old 
 ports that the new one needs. In commands that you wrote down, `docker compose exec center` is now
 `docker compose exec api`.
 
+The settings in `.env` have the same kind of names as those of SOCKS4MyBOX now. The scripts in
+`deploy/` change the old names in your `.env` and keep the values. They still take the old ones from
+the environment, but change them in your CI jobs. Nothing changes on the boxes.
+
+| Old name | Name now |
+| --- | --- |
+| `CENTER_HOST` | `CONTROL_CENTER_HOST`, as in the box's `.env` |
+| `CENTER_PORT` | `UI_PORT` |
+| `CENTER_BOXES_BIND` | `BOXES_BIND` |
+| `CENTER_SSH_PORT` | `BOXES_SSH_PORT` |
+| `CENTER_WIREGUARD_ADDRESS` | `WIREGUARD_ADDRESS` |
+| `CENTER_WIREGUARD_PORT` | `WIREGUARD_PORT` |
+
 In a CI job or another script, `install.sh` asks nothing, and ends with a status other than 0 if
 something fails. Give it the settings in the environment, by their names in `.env.example`:
 
 ```sh
-CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
+CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
 ```
 
 - `--without-pull` installs the version that the job checked out, not a newer one.

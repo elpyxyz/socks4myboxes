@@ -1,13 +1,13 @@
 #!/bin/sh
 # Logs a box in to the running control center over SSH, and tries what it must and must not
-# be able to do. Needs Docker, and the control center started with CENTER_HOST=172.17.0.1,
+# be able to do. Needs Docker, and the control center started with CONTROL_CENTER_HOST=172.17.0.1,
 # which is this machine for a container, and without a box that uses SSH.
 set -eu
 cd "$(dirname "$0")/.."
 
 compose() { docker compose "$@"; }
 client=center-test-ssh
-port=${CENTER_SSH_PORT:-2222}
+port=${BOXES_SSH_PORT:-2222}
 inside() { docker exec -i "$client" "$@"; }
 # center ACTION [KEY]: as the page does it
 center() {

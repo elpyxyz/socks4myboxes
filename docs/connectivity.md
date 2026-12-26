@@ -106,7 +106,7 @@ flowchart LR
     P["Box: agent"] -->|"internet, TCP 7443"| G["Control center: gate"]
 ```
 
-Port 7443 is closed at first. To open it, set `CENTER_BOXES_BIND=0.0.0.0` in the `.env` of the
+Port 7443 is closed at first. To open it, set `BOXES_BIND=0.0.0.0` in the `.env` of the
 control center and run `./deploy/run.sh`. If your provider has a firewall, open TCP port 7443 there
 too.
 
@@ -158,7 +158,7 @@ flowchart LR
 ```
 
 ```sh
-CENTER_HOST=172.17.0.1 CENTER_BOXES_BIND=172.17.0.1 ./deploy/install.sh
+CONTROL_CENTER_HOST=172.17.0.1 BOXES_BIND=172.17.0.1 ./deploy/install.sh
 ```
 
 Then add the box with **HTTPS**. Never use `network_mode: host`: the firewall rules of the
@@ -174,10 +174,10 @@ changed it.
 | Port | For | Who can reach it | Setting in `.env` |
 | --- | --- | --- | --- |
 | 22, TCP | your own SSH login. Not part of the control center | what you set in ufw | |
-| 51820, UDP | WireGuard, for boxes and your own devices | everyone, but strangers get no answer | `CENTER_WIREGUARD_PORT` |
-| 2222, TCP | the SSH login for boxes | everyone, but nothing answers until a box uses it | `CENTER_SSH_PORT` |
-| 7443, TCP | the gate | only the server itself | `CENTER_BOXES_BIND`: `0.0.0.0` is everyone |
-| 8090, TCP | the page | only the server itself, always | `CENTER_PORT` |
+| 51820, UDP | WireGuard, for boxes and your own devices | everyone, but strangers get no answer | `WIREGUARD_PORT` |
+| 2222, TCP | the SSH login for boxes | everyone, but nothing answers until a box uses it | `BOXES_SSH_PORT` |
+| 7443, TCP | the gate | only the server itself | `BOXES_BIND`: `0.0.0.0` is everyone |
+| 8090, TCP | the page | only the server itself, always | `UI_PORT` |
 
 ### A rented server with ufw
 
@@ -199,7 +199,7 @@ flowchart LR
    sudo ufw enable
    ```
 
-2. **Let `.env` decide about port 7443.** Leave `CENTER_BOXES_BIND` at `127.0.0.1` unless a box
+2. **Let `.env` decide about port 7443.** Leave `BOXES_BIND` at `127.0.0.1` unless a box
    comes over HTTPS.
 3. **Close the rest in your provider's firewall,** if it has one. It comes before the server, so
    Docker cannot get past it. Open only what you use:
@@ -247,12 +247,12 @@ docker compose logs proxy | grep "control center"
 | --- | --- | --- |
 | nothing at all | the box has no address to call | run the whole command from **Add box** again, in the folder of the proxy |
 | `waiting for a join code` | it has the address, but no code | the same |
-| `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New code** |
+| `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CONTROL_CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New code** |
 | `Connect call failed` with another address | nothing answers there, or the port is not 7443 | for HTTPS, [open port 7443](#https). For SSH, look at `systemctl status socks4mybox-ssh` on the box |
 | `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, `sudo wg show` on the box should show a `latest handshake` |
 | `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
 | `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
-| `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
+| `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CONTROL_CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
 | `refused /v1/report with status 403` | the box was removed | add it again |
 | `certificate has expired` | the box was off for more than 30 days | **New code** |
 

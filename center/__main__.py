@@ -38,8 +38,8 @@ AUTHORITY = os.environ.get("CENTER_AUTHORITY", "/authority")
 TUNNEL = os.environ.get("CENTER_TUNNEL", "/tunnel")
 NETWORK = os.environ.get("CENTER_NETWORK", "/network")
 SSH = os.environ.get("CENTER_SSH", "/ssh")
-SSH_PORT = os.environ.get("CENTER_SSH_PORT") or "2222"
-WIREGUARD_PORT = os.environ.get("CENTER_WIREGUARD_PORT") or PORT
+SSH_PORT = os.environ.get("BOXES_SSH_PORT") or "2222"
+WIREGUARD_PORT = os.environ.get("WIREGUARD_PORT") or PORT
 GATE_PORT = 7443
 DASHBOARD_PORT = 8089  # as in the Caddyfile
 
@@ -47,8 +47,8 @@ DASHBOARD_PORT = 8089  # as in the Caddyfile
 _TUNNEL = "172.17.0.1"
 # Where boxes find the control center, by how they connect.
 HOSTS = {
-    "https": os.environ.get("CENTER_HOST", ""),
-    "wireguard": os.environ.get("CENTER_WIREGUARD_ADDRESS") or "10.77.0.1",
+    "https": os.environ.get("CONTROL_CENTER_HOST", ""),
+    "wireguard": os.environ.get("WIREGUARD_ADDRESS") or "10.77.0.1",
     "ssh": _TUNNEL,
     "tunnel": _TUNNEL,
 }
@@ -113,7 +113,7 @@ def set_password(store: Store) -> None:
 def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
     name, key = check_name(name), check_key("wireguard", key)
     if not wireguard.server:
-        raise ValueError("Set CENTER_HOST first, as the README says.")
+        raise ValueError("Set CONTROL_CENTER_HOST first, as the README says.")
     if not wireguard.public_key():
         raise ValueError("The WireGuard network has not started yet. See its log.")
     way_in = wireguard.way_in(store.add_device(name, key))

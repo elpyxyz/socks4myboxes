@@ -27,7 +27,7 @@ class Network:
         own = ipaddress.IPv4Address(address)
         if not own.is_private or own.packed[-1] != 1:
             raise ValueError(
-                "CENTER_WIREGUARD_ADDRESS has to be private and end in .1, such as "
+                "WIREGUARD_ADDRESS has to be private and end in .1, such as "
                 "10.77.0.1."
             )
         self._start = int(own) - 1
