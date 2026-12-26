@@ -19,7 +19,7 @@ from center.network import Network
 from center.passwords import hash_password
 from center.ssh import Ssh, authorized
 from center.store import _VERSIONS, Store, Taken
-from center.tunnel import settings
+from center.tunnel import on_the_machines_network, settings
 
 FINGERPRINT = "0f" * 32
 HOSTS = {
@@ -392,6 +392,13 @@ class CenterTest(CenterCase):
         for address in ("10.77.0.2", "8.8.8.1", "x"):
             with self.assertRaises(ValueError):
                 Network(address, "", "")
+
+    def test_the_tunnel_knows_the_machines_own_network(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(f"{folder}/eth0")
+            self.assertFalse(on_the_machines_network(folder))
+            os.makedirs(f"{folder}/docker0/bridge")
+            self.assertTrue(on_the_machines_network(folder))
 
     async def test_a_database_from_the_first_version_is_brought_up_to_date(self):
         path = self.path + ".old"
