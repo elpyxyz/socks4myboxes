@@ -26,6 +26,16 @@ the whole command, also before any settings: sudo CENTER_PORT=8091 ./deploy/inst
 need_env() {
     [ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
     [ -r .env ] && [ -w .env ] || fail "your user may not change .env. Run this script with sudo."
+    forget_old_file
+}
+
+# compose.yaml was compose.center.yaml once, and .env had to say so. Docker Compose would
+# still look for it there, also when it is run by hand.
+forget_old_file() {
+    old='^COMPOSE_FILE=compose\.center\.yaml[[:space:]]*$'
+    grep -q "$old" .env || return 0
+    text=$(sed "/$old/d" .env) && write_env "$text" || fail "could not write .env"
+    echo "Removed COMPOSE_FILE=compose.center.yaml from .env, as the file is now compose.yaml."
 }
 
 # The value of $1 in .env as Compose reads it: the last one, without quotes or comment.

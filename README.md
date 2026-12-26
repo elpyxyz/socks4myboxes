@@ -227,7 +227,9 @@ country, the law may require it.
 
 An update keeps `.env`, the password, the boxes and the rest of the data. If `git pull` fails,
 `install.sh` stops and leaves everything as it was. If you started the control center with
-`docker compose` before, just run `install.sh` in the same folder.
+`docker compose` before, just run `install.sh` in the same folder. It also takes the old name of
+the Compose file, `compose.center.yaml`, out of your `.env`. Commands with
+`-f compose.center.yaml` work without that part now.
 
 In a CI job or another script, `install.sh` asks nothing, and ends with a status other than 0 if
 something fails. Give it the settings in the environment, by their names in `.env.example`:
