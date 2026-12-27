@@ -2,6 +2,7 @@ import { Header } from "./components/Header";
 import { BoxesPage } from "./pages/BoxesPage";
 import { BoxPage } from "./pages/BoxPage";
 import { LogInPage } from "./pages/LogInPage";
+import { LogsPage } from "./pages/LogsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
 import { VisitsPage } from "./pages/VisitsPage";
@@ -20,6 +21,7 @@ export function App() {
     return <LogInPage server={server} />;
   }
 
+  if (page === "logs") return <LogsPage server={server} center={center} />;
   if (page === "settings") return <SettingsPage server={server} center={center} />;
   if (page === "sitemap") return <SiteMapPage server={server} />;
   const { box: id, user } = placeIn(page);

@@ -403,7 +403,7 @@ class OrdersTest(DetailsCase):
             (200, {"state": "waiting", "error": ""}),
         )
         self.store.take_orders(1, time.time())
-        self.store.finish_orders(1, [(answer["id"], "")])
+        self.store.finish_orders(1, [(answer["id"], "")], time.time())
         self.assertEqual((await self.call("orders/state", answer))[1]["state"], "done")
         (order,) = await self.log()
         self.assertEqual(

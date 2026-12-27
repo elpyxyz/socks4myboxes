@@ -111,7 +111,7 @@ class CenterTest(CenterCase):
         for path in (
             *("password", "boxes/add", "boxes/code", "boxes/remove", "logout"),
             *("second-factor/new", "second-factor/on", "second-factor/off"),
-            *("details", "details/visits", "details/delete"),
+            *("details", "details/visits", "details/delete", "logs"),
         ):
             self.assertEqual((await self.call(path, {}))[0], 401, path)
 

@@ -4,6 +4,7 @@
 - [Change things on a box](#change-things-on-a-box)
 - [Open it through WireGuard](#open-it-through-wireguard)
 - [Who visited what](#who-visited-what)
+- [Logs](#logs)
 
 ## What is on each page
 
@@ -12,6 +13,7 @@
 | **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
 | **One box** | how it connects, its users, what you changed, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
+| **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
 | **Site map** | every page, and which calls it makes | |
 
@@ -84,3 +86,27 @@ your second factor is on, and otherwise throws them away on arrival.
 
 If other people use your boxes, tell them what is recorded and for how long. Depending on the
 country, the law may require it.
+
+## Logs
+
+**Logs** at the top shows what the control center noticed, latest first. A text that does not fit
+on its line is cut, and **Expand** next to it shows all of it.
+
+| Severity | Events |
+| --- | --- |
+| Information | logged in or out, password changed, second factor on, visited sites opened, details deleted |
+| | box added, joined, restarted, back or removed, new join code, certificate renewed |
+| | change requested or made on a box, WireGuard device added or removed, control center started |
+| Warning | wrong password, wrong code, second factor off, join code refused, box silent, change failed |
+| Error | something failed in the server itself, in the containers `api` or `records` |
+
+- **A box is silent** once it has not reported for 3 minutes.
+- **The same again** within 10 minutes is one entry that says how often it happened. Of refused join
+  codes, at most one in 5 seconds is counted.
+- **No user names, visited sites or passwords** are in there, so the logs also work without a
+  second factor. The names of boxes and the addresses that you log in from are.
+- **You cannot delete entries here,** so whoever gets into the dashboard cannot hide what they did.
+  They go after a year, or when there are more than 1000 of the same event.
+
+What the other containers write is not on this page. For that, run `docker compose logs` on the
+server.

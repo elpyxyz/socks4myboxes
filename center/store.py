@@ -14,8 +14,9 @@ from .details import (
     day_before,
     day_of,
 )
+from .logs import INFO, WARNING, Logs
 from .network import BOXES, DEVICES
-from .orders import MOST_ORDERS, ORDER_SECONDS, state_of
+from .orders import ACTIONS, MOST_ORDERS, ORDER_SECONDS, state_of
 
 # How long you can go on looking at one user's visited sites before it counts as another look.
 ONE_LOOK_SECONDS = 10 * 60
@@ -101,6 +102,17 @@ _VERSIONS = (
     ) STRICT""",
         "CREATE INDEX orders_of_box ON orders (box, id)",
     ),
+    (
+        # See logs.py. The time is that of the first, if the same happened several times.
+        """CREATE TABLE logs (
+        number INTEGER PRIMARY KEY,
+        time REAL NOT NULL, severity TEXT NOT NULL, event TEXT NOT NULL,
+        text TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1
+    ) STRICT""",
+        "CREATE INDEX logs_of_event ON logs (event, number)",
+        # Whether the log says that it stopped reporting.
+        "ALTER TABLE boxes ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0",
+    ),
 )
 
 
@@ -116,6 +128,7 @@ class Store:
         self._db.row_factory = sqlite3.Row
         # What is deleted is overwritten, and not only marked as free.
         self._db.execute("PRAGMA secure_delete = ON")
+        self.logs = Logs(self._db, self.transaction)
         try:
             self._set_up()
         except BaseException:
@@ -123,7 +136,7 @@ class Store:
             raise
 
     def _set_up(self) -> None:
-        with self._transaction() as db:
+        with self.transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > len(_VERSIONS):
                 raise ValueError("The database was made by a newer version.")
@@ -133,8 +146,12 @@ class Store:
             db.execute(f"PRAGMA user_version = {len(_VERSIONS)}")
 
     @contextlib.contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
-        """Everything in the block is saved, or nothing is."""
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Everything in the block is saved, or nothing is. One inside another is part of
+        that. Never await in the block: others would write into it."""
+        if self._db.in_transaction:
+            yield self._db
+            return
         with self._db:  # commits, or rolls back after an error
             self._db.execute("BEGIN IMMEDIATE")
             yield self._db
@@ -166,7 +183,7 @@ class Store:
         return bool(self.second_factor()[0])
 
     def save_second_factor(self, secret: str, step: int) -> None:
-        with self._transaction():
+        with self.transaction():
             self._save_setting("second_factor", secret)
             self._save_setting("last_step", str(step))
 
@@ -189,13 +206,18 @@ class Store:
             for row in rows
         ]
 
+    def name_of(self, box: int) -> str:
+        """Or how to call it once it is gone."""
+        row = self._db.execute("SELECT name FROM boxes WHERE id = ?", (box,)).fetchone()
+        return row["name"] if row else f"box {box}"
+
     def add_box(self, name: str, way: str, key: str, now: float) -> int:
         """Return its number. It has no join code yet: see ``replace_code``.
 
         Raises Taken, worded for the dashboard, if it cannot be told from another.
         """
         folded = name.casefold()
-        with self._transaction() as db:
+        with self.transaction() as db:
             if db.execute("SELECT 1 FROM boxes WHERE folded = ?", (folded,)).fetchone():
                 raise Taken(f"There is already a box “{name}”.")
             _refuse_known(db, key)
@@ -221,7 +243,7 @@ class Store:
         return (row["way"], row["host"]) if row else ("", None)
 
     def remove_box(self, box: int) -> None:
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute("DELETE FROM boxes WHERE id = ?", (box,))
             for table in ("visits", "totals", "looks", "orders"):
                 db.execute(f"DELETE FROM {table} WHERE box = ?", (box,))
@@ -233,7 +255,7 @@ class Store:
     def add_device(self, name: str, key: str) -> int:
         """Return the last part of its address, or raise Taken."""
         folded = name.casefold()
-        with self._transaction() as db:
+        with self.transaction() as db:
             if db.execute(
                 "SELECT 1 FROM devices WHERE folded = ?", (folded,)
             ).fetchone():
@@ -292,7 +314,7 @@ class Store:
         self, code_hash: str, request_hash: str, now: float
     ) -> tuple[int, int] | None:
         """Use a join code, and return the same as ``box_to_join``."""
-        with self._transaction() as db:
+        with self.transaction() as db:
             joined = self.box_to_join(code_hash, request_hash, now)
             if joined:
                 box, number = joined
@@ -346,9 +368,15 @@ class Store:
         self, box: int, now: float, report: dict, details: dict | None = None
     ) -> None:
         """Without a second factor for the login, the details are thrown away."""
-        with self._transaction() as db:
+        with self.transaction() as db:
+            before = db.execute(
+                "SELECT name, quiet, report FROM boxes WHERE id = ?", (box,)
+            ).fetchone()
+            if before:
+                name, quiet, last = before
+                self.logs.note_report(name, bool(quiet), json.loads(last), report, now)
             row = db.execute(
-                "UPDATE boxes SET seen = ?, report = ?, connections = '[]' "
+                "UPDATE boxes SET seen = ?, report = ?, connections = '[]', quiet = 0 "
                 "WHERE id = ? RETURNING cleared",
                 (now, json.dumps(report), box),
             ).fetchone()
@@ -476,7 +504,7 @@ class Store:
         # Asked for all the time, so without a transaction as long as there are none.
         if not self._db.execute(f"SELECT 1 {waiting}", which).fetchone():
             return []
-        with self._transaction() as db:
+        with self.transaction() as db:
             rows = db.execute(
                 f'SELECT id, action, "values" {waiting} ORDER BY id LIMIT ?',
                 (*which, MOST_ORDERS),
@@ -490,12 +518,26 @@ class Store:
             for row in rows
         ]
 
-    def finish_orders(self, box: int, done: list[tuple[int, str]]) -> None:
-        self._db.executemany(
-            "UPDATE orders SET status = iif(? = '', 'done', 'failed'), error = ? "
-            "WHERE id = ? AND box = ? AND status = 'sent'",
-            [(error, error, number, box) for number, error in done],
-        )
+    def finish_orders(self, box: int, done: list[tuple[int, str]], now: float) -> None:
+        if not done:
+            return
+        with self.transaction() as db:
+            for number, error in done:
+                row = db.execute(
+                    "UPDATE orders SET status = iif(?1 = '', 'done', 'failed'), error = ?1 "
+                    "WHERE id = ?2 AND box = ?3 AND status = 'sent' "
+                    "RETURNING action, (SELECT name FROM boxes WHERE id = ?3) AS name",
+                    (error, number, box),
+                ).fetchone()
+                if not row:
+                    continue
+                what = f"“{row['name']}”: {ACTIONS[row['action']]}."
+                if error:
+                    # Not the reason, which can have the name of the user.
+                    what += " The page of the box says why it did not."
+                    self.logs.record(WARNING, "Change failed", what, now)
+                else:
+                    self.logs.record(INFO, "Change made", what, now)
 
     def _forget_missed_orders(self, now: float) -> None:
         """The values of those that the box never asked for."""
@@ -510,7 +552,7 @@ class Store:
         ``before`` is the number of the last one you have, or 0 for the latest. That
         you looked is written down, once for a few minutes.
         """
-        with self._transaction() as db:
+        with self.transaction() as db:
             row = db.execute(
                 "SELECT connections FROM boxes WHERE id = ?", (box,)
             ).fetchone()
@@ -546,7 +588,7 @@ class Store:
         """Of one user of a box, or of all of its users, or of all boxes."""
         where, values = ("TRUE", []) if box is None else ("box = ?", [box])
         whose, names = (" AND user = ?", [user]) if user is not None else ("", [])
-        with self._transaction() as db:
+        with self.transaction() as db:
             for table in ("visits", "totals"):
                 db.execute(f"DELETE FROM {table} WHERE {where}{whose}", values + names)
             # That you looked or changed something stays, but not whom it was about.
@@ -576,7 +618,7 @@ class Store:
     def delete_old(self, now: float) -> None:
         """What has been kept for as long as it may."""
         self._forget_missed_orders(now)
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute(
                 "DELETE FROM visits WHERE time < ?", (now - VISITS_DAYS * 24 * 60 * 60,)
             )
@@ -588,6 +630,7 @@ class Store:
                     f"DELETE FROM {table} WHERE time < ?",
                     (now - TOTALS_DAYS * 24 * 60 * 60,),
                 )
+            self.logs.delete_old(now)
 
 
 def _sum(what: str) -> str:

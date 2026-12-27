@@ -25,6 +25,7 @@ from .boxes import check_report, hash_secret, proves
 from .certificates import check_request, fingerprint
 from .details import check_details, clean
 from .inside import ask, serve
+from .logs import INFO, WARNING
 from .orders import check_done
 from .store import Store
 from .web import MAX_BODY, HTTPError, number, read_json, refusing, text
@@ -33,6 +34,8 @@ log = logging.getLogger(__name__)
 
 # Of a box.
 MAX_REPORT = 16 * 1024 * 1024
+# At most one refused join code in this time gets into the log of the dashboard.
+REFUSAL_SECONDS = 5
 
 
 class Records:
@@ -41,6 +44,7 @@ class Records:
     def __init__(self, store: Store, authority: AuthorityClient) -> None:
         self._store = store
         self._authority = authority
+        self._next_refusal = 0.0
         self._server: asyncio.Server | None = None
 
     async def start(self, path: str) -> None:
@@ -101,6 +105,7 @@ class Records:
                     self._store.count_up(box),
                 )
                 log.info("box %d has a new certificate", box)
+                self._record(box, "Certificate renewed", "has a new certificate")
                 return {"certificate": certificate}, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
 
@@ -114,18 +119,35 @@ class Records:
             box = self._store.box_to_join(*said)
         if not box:
             log.warning("refused a join code")
+            self._record_refusal()
             raise HTTPError(
                 HTTPStatus.FORBIDDEN,
                 "This code is wrong, used or too old. Get another one.",
             )
         # The code is used up only once there is a certificate.
         certificate = await self._authority.sign_box(request, *box)
-        if self._store.join(*said) != box:
-            raise HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "Something else came first. Try again."
-            )
+        with self._store.transaction():
+            if self._store.join(*said) != box:
+                raise HTTPError(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "Something else came first. Try again.",
+                )
+            self._record(box[0], "Box joined", "has joined with its code")
         log.info("box %d joined", box[0])
         return {"certificate": certificate}
+
+    def _record_refusal(self) -> None:
+        """Not each one of a flood, as anybody on the internet can cause them, and every
+        entry has to reach the disk."""
+        if time.monotonic() < self._next_refusal:
+            return
+        self._next_refusal = time.monotonic() + REFUSAL_SECONDS
+        text = "Something tried to join with a code that is wrong, used or too old."
+        self._store.logs.record(WARNING, "Join code refused", text, time.time())
+
+    def _record(self, box: int, event: str, what: str) -> None:
+        text = f"“{self._store.name_of(box)}” {what}."
+        self._store.logs.record(INFO, event, text, time.time())
 
     def _save_report(self, box: int, data: dict, sent: dict) -> None:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")
@@ -133,7 +155,7 @@ class Records:
             report = check_report(sent)
         self._store.save_report(box, time.time(), report, check_details(sent))
         self._store.save_connection(box, address, ends)
-        self._store.finish_orders(box, check_done(sent))
+        self._store.finish_orders(box, check_done(sent), time.time())
 
 
 def _request(data: dict) -> str:

@@ -45,6 +45,8 @@ export interface Center {
   started: number;
   /** Whether logging in also takes a code from a phone. */
   second_factor: boolean;
+  /** Another number whenever something was added to the logs. */
+  log_changes: number;
   /** By name. */
   boxes: Box[];
 }
@@ -159,6 +161,26 @@ export interface Visit {
   received: number;
   seconds: number;
   time: number;
+}
+
+/** What the control center noticed, newest first. */
+export interface Logs {
+  entries: LogEntry[];
+  /** Whether there are older ones. */
+  more: boolean;
+  /** How many are stored, on all pages. */
+  total: number;
+}
+export interface LogEntry {
+  number: number;
+  /** When it happened, or the first time if it did so several times within 10 minutes. */
+  time: number;
+  severity: "info" | "warning" | "error";
+  /** A few words, such as "Wrong password". */
+  event: string;
+  text: string;
+  /** How often. */
+  count: number;
 }
 
 /** What to enter on a box so that it joins. The code cannot be asked for again. */
@@ -293,6 +315,10 @@ export async function giveOrder(
 /** The latest, or those before one that you have. The server writes down that you looked. */
 export const getVisits = async (box: number, user: string, most: number, before = 0) =>
   (await call("details/visits", { box, user, most, before })) as Visits;
+
+/** The latest, or those before one that you have. */
+export const getLogs = async (most: number, before = 0) =>
+  (await call("logs", { most, before })) as Logs;
 
 /** Of one user of a box, of all users of a box, or of all boxes. */
 export async function deleteDetails(whose: { box?: number; user?: string }): Promise<void> {
