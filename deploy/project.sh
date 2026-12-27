@@ -137,6 +137,13 @@ stop_all() { docker compose down --remove-orphans; }
 # For update.sh, once the new version runs.
 after_update() { :; }
 
+# For auto-update.sh, if it could not install release $1, or not even look for one if that is
+# empty. If the control center does not run, there is no page to show it on either.
+update_failed() {
+    docker compose exec -T api python -m center update-failed "$1" </dev/null ||
+        echo "This is not in the logs of the dashboard." >&2
+}
+
 # The rest is for install.sh.
 
 more_options=
