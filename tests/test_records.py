@@ -89,6 +89,15 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(connection["address"], "192.0.2.7")
         self.assertEqual(connection["certificate_ends"], 1800000000)
 
+    async def test_a_report_is_stored_as_a_whole_or_not_at_all(self):
+        broken = sqlite3.OperationalError("disk full")
+        with (
+            mock.patch.object(self.store.orders, "finish", side_effect=broken),
+            self.assertLogs("center.web", "ERROR"),
+        ):
+            self.assertEqual(await self.refused(self.send(report())), 500)
+        self.assertIsNone(self.store.boxes()[0]["seen"])
+
     async def test_no_answer_has_the_login_or_visited_sites(self):
         await self.send(report(events=[event(1)]))
         box = {"box": self.home[0], "certificate": self.home[1]}

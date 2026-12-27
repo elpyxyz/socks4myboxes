@@ -76,9 +76,8 @@ Boxes also report their users' names and the sites they visit. To get only total
 `CONTROL_CENTER_REPORT=totals` on the box. The control center stores the names and sites only while
 your second factor is on, and otherwise throws them away on arrival.
 
-- Visited sites are deleted after 30 days, and the daily totals of each user after a year. An
-  [update](server.md#go-back) keeps a copy of the database from before it, which still has what was
-  deleted since, until the next update.
+- Visited sites are deleted after 30 days, and the daily totals of each user after a year. That
+  goes for the copies that an [update](server.md#go-back) keeps, too.
 - What you changed from here is kept for a year.
 - **Latest logs received from** a box, on its page, are up to 20 entries of the box's own log. Each report
   replaces them. **User** is whom an entry is about, if anybody. Boxes

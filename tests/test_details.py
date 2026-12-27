@@ -1,7 +1,9 @@
 """Who visited what: what is stored, for how long, and how it is deleted."""
 
 import asyncio
+import contextlib
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -360,6 +362,45 @@ class DetailsTest(DetailsCase):
         for table in ("visits", "totals", "looks"):
             rows = self.store._db.execute(f"SELECT count(*) FROM {table}").fetchone()
             self.assertEqual(rows[0], 0, table)
+
+    def copies(self):
+        """What an update and a rollback leave, see deploy/."""
+        self.report(events=[event(1), event(2, user="bob")], traffic=[total()])
+        folder = Path(self.path).parent
+        paths = [folder / "before-update.db", folder / "undone-update.db"]
+        for path in paths:
+            with contextlib.closing(sqlite3.connect(path)) as copy:
+                self.store._db.backup(copy)
+        return paths
+
+    def visited(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as copy:
+            return [user for (user,) in copy.execute("SELECT user FROM visits")]
+
+    async def test_details_are_deleted_from_copies_too(self):
+        paths = self.copies()
+        await self.call("details/delete", {"box": 1, "user": "bob"})
+        for path in paths:
+            self.assertEqual(self.visited(path), ["alice"])
+        await self.call("boxes/remove", {"id": 1})
+        for path in paths:
+            self.assertEqual(self.visited(path), [])
+            self.assertNotIn(b"site1.example", path.read_bytes())
+
+    async def test_old_ones_are_deleted_from_copies_too(self):
+        paths = self.copies()
+        self.store.copies.delete_old(NOW + 31 * DAY)
+        for path in paths:
+            self.assertEqual(self.visited(path), [])
+
+    async def test_a_copy_that_cannot_be_read_is_no_secret(self):
+        (path, _) = self.copies()
+        path.write_bytes(b"not a database" * 1000)
+        with self.assertLogs("center.api", "ERROR"):
+            status, answer = await self.call("details/delete", {})
+        self.assertEqual(status, 500)
+        self.assertIn("copy", answer["error"])
+        self.assertEqual(self.names(), [])
 
     async def test_old_ones_are_deleted(self):
         self.report(events=[event(1), event(2, user="bob")], traffic=[total()])

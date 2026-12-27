@@ -127,6 +127,7 @@ docker volume rm socks4myboxes-center_authority
 
 It takes 200 connections at once. Strangers get at most 20 of them from one address, and about 20
 seconds each. Boxes do not count once they have shown their certificate, so many can share an address.
+Each box gets at most 3, so one that was taken over cannot keep out the others.
 But somebody at the same address as a box, such as a user of its proxy, can take those 20 and keep
 that box out for as long. Somebody with many addresses can still delay reports. The proxies go on
 working, and the boxes send later what they could not. A firewall that lets in only the addresses of

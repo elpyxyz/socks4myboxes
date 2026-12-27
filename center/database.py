@@ -1,6 +1,9 @@
-"""The tables of the database, and how it gets from one version to the next."""
+"""The file of the database: its tables, how it is changed, and how it gets from one version
+to the next."""
 
+import contextlib
 import sqlite3
+from collections.abc import Iterator
 
 # Each entry brings the database from one version to the next.
 VERSIONS = (
@@ -99,6 +102,26 @@ VERSIONS = (
         "ALTER TABLE boxes ADD COLUMN latest_logs TEXT NOT NULL DEFAULT '[]'",
     ),
 )
+
+
+def connect(path: str) -> sqlite3.Connection:
+    db = sqlite3.connect(path, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    # What is deleted is overwritten, and not only marked as free.
+    db.execute("PRAGMA secure_delete = ON")
+    return db
+
+
+@contextlib.contextmanager
+def transaction(db: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Everything in the block is saved, or nothing is. One inside another is part of that.
+    Never await in the block: others would write into it."""
+    if db.in_transaction:
+        yield db
+        return
+    with db:  # commits, or rolls back after an error
+        db.execute("BEGIN IMMEDIATE")
+        yield db
 
 
 def set_up(db: sqlite3.Connection) -> None:

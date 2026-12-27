@@ -8,6 +8,9 @@ import ipaddress
 import json
 import os
 import subprocess
+import tempfile
+
+from .boxes import check_key
 
 PORT = 51820  # in the container, and outside unless .env says otherwise
 # The last part of an address says what it is for, and tunnel.py what it may reach.
@@ -37,8 +40,10 @@ class Network:
         return str(ipaddress.IPv4Address(self._start + host))
 
     def public_key(self) -> str:
-        """The control center's, or "" as long as the tunnel has never started."""
-        return read_file(self._public_key).strip()
+        """The control center's, or "" as long as the tunnel has never started. Raises
+        ValueError for anything else, as it ends up in a command that you run on a box."""
+        key = read_file(self._public_key).strip()
+        return check_key("wireguard", key) if key else ""
 
     def save_public_key(self, key: str) -> None:
         replace_file(self._public_key, key + "\n")
@@ -96,11 +101,21 @@ def read_file(path: str) -> str:
 
 
 def replace_file(path: str, content: str) -> None:
-    """In one step, so that nobody reads half of it."""
-    with open(path + ".new", "w") as file:
-        file.write(content)
-    os.chmod(path + ".new", 0o644)  # the other part runs as another user
-    os.replace(path + ".new", path)
+    """In one step, so that nobody reads half of it.
+
+    Other parts can write in the same folder. So the new file has a name that nobody can
+    know before, or one that was taken over could put a link to another file there.
+    """
+    folder, name = os.path.split(path)
+    number, new = tempfile.mkstemp(prefix=f"{name}.", dir=folder)
+    try:
+        with open(number, "w") as file:
+            file.write(content)
+        os.chmod(new, 0o644)  # the other part runs as another user
+        os.replace(new, path)
+    except BaseException:
+        os.unlink(new)
+        raise
 
 
 def run_command(*command: str, given: str = "") -> str:

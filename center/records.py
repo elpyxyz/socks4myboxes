@@ -153,9 +153,11 @@ class Records:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")
         with refusing():
             report = check_report(sent)
-        self._store.save_report(box, time.time(), report, check_details(sent))
-        self._store.save_connection(box, address, ends)
-        self._store.orders.finish(box, check_done(sent), time.time())
+        details, done = check_details(sent), check_done(sent)
+        with self._store.transaction():
+            self._store.save_report(box, time.time(), report, details)
+            self._store.save_connection(box, address, ends)
+            self._store.orders.finish(box, done, time.time())
 
 
 def _request(data: dict) -> str:

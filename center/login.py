@@ -175,7 +175,9 @@ class Login:
                     "No password is set yet. Set one on the server first, as the "
                     "README says.",
                 )
-            if not await asyncio.to_thread(matches, password, hashed):
+            right = await asyncio.to_thread(matches, password, hashed)
+            # Somebody can have changed it meanwhile. Then the old one lets nobody in.
+            if not right or hashed != self._store.password():
                 log.warning("wrong password from %s", visitor)
                 self._wrong.failed(visitor)
                 self._wrong_in_total.failed("")
@@ -189,8 +191,9 @@ class Login:
         new = text(data, "new")
         with refusing():
             check_new_password(new)
-        await self._check_password(text(data, "current"), headers)
         hashed = await asyncio.to_thread(hash_password, new)
+        # Last, so that nothing can change between this and saving the new one.
+        await self._check_password(text(data, "current"), headers)
         with self._store.transaction():
             self._store.save_password(hashed)
             self._record(

@@ -96,8 +96,8 @@ before the update and tells you so. After that:
 - What was reported since is only in `/data/undone-update.db` in the container `api`.
 
 Both copies, `before-update.db` and `undone-update.db`, are in the same volume as the database, and hold
-the same private data, also what was deleted from the database since. Each stays until the next one
-replaces it.
+the same private data. Each stays until the next one replaces it. Details that you delete in the
+dashboard, or that are too old, are deleted from both as well.
 
 ### From a version of 2026
 

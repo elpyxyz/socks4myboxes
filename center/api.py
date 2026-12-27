@@ -7,6 +7,7 @@ own web UI.
 import asyncio
 import logging
 import os
+import sqlite3
 import time
 from http import HTTPStatus
 
@@ -118,6 +119,7 @@ class Api:
                     self._store.remove_box(box)
                 self.let_in()
                 log.info("removed box %d", box)
+                self._delete_in_copies(box, None)
             case "POST", "/api/logs":
                 return self._store.logs.page(*_page(data)), None
             case "POST", "/api/details":
@@ -247,6 +249,18 @@ class Api:
             whose,
             "all boxes" if box is None else f"box {box}",
         )
+        self._delete_in_copies(box, user)
+
+    def _delete_in_copies(self, box: int | None, user: str | None) -> None:
+        try:
+            self._store.copies.delete_details(time.time(), box, user)
+        except sqlite3.Error as error:
+            log.error("cannot delete details in the copies of the database: %s", error)
+            raise HTTPError(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                "Deleted, but not in the copy of the database that the last update kept. "
+                "See the log of the API.",
+            ) from None
 
     def _add_box(self, data: dict) -> dict:
         way = text(data, "way")

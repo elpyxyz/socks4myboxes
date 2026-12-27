@@ -8,9 +8,9 @@ import contextlib
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
 
-from .database import set_up
+from .copies import Copies
+from .database import connect, set_up, transaction
 from .logs import Logs
 from .network import BOXES, DEVICES
 from .orders import Orders
@@ -25,13 +25,11 @@ class Store:
     def __init__(self, path: str) -> None:
         # Created here so that nobody else can read it, not even briefly.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
-        self._db = sqlite3.connect(path, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        # What is deleted is overwritten, and not only marked as free.
-        self._db.execute("PRAGMA secure_delete = ON")
+        self._db = connect(path)
         self.logs = Logs(self._db, self.transaction)
         self.orders = Orders(self._db, self.transaction, self.logs)
         self.details = StoredDetails(self._db, self.transaction)
+        self.copies = Copies(os.path.dirname(path))
         try:
             self._set_up()
         except BaseException:
@@ -42,16 +40,9 @@ class Store:
         with self.transaction() as db:
             set_up(db)
 
-    @contextlib.contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Everything in the block is saved, or nothing is. One inside another is part of
-        that. Never await in the block: others would write into it."""
-        if self._db.in_transaction:
-            yield self._db
-            return
-        with self._db:  # commits, or rolls back after an error
-            self._db.execute("BEGIN IMMEDIATE")
-            yield self._db
+    def transaction(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        """See ``transaction`` in database.py."""
+        return transaction(self._db)
 
     def close(self) -> None:
         self._db.close()

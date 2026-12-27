@@ -1,6 +1,7 @@
 """What boxes connect to, over real TLS and with real certificates."""
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -374,6 +375,19 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.report(self.box), 429)
         writer.write(body)
         self.assertIn(b" 200 ", await reader.readline())
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_a_box_can_hold_only_a_few_connections(self):
+        await self.join(self.box)
+        held = [await self.connect(self.box) for _ in range(3)]
+        await asyncio.sleep(0.2)
+        reader, writer = await self.connect(self.box)
+        async with asyncio.timeout(1):
+            with contextlib.suppress(ConnectionError):  # it is cut off
+                self.assertEqual(await reader.read(), b"")
+        for _, each in [*held, (reader, writer)]:
+            each.close()
+        await asyncio.sleep(0.2)
         self.assertEqual(await self.report(self.box), 200)
 
     async def test_silent_strangers_take_up_only_so_many_places(self):
