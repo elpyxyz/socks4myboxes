@@ -60,8 +60,9 @@ class Login:
         return self._store.password(), self._store.second_factor()[0]
 
     def _keep(self, session: str) -> None:
-        """After a change to what a login takes, which ends all the others."""
-        self._sessions[session] = (self._sessions[session][0], self._takes())
+        """After a change to what a login takes. It ends all the others, also if somebody
+        changes it back."""
+        self._sessions = {session: (self._sessions[session][0], self._takes())}
 
     async def log_in(self, data: dict, headers: dict[str, str]) -> str:
         """Return the cookie's value, or "" if the code is still missing."""

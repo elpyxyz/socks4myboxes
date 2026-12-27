@@ -253,6 +253,18 @@ class CenterTest(CenterCase):
         self.assertFalse((await self.call("state"))[1]["second_factor"])
         await self.log_in()
 
+    async def test_a_login_that_ended_does_not_come_back(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        other = self.cookie
+        await self.log_in()
+        secret = await self.turn_on(step)
+        code = second_factor.code_at(secret, step + 1)
+        await self.call("second-factor/off", {"code": code})
+        self.assertEqual((await self.call("state"))[0], 200)
+        self.cookie = other
+        self.assertEqual((await self.call("state"))[0], 401)
+
     async def test_the_second_factor_needs_the_password_and_a_code_to_start(self):
         step = self.stop_the_clock()
         await self.log_in()

@@ -10,7 +10,8 @@ VERSIONS = (
     (
         "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
         # AUTOINCREMENT, so that a new box never gets the number of a removed one.
-        # Of the join code only the hash is kept, so a stolen file lets nobody join.
+        # Of the join code only the hash is kept. That is still enough to join with until
+        # the code is used or runs out, so the file has to stay private.
         """CREATE TABLE boxes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE,
