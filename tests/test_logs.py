@@ -12,6 +12,7 @@ from unittest import mock
 
 from center import __main__ as program
 from center.logs import MOST_LOGS, ONE_ENTRY_SECONDS, QUIET_SECONDS, LogHandler
+from center.passwords import matches
 from tests.test_center import PASSWORD, WIREGUARD_KEY, other_key
 from tests.test_details import DAY, NOW, DetailsCase, event
 
@@ -287,6 +288,29 @@ class LogsTest(DetailsCase):
             contextlib.redirect_stdout(io.StringIO()),
         ):
             program.main()
+
+    async def test_the_first_password_replaces_none(self):
+        def leaves(*arguments, typed=""):
+            with (
+                mock.patch("sys.stdin", io.StringIO(typed)),
+                self.assertRaises(SystemExit) as end,
+            ):
+                self.run_command("password", *arguments)
+            return end.exception.code
+
+        self.assertEqual(leaves("--is-set"), 0)
+        before = self.store.password()
+        self.assertIn("already", leaves("--first", typed="another password\n"))
+        self.assertEqual(self.store.password(), before)
+
+        self.store.save_password("")
+        self.assertEqual(leaves("--is-set"), 3)
+        self.assertIn("at least 12", leaves("--first", typed="eleven-long\n"))
+        self.assertIn("characters", leaves("--first", typed="more than\none line\n"))
+        self.assertEqual(self.store.password(), "")
+        with mock.patch("sys.stdin", io.StringIO("the first password\n")):
+            self.run_command("password", "--first")
+        self.assertTrue(matches("the first password", self.store.password()))
 
     async def test_what_is_done_on_the_server_is_logged(self):
         self.run_command("device", "add", "laptop", other_key(1))

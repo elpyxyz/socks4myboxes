@@ -1,10 +1,11 @@
 #!/bin/sh
-# Stops the control center until you use run.sh, also after a reboot. The boxes, the
-# password, the keys and the rest of the data are kept.
+# Stops everything until you use run.sh, also after a reboot. Settings, passwords, keys and
+# the rest of the data are kept.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 need_docker
-[ ! -e .env ] || need_env
-docker compose down --remove-orphans
+need_env_or_none
+stop_all

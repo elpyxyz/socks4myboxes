@@ -1,12 +1,13 @@
 #!/bin/sh
-# Restarts the whole control center, also with a new build or changes to .env. The boxes
-# connect again by themselves. You have to log in again.
+# Restarts everything, also with a new build or changes to .env. This ends all open
+# connections.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 need_docker
 need_env
-check_host
+check_settings
 docker compose build
-start --force-recreate || start_failed restart
+start_all --force-recreate || start_failed restart

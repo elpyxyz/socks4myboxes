@@ -7,6 +7,8 @@ python -m center records     store what the gate passes on until stopped
 python -m center tunnel      run the WireGuard network until stopped
 python -m center ssh         run the SSH login for boxes until stopped
 python -m center password    ask for a password and set it
+python -m center password --is-set   end with status 0 if there is one, or 3
+python -m center password --first    read one from the input and set it, if there is none
 python -m center second-factor off    log in without a code, if you lost your phone
 
 python -m center devices                    list what may open the dashboard over WireGuard
@@ -166,6 +168,19 @@ def set_password(store: Store) -> None:
     print("Password set. All browsers are logged out.")
 
 
+def set_first_password(store: Store) -> None:
+    """For install.sh, which must not replace a password."""
+    password = sys.stdin.read().removesuffix("\n")
+    check_new_password(password)
+    hashed = hash_password(password)
+    with store.transaction():
+        if store.password():
+            raise ValueError("There is a password already.")
+        store.save_password(hashed)
+        text = "The first one, by install.sh."
+        store.logs.record(INFO, "Password changed", text, time.time())
+
+
 def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
     name, key = check_name(name), check_key("wireguard", key)
     if not wireguard.server:
@@ -232,6 +247,10 @@ def main() -> None:
                 asyncio.run(serve_records(store, wireguard))
             case ["password"]:
                 set_password(store)
+            case ["password", "--is-set"]:
+                sys.exit(0 if store.password() else 3)
+            case ["password", "--first"]:
+                set_first_password(store)
             case ["second-factor", "off"]:
                 with store.transaction():
                     store.save_second_factor("", 0)

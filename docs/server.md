@@ -6,7 +6,7 @@ Run these in the folder of the control center. If Docker needs `sudo`, put `sudo
 | --- | --- |
 | [get a fresh server ready](#a-fresh-server) | `sudo ./deploy/setup.sh` |
 | update it | `./deploy/update.sh` |
-| have it [update itself](#update-by-itself) | `sudo ./deploy/auto-update.sh on` |
+| have it [update itself](#update-by-itself), or not | `sudo ./deploy/auto-update.sh on`, or `off` |
 | go back to the version before the last update | `./deploy/rollback.sh` |
 | apply what you changed in `.env` | `./deploy/run.sh` |
 | restart all of it | `./deploy/restart.sh` |
@@ -44,6 +44,21 @@ runs in a container, so the server itself needs no WireGuard tools.
 
 A box has the same script in the folder of the proxy, which also installs the WireGuard tools.
 
+## Install
+
+```sh
+./deploy/install.sh
+```
+
+In a terminal, this asks for the server's address, makes a random password and shows it once. The
+control center keeps only a hash of it, and it is not in `.env`. Change it in **Settings**. To choose
+the first one yourself, put `UI_PASSWORD=...` in front of the command, with at least 12 characters. It
+never replaces a password that is set.
+
+A new installation also [updates itself](#update-by-itself). That takes root: in a terminal, the
+script asks for `sudo` once; elsewhere, its last lines show the command. The proxy,
+[SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox), has the same scripts, which work the same way.
+
 ## Update
 
 ```sh
@@ -68,13 +83,18 @@ from before December 27, 2026 has no `update.sh` yet, so use `install.sh` once.
 
 ### Update by itself
 
+Every night after 3:00, this server looks for a new release, an hour before the boxes do.
+`install.sh` switches this on for new installations. For one from before December 28, 2026, and to
+switch it off:
+
 ```sh
 sudo ./deploy/auto-update.sh on
+sudo ./deploy/auto-update.sh off
 ```
 
-From then on, this server looks for a new release every night after 3:00, an hour before the boxes
-that have it switched on too. It is off until you switch it on, and `off` in place of `on` switches it
-off again. It needs `git`, `curl` and systemd.
+It needs `git`, `curl`, systemd and a git checkout that follows a branch on GitHub. If something is
+missing, `install.sh` works all the same and its last lines say what to do. To never have it, install
+with `./deploy/install.sh --without-auto-update`.
 
 ```mermaid
 flowchart TD
@@ -166,5 +186,8 @@ CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
 - The settings go into `.env` and replace what is there. Empty ones are ignored.
 - Many CI systems empty the folder before each job, and `.env` goes with it. Then give every
   setting that is not at its default each time.
-- The password is not a setting. Set it once on the server, with the command in the table.
+- `UI_PASSWORD` sets the first password. Without it there is none, and nobody can log in until you
+  set one on the server, with the command in the table. It does not go into `.env` or the log.
+- As root, a job in a checkout that follows a branch also switches on
+  [automatic updates](#update-by-itself). Add `--without-auto-update` if it should not.
 - Let only one job at a time install on the same server.

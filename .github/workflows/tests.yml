@@ -30,6 +30,17 @@ jobs:
       - run: python3 -m unittest
       # Not SC1111, curly quotes, which are meant.
       - run: shellcheck --severity=warning --exclude=SC1111 deploy/*.sh tests/*.sh
+      # Only a warning: a change comes to one of the two first, and a failure on main would
+      # stop automatic updates.
+      - name: The proxy has the same scripts, but for project.sh
+        run: |
+          git clone -q --depth 1 https://github.com/elpyxyz/socks4mybox "$RUNNER_TEMP/other"
+          for script in deploy/*.sh; do
+            other=$RUNNER_TEMP/other/$script
+            if [ "$script" != deploy/project.sh ] && ! cmp -s "$script" "$other"; then
+              echo "::warning file=$script::This is not the same in socks4mybox."
+            fi
+          done
       - name: Build without a .env, from files that only their owner may read
         run: |
           chmod -R go= .
@@ -64,13 +75,12 @@ jobs:
         run: sh tests/ssh.sh
       - name: Update as root, restart, stop and run, and keep the password
         run: |
-          docker compose exec -T api python - <<'END'
-          from center.__main__ import DATABASE
-          from center.passwords import hash_password
-          from center.store import Store
-          Store(DATABASE).save_password(hash_password("only-for-this-test"))
-          END
-          sudo ./deploy/install.sh --without-pull | tee install.log
+          UI_PASSWORD=only-for-this-test ./deploy/install.sh --without-pull | tee install.log
+          grep 'Password: the one in UI_PASSWORD' install.log
+          if grep only-for-this-test install.log .env; then exit 1; fi
+          # Which does not replace it.
+          sudo UI_PASSWORD=another-for-this-test ./deploy/install.sh --without-pull \
+            --without-auto-update | tee install.log
           grep 'Password: the one you set' install.log
           before=$(docker compose ps -q)
           ./deploy/restart.sh
@@ -108,13 +118,20 @@ jobs:
         run: |
           git fetch -q --unshallow origin main
           git checkout -q -B test && git branch -q -u origin/main
-          sudo ./deploy/auto-update.sh on
+          sudo AUTO_UPDATE=1 ./deploy/install.sh --without-pull | tee install.log
+          grep 'Updates:  by itself' install.log
           systemctl is-active socks4myboxes-update.timer
           sudo systemctl start socks4myboxes-update
           sudo journalctl -u socks4myboxes-update | tee update.log
           grep 'Nothing to do' update.log
           test "$(systemctl show -P User socks4myboxes-update)" = "$USER"
+          AUTO_UPDATE=0 ./deploy/install.sh --without-pull | grep 'still by itself'
+          sudo ./deploy/install.sh --without-pull | grep 'Updates:  by hand'
+          if systemctl cat socks4myboxes-update.timer; then exit 1; fi
+          sudo ./deploy/auto-update.sh on
+          grep -x AUTO_UPDATE=1 .env
           sudo ./deploy/auto-update.sh off
+          grep -x AUTO_UPDATE=0 .env
           if systemctl cat socks4myboxes-update.timer; then exit 1; fi
       - name: Show the logs
         if: failure()
