@@ -27,18 +27,20 @@ flowchart LR
 
 ## Quick start
 
-You need a Linux server with Docker, and a kernel from 5.6 on. You do not need a domain.
+You need a Linux server with a kernel from 5.6 on. You do not need a domain.
 
 ### 1. Install it on the server
 
 ```sh
 git clone https://github.com/elpyxyz/socks4myboxes.git
 cd socks4myboxes
+sudo ./deploy/setup.sh   # installs Docker, if it is missing, and checks WireGuard
 ./deploy/install.sh
 ```
 
-It asks for the server's address, and for a password to log in with. If Docker needs `sudo`, run
-`sudo ./deploy/install.sh`.
+[`setup.sh`](docs/server.md#a-fresh-server) works on Debian, Ubuntu, Fedora, RHEL and systems made
+from them. `install.sh` asks for the server's address, and for a password to log in with. If Docker
+needs `sudo`, run `sudo ./deploy/install.sh`.
 
 ### 2. Open it on your computer
 
@@ -69,8 +71,8 @@ You find it in **Settings**. Until it is on, the control center does not store w
    after it has joined, and then uses nothing else. So keep UDP 51820 open.
 
 2. Run the command that it shows on the box, in the folder of the proxy. If the box has no proxy yet,
-   the command installs it. If Docker needs `sudo` there, put `sudo` in front of
-   `CONTROL_CENTER_HOST`.
+   run the other command first, which gets the proxy and installs Docker and WireGuard. If Docker
+   needs `sudo` there, put `sudo` in front of `CONTROL_CENTER_HOST`.
 
 The command works once, for 15 minutes. If the box does not show up,
 [this list](docs/connectivity.md#if-a-box-does-not-show-up) says why.

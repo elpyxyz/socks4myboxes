@@ -120,6 +120,18 @@ jobs:
         if: failure()
         run: docker compose logs
 
+  setup:
+    name: A fresh ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["debian:13", "ubuntu:24.04", "fedora:43", "almalinux:9"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tests/setup.sh ${{ matrix.system }}
+
   update:
     name: Update and roll back
     runs-on: ubuntu-latest
