@@ -167,6 +167,17 @@ class DetailsCase(CenterCase):
         self.assertEqual(status, 200)
         return answer
 
+    def open(self, signed):
+        """As a box does, in ``open_order`` of socks4mybox/identity.py."""
+        with tempfile.NamedTemporaryFile("w") as file:
+            file.write(self.authority.pem)
+            file.flush()
+            return openssl(
+                *("cms", "-verify", "-inform", "PEM", "-binary", "-CAfile", file.name),
+                *("-no-CApath", "-no-CAstore", "-purpose", "smimesign"),
+                given=signed,
+            )
+
 
 class DetailsTest(DetailsCase):
     async def test_a_box_and_its_users(self):
@@ -307,7 +318,8 @@ class DetailsTest(DetailsCase):
             answer,
             {
                 "users": [], "days": [], "looks": [], "orders": [], "logs": [],
-                "stored": True,
+                "stored": True, "commands": [], "unlocked_until": 0,
+                "authority": self.store.fingerprint(),
             },
         )  # fmt: skip
         look = {"box": 1, "user": "alice", "before": 0}
@@ -428,7 +440,7 @@ class OrdersTest(DetailsCase):
     async def test_a_password_is_never_stored_and_its_hash_not_for_long(self):
         status, answer = await self.give(password="correct horse")
         self.assertEqual(status, 200)
-        (order,) = self.store.orders.take(1, time.time())
+        (order,) = self.store.orders.take(1, time.time(), False)
         self.assertEqual(set(order), {"id", "action", "user", "hash", "signed"})
         self.assertTrue(matches("correct horse", order["hash"]))
         self.store.close()
@@ -442,7 +454,7 @@ class OrdersTest(DetailsCase):
         given = [self.give("remove_user", user=name) for name in ("bob", "dora", "eve")]
         for status, _ in await asyncio.gather(*given):
             self.assertEqual(status, 200)
-        orders = self.store.orders.take(1, time.time())
+        orders = self.store.orders.take(1, time.time(), False)
         opened = [json.loads(self.open(order["signed"])) for order in orders]
         self.assertEqual({order["user"] for order in opened}, {"bob", "dora", "eve"})
         for order, inside in zip(orders, opened, strict=True):
@@ -468,17 +480,6 @@ class OrdersTest(DetailsCase):
             self.assertRaisesRegex(HTTPError, "could not be signed"),
         ):
             await Signer(AuthorityClient(self.signing)).sign(1, {})
-
-    def open(self, signed):
-        """As a box does, in ``open_order`` of socks4mybox/identity.py."""
-        with tempfile.NamedTemporaryFile("w") as file:
-            file.write(self.authority.pem)
-            file.flush()
-            return openssl(
-                *("cms", "-verify", "-inform", "PEM", "-binary", "-CAfile", file.name),
-                *("-no-CApath", "-no-CAstore", "-purpose", "smimesign"),
-                given=signed,
-            )
 
     async def test_only_the_certificate_for_orders_can_sign_them(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -507,14 +508,14 @@ class OrdersTest(DetailsCase):
         for _ in range(20):
             self.assertEqual((await self.give(user=user, password="x"))[0], 200)
         for _ in range(2):
-            orders = self.store.orders.take(1, time.time())
+            orders = self.store.orders.take(1, time.time(), False)
             self.assertEqual(len(orders), 10)
             self.assertLess(len(json.dumps({"orders": orders})), 60_000)
 
     async def test_without_the_authority_no_order_is_given(self):
         self.authority.close()
         self.assertEqual((await self.give("remove_user", user="bob"))[0], 503)
-        self.assertEqual(self.store.orders.take(1, time.time()), [])
+        self.assertEqual(self.store.orders.take(1, time.time(), False), [])
 
     async def test_the_log_says_what_came_of_it(self):
         _, answer = await self.give("remove_user", user="bob")
@@ -522,7 +523,7 @@ class OrdersTest(DetailsCase):
             await self.call("orders/state", answer),
             (200, {"state": "waiting", "error": ""}),
         )
-        self.store.orders.take(1, time.time())
+        self.store.orders.take(1, time.time(), False)
         self.store.orders.finish(1, [(answer["id"], "")], time.time())
         self.assertEqual((await self.call("orders/state", answer))[1]["state"], "done")
         (order,) = await self.log()
@@ -539,7 +540,7 @@ class OrdersTest(DetailsCase):
         self.assertEqual((await self.visits())["connections"][0]["id"], 7)
         status, _ = await self.give("disconnect", user="alice", connection=7)
         self.assertEqual(status, 200)
-        (order,) = self.store.orders.take(1, time.time())
+        (order,) = self.store.orders.take(1, time.time(), False)
         self.assertEqual((order["connection"], order["started"]), (7, int(NOW) - 1000))
 
     async def test_what_is_refused(self):
@@ -552,7 +553,7 @@ class OrdersTest(DetailsCase):
             ({"user": "", "action": "remove_user"}, 400),
             ({"action": "disconnect", "connection": "7"}, 400),
             ({"box": 2, "password": "x"}, 409),  # has not reported
-            ({"box": 9, "password": "x"}, 409),
+            ({"box": 9, "password": "x"}, 404),
         ):
             with self.subTest(values):
                 self.assertEqual((await self.give(**values))[0], status)

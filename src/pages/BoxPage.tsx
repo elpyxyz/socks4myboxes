@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getDetails, messageOf, type Box, type Center, type Details } from "../api";
 import { BoxLogsCard } from "../boxes/BoxLogsCard";
+import { CommandsCard } from "../boxes/CommandsCard";
 import { ConnectionCard } from "../boxes/ConnectionCard";
 import { Days } from "../boxes/Days";
 import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
@@ -73,6 +74,11 @@ export function BoxPage({ server, center, box }: Props) {
           reload={load}
         />
       </Tray>
+      {details && second_factor && report && (
+        <Tray>
+          <CommandsCard box={box} details={details} now={now} reload={load} />
+        </Tray>
+      )}
       {!!details?.orders.length && (
         <Tray>
           <OrdersCard orders={details.orders} now={now} />

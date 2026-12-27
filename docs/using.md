@@ -2,6 +2,7 @@
 
 - [What is on each page](#what-is-on-each-page)
 - [Change things on a box](#change-things-on-a-box)
+- [Run commands on a box](#run-commands-on-a-box)
 - [Open it through WireGuard](#open-it-through-wireguard)
 - [Who visited what](#who-visited-what)
 - [Logs](#logs)
@@ -11,7 +12,7 @@
 | Page | What you see | What you can do |
 | --- | --- | --- |
 | **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | how it connects, its users, what you changed, the latest logs of the box, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
+| **One box** | how it connects, its users, what you changed, the commands it ran, the latest logs of the box, the last 30 days | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
@@ -52,6 +53,53 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
   need it. To turn it off again, choose **Only watch** in the same place. If you allowed it in
   `.env` instead, setting `CONTROL_CENTER_ORDERS=refuse` there works too.
 
+## Run commands on a box
+
+**Commands** on a box's page runs anything as root on its machine: updates, restarts, a look at a
+file. This is off until you switch it on **on the box**. Allowing changes, as above, does not switch
+it on, and neither does an update.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant C as Control center
+    participant B as Box
+    You->>C: Command, and a code from your app
+    C->>C: Sign it for this box
+    B->>C: Any orders? Through WireGuard only
+    C-->>B: The signed command
+    B->>B: Check it, write it down, run it as root
+    B->>C: How it ended, and what it printed
+    C-->>You: Show output
+```
+
+1. Turn on the second factor in **Settings**, if you have not yet.
+2. Update the box. It has to use [WireGuard](connectivity.md#a-box-moves-to-wireguard), and needs
+   Docker and systemd.
+3. Copy the command from **Commands** on the box's page, and run it on the box. It names the box and
+   this control center, so that the box takes commands from no other.
+
+The page notices within a minute or so. `sudo ./deploy/machine-control.sh off` on the box switches it
+off again, and so does a new join code.
+
+Good to know:
+
+- **It takes a code from your app,** also if you just logged in with one. One code is enough for 15
+  minutes, for one box and one browser.
+- **One command at a time,** for at most 30 minutes. **Stop** ends it earlier.
+- **Whatever a command leaves in the background ends with it.** Start a lasting program with
+  `systemctl` or `systemd-run`.
+- **You see the output once the command has ended,** and at most the last 64 KB of it.
+- **It cannot ask you anything,** so use options such as `apt-get -y`.
+- **Do not put passwords in commands.** The command and its output are stored for 30 days, and the
+  gate can read both as they pass. **Delete all details of this box** deletes them sooner.
+- **Logs** here say that a command was sent, to which box and from which address, but not what it was.
+  The box writes the whole command to the log of its machine.
+
+**Whoever takes over the whole control center can run anything as root on every box that has this
+on.** The code does not stop them, because the control center is what checks it. So switch it on only
+where you need it.
+
 ## Open it through WireGuard
 
 1. Install [WireGuard](https://www.wireguard.com/install/) on your laptop or phone and add an
@@ -78,7 +126,8 @@ your second factor is on, and otherwise throws them away on arrival.
 
 - Visited sites are deleted after 30 days, and the daily totals of each user after a year. That
   goes for the copies that an [update](server.md#go-back) keeps, too.
-- What you changed from here is kept for a year.
+- What you changed from here is kept for a year, and [commands](#run-commands-on-a-box) with their
+  output for 30 days.
 - **Latest logs received from** a box, on its page, are up to 20 entries of the box's own log. Each report
   replaces them. **User** is whom an entry is about, if anybody. Boxes
   on an older version do not say. An entry without a message has a dark red background. They can name users and sites, so they are stored and shown only while your second
@@ -105,7 +154,7 @@ on its line is cut, and **Expand** next to it shows all of it.
 | Information | logged in or out, password changed, second factor on, visited sites opened, details deleted |
 | | box added, joined, restarted, back or removed, new join code, certificate renewed |
 | | box has [only WireGuard](connectivity.md#a-box-moves-to-wireguard) from now on |
-| | change requested or made on a box, WireGuard device added or removed, control center started |
+| | change requested or made on a box, command or stop sent to a box, WireGuard device added or removed, control center started |
 | Warning | wrong password, wrong code, second factor off, join code refused, box silent, change failed |
 | Error | something failed in the server itself, in the containers `api` or `records` |
 

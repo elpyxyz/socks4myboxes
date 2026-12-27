@@ -31,7 +31,7 @@ REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
 }  # fmt: skip
-KEPT = REPORT | {"detailed": False, "allows_orders": False}
+KEPT = REPORT | {"detailed": False, "allows_orders": False, "allows_commands": False}
 
 
 class Box:
@@ -314,6 +314,27 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.allow_orders()
         with mock.patch("center.gate.MOST_WAITING", 0):
             self.assertEqual(await self.orders(), [])
+
+    async def test_a_box_can_report_while_it_waits_for_orders(self):
+        await self.allow_orders()
+        waiting = asyncio.create_task(self.orders())
+        await asyncio.sleep(0.3)
+        # What came of a command, for example. The second one waits for the first.
+        reports = await asyncio.gather(self.report(self.box), self.report(self.box))
+        self.assertEqual(reports, [200, 200])
+        self.assertFalse(waiting.done())
+        number = self.order()
+        self.assertEqual([order["id"] for order in await waiting], [number])
+
+    async def test_only_the_last_to_ask_gets_an_order(self):
+        # The first can be from before the box lost its connection, and nobody reads it.
+        await self.allow_orders()
+        first = asyncio.create_task(self.orders())
+        await asyncio.sleep(0.3)
+        last = asyncio.create_task(self.orders())
+        self.assertEqual(await asyncio.wait_for(first, 5), [])
+        number = self.order()
+        self.assertEqual([order["id"] for order in await last], [number])
 
     async def test_strangers_get_no_orders(self):
         self.assertEqual((await self.ask("orders", {}))[0], 401)

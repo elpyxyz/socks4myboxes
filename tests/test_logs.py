@@ -73,7 +73,7 @@ class LogsTest(DetailsCase):
         given = {"box": 1, "user": "alice", "password": "a secret"}
         _, first = await self.call("orders/give", given | {"action": "add_user"})
         _, second = await self.call("orders/give", given | {"action": "remove_user"})
-        self.store.orders.take(1, time.time())
+        self.store.orders.take(1, time.time(), False)
         why = "There is no user “alice”."
         self.store.orders.finish(1, [(first["id"], ""), (second["id"], why)], NOW)
         await self.call("details/delete", {"box": 1, "user": "alice"})
@@ -96,7 +96,7 @@ class LogsTest(DetailsCase):
         self.report(orders="allow")
         given = {"box": 1, "user": "bob", "action": "remove_user"}
         _, order = await self.call("orders/give", given)
-        self.store.orders.take(1, time.time())
+        self.store.orders.take(1, time.time(), False)
         self.store.orders.finish(2, [(order["id"], "")], NOW)
         self.assertEqual(await self.events(), [("info", "Change requested")])
         # Nor say the same twice.
@@ -229,7 +229,7 @@ class LogsTest(DetailsCase):
         # So it is still logged in, too.
         self.assertEqual(await self.boxes(), before)
         self.assertEqual(self.names(), ["alice", "bob"])
-        self.assertEqual(self.store.orders.take(1, time.time()), [])
+        self.assertEqual(self.store.orders.take(1, time.time(), False), [])
 
     async def test_nobody_logs_in_without_an_entry(self):
         self.store.save_second_factor("", 0)

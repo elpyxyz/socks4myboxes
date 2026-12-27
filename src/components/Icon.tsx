@@ -2,6 +2,7 @@
 export type IconName =
   | "activity"
   | "add"
+  | "command"
   | "connect"
   | "copy"
   | "dashboard"

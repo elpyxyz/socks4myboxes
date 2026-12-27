@@ -85,6 +85,8 @@ export interface Report {
   detailed?: boolean;
   /** Whether its settings let you change things on it from here. Missing in the same way. */
   allows_orders?: boolean;
+  /** Whether it runs commands from here as root. Missing in the same way. */
+  allows_commands?: boolean;
 }
 
 /** The users of a box, without the sites they visit. */
@@ -99,6 +101,12 @@ export interface Details {
   looks: { time: number; user: string | null }[];
   /** What you had it change last, newest first. */
   orders: Order[];
+  /** What you had it run last, newest first. */
+  commands: Command[];
+  /** Until when you can have it run something without another code, or 0. */
+  unlocked_until: number;
+  /** The fingerprint of the certificate that boxes know this control center by. */
+  authority: string;
   /** The latest of its own log when it reported last, newest first. Empty if it sends none. */
   logs: BoxLogLine[];
   connection: BoxConnection;
@@ -128,6 +136,20 @@ export interface Order {
   /** Why it failed. */
   error: string;
 }
+/** Something that you had a box run as root. */
+export interface Command {
+  id: number;
+  time: number;
+  command: string;
+  /** "done" if it ended by itself, whatever its exit status. */
+  state: Order["state"] | "running";
+  /** Why it did not run, or was ended. */
+  error: string;
+  /** Its exit status, if it has one. */
+  exit: number | null;
+  has_output: boolean;
+}
+
 export type Action = "disconnect" | "add_user" | "change_password" | "remove_user";
 
 export interface BoxUser {
@@ -322,6 +344,27 @@ export async function giveOrder(
     if (state !== "waiting") throw new ApiError(504, ORDER_PROBLEMS[state]);
   }
 }
+
+/** Have a box run something as root. `code` is one of the second factor, or undefined if it
+    still remembers the last. */
+export const runCommand = (box: number, command: string, code?: string) =>
+  sendToBox("run", { box, command, code });
+
+/** End the one that runs now. */
+export const stopCommand = (box: number, code?: string) => sendToBox("stop", { box, code });
+
+/** Returns once the box has it. What comes of it is in the details after a later report. */
+async function sendToBox(what: "run" | "stop", data: object): Promise<void> {
+  const { id } = (await call(`commands/${what}`, data)) as { id: number };
+  let state;
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    ({ state } = (await call("orders/state", { id })) as Pick<Command, "state">);
+  } while (state === "waiting");
+}
+
+export const getOutput = async (id: number) =>
+  (await call("commands/output", { id })) as { output: string; cut: boolean };
 
 /** The latest, or those before one that you have. The server writes down that you looked. */
 export const getVisits = async (box: number, user: string, most: number, before = 0) =>

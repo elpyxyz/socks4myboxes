@@ -1,7 +1,7 @@
 """What the control center remembers, in one SQLite file.
 
-The boxes, devices and settings are here. The logs, the orders and the details of what boxes
-report are parts of their own.
+The boxes, devices and settings are here. The logs, the orders, the commands and the
+details of what boxes report are parts of their own.
 """
 
 import contextlib
@@ -9,6 +9,7 @@ import json
 import os
 import sqlite3
 
+from .commands import Commands
 from .copies import Copies
 from .database import connect, set_up, transaction
 from .logs import Logs
@@ -28,6 +29,7 @@ class Store:
         self._db = connect(path)
         self.logs = Logs(self._db, self.transaction)
         self.orders = Orders(self._db, self.transaction, self.logs)
+        self.commands = Commands(self._db, self.transaction)
         self.details = StoredDetails(self._db, self.transaction)
         self.copies = Copies(os.path.dirname(path))
         try:
@@ -174,7 +176,7 @@ class Store:
     def remove_box(self, box: int) -> None:
         with self.transaction() as db:
             db.execute("DELETE FROM boxes WHERE id = ?", (box,))
-            for table in ("visits", "totals", "looks", "orders"):
+            for table in ("visits", "totals", "looks", "orders", "commands"):
                 db.execute(f"DELETE FROM {table} WHERE box = ?", (box,))
 
     def devices(self) -> list[dict]:

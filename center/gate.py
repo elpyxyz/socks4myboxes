@@ -58,10 +58,13 @@ class Gate:
         self._renew_at = 0.0
         # Every connection takes memory, also before it has said who it is.
         self._places = asyncio.Semaphore(PLACES)
-        # The boxes that are being answered, and how many connections each one has.
-        self._busy: set[int] = set()
+        # The boxes that are being answered, and by whom. Those that only wait for orders are
+        # not, so that they can report meanwhile. And how many connections each one has.
+        self._busy: dict[int, asyncio.Task] = {}
         self._held: collections.Counter[int] = collections.Counter()
         self._waiting = 0
+        # Who answers the last question of a box for orders.
+        self._asked: dict[int, asyncio.Task] = {}
         self._open: set[asyncio.Task] = set()
         # Those of them that are not from a box, as far as we know, and their address.
         self._strangers: dict[asyncio.Task, str] = {}
@@ -201,11 +204,11 @@ class Gate:
         if await self._is_busy(box):
             await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
             return
-        self._busy.add(box)
+        self._busy[box] = asyncio.current_task()
         try:
             await answer_one(reader, writer, route, max_body=MAX_REPORT)
         finally:
-            self._busy.discard(box)
+            _give_up(self._busy, box)
 
     async def _is_busy(self, box: int) -> bool:
         until = time.monotonic() + BUSY_SECONDS
@@ -256,16 +259,21 @@ class Gate:
     async def _orders(
         self, certified: tuple[int, int, str], reader: asyncio.StreamReader
     ) -> list[dict]:
-        """Wait for some. They are not taken if the box has hung up meanwhile.
+        """Wait for some. They are not taken if the box has hung up or asked again meanwhile.
 
         If it does so just as they are taken, they are lost: better never than twice.
         """
+        box, *_ = certified
+        _give_up(self._busy, box)
+        self._asked[box] = asyncio.current_task()
         until = time.monotonic() + WAIT_SECONDS
         if self._waiting >= MOST_WAITING:
             until = 0
         self._waiting += 1
         try:
-            while not reader.at_eof():
+            while (
+                not reader.at_eof() and self._asked.get(box) is asyncio.current_task()
+            ):
                 orders = await self._records.take_orders(*certified)
                 if orders or time.monotonic() > until:
                     return orders
@@ -273,6 +281,13 @@ class Gate:
             return []
         finally:
             self._waiting -= 1
+            _give_up(self._asked, box)
+
+
+def _give_up(places: dict[int, asyncio.Task], box: int) -> None:
+    """The place of this box, unless another request has it by now."""
+    if places.get(box) is asyncio.current_task():
+        del places[box]
 
 
 def _too_old() -> HTTPError:

@@ -7,6 +7,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 
+from .commands import ACTIONS, COMMANDS_DAYS
 from .details import (
     MOST_TOTALS,
     MOST_VISITS,
@@ -154,12 +155,15 @@ class StoredDetails:
         }
 
     def delete(self, now: float, box: int | None, user: str | None) -> None:
-        """Of one user of a box, or of all of its users, or of all boxes."""
+        """Of one user of a box, or of all of its users, or of all boxes. With all users go
+        the commands that the box ran, as their output can name anybody."""
         where, values = ("TRUE", []) if box is None else ("box = ?", [box])
         whose, names = (" AND user = ?", [user]) if user is not None else ("", [])
         with self._transaction() as db:
             for table in ("visits", "totals"):
                 db.execute(f"DELETE FROM {table} WHERE {where}{whose}", values + names)
+            if user is None:
+                _delete_commands(db, where, values)
             # That you looked or changed something stays, but not whom it was about.
             for table in ("looks", "orders"):
                 db.execute(
@@ -202,11 +206,23 @@ class StoredDetails:
             db.execute(
                 "DELETE FROM totals WHERE day < ?", (day_before(now, TOTALS_DAYS),)
             )
+            _delete_commands(db, "time < ?", [now - COMMANDS_DAYS * 24 * 60 * 60])
             for table in ("looks", "orders"):
                 db.execute(
                     f"DELETE FROM {table} WHERE time < ?",
                     (now - TOTALS_DAYS * 24 * 60 * 60,),
                 )
+
+
+def _delete_commands(db: sqlite3.Connection, where: str, values: list) -> None:
+    """Their orders too: a waiting one has the command in what is signed, and one that
+    failed has words of the box about it."""
+    db.execute(
+        f"DELETE FROM orders WHERE {where} AND action IN (?, ?)", (*values, *ACTIONS)
+    )
+    # A copy from before an update can be from before there were any.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'commands'").fetchone():
+        db.execute(f"DELETE FROM commands WHERE {where}", values)
 
 
 def _sum(what: str) -> str:

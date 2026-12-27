@@ -132,6 +132,20 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.password(), "PASSWORD-HASH")
         self.assertEqual(self.store.second_factor(), ("SECOND-FACTOR-SECRET", 0))
 
+    async def test_a_command_needs_the_address_in_the_tunnel(self):
+        await self.move(self.moving())
+        now = time.time()
+        number = self.store.orders.give(1, now, "run_command", "", {"signed": "x"})
+        self.store.commands.add(number, 1, now, "id")
+        for address in ("", "192.0.2.7", "10.77.0.17"):
+            self.assertEqual(await self.records.take_orders(*self.home, address), [])
+        orders = await self.records.take_orders(*self.home, "10.77.0.16")
+        self.assertEqual([order["id"] for order in orders], [number])
+        done = {"id": number, "error": "", "exit": 0, "output": "root\n", "cut": False}
+        await self.send(report(report="totals", done=[done]), "10.77.0.16")
+        self.assertEqual(self.store.orders.state(number, now), ("done", ""))
+        self.assertEqual(self.store.commands.output(number)["output"], "root\n")
+
     async def test_joining_is_logged_and_a_flood_of_wrong_codes_is_cheap(self):
         for _ in range(5):
             self.assertEqual(

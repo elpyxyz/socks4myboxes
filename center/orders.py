@@ -5,9 +5,11 @@ allow them does ask. What the box knows of a password is its hash, so that is al
 ever stored here, and only until the box has it.
 """
 
+import itertools
 import json
 import sqlite3
 
+from . import commands
 from .details import clean
 from .logs import INFO, WARNING, Logs, Transaction
 
@@ -15,10 +17,12 @@ from .logs import INFO, WARNING, Logs, Transaction
 ORDER_SECONDS = 30
 # Then there is still time for the box to say what came of it.
 ANSWER_SECONDS = 60
-# At once. Boxes take 20, but no answer over 64 KB, and a signed order can have 4.
+# At once. Boxes take 20.
 MOST_ORDERS = 10
 # As agreed with the boxes.
 _MOST_DONE = 20
+# In bytes. A box takes no answer over 64 KB, and a command can fill a third of that.
+_MOST_AT_ONCE = 60_000
 
 # With words for the log of the dashboard, which names no users.
 ACTIONS = {
@@ -26,6 +30,10 @@ ACTIONS = {
     "add_user": "add a user",
     "change_password": "change the password of a user",
     "remove_user": "remove a user",
+}
+_WORDS = ACTIONS | {
+    commands.RUN: "run a command as root",
+    commands.STOP: "stop the command that runs as root",
 }
 
 _LONGEST_LOGIN = 255
@@ -73,11 +81,14 @@ def check_done(report: dict) -> list[tuple[int, str]]:
     return good
 
 
-def state_of(status: str, given: float, now: float) -> str:
-    """For the dashboard: "waiting", "done", "failed", "missed" if the box never asked for
-    it, or "unknown" if it did but never said what came of it."""
+def state_of(status: str, given: float, now: float, action: str) -> str:
+    """For the dashboard: "waiting", "running" for a command that the box has, "done",
+    "failed", "missed" if the box never asked for it, or "unknown" if it did but never said
+    what came of it."""
     if status == "waiting" and now > given + ORDER_SECONDS:
         return "missed"
+    if status == "sent" and action == commands.RUN:
+        return "running" if now <= given + commands.ANSWER_SECONDS else "unknown"
     if status == "sent":
         return "waiting" if now <= given + ANSWER_SECONDS else "unknown"
     return status
@@ -102,38 +113,56 @@ class Orders:
         ).lastrowid
 
     def latest(self, box: int, now: float) -> list[dict]:
-        """The last ten for a box, newest first."""
+        """The last ten for a box, newest first, without commands."""
         return [
             {
                 "id": order["id"],
                 "time": order["time"],
                 "action": order["action"],
                 "user": order["user"],
-                "state": state_of(order["status"], order["time"], now),
+                "state": state_of(order["status"], order["time"], now, order["action"]),
                 "error": order["error"],
             }
             for order in self._db.execute(
-                "SELECT * FROM orders WHERE box = ? ORDER BY id DESC LIMIT 10",
-                (box,),
+                "SELECT * FROM orders WHERE box = ? AND action NOT IN (?, ?) "
+                "ORDER BY id DESC LIMIT 10",
+                (box, *commands.ACTIONS),
             )
         ]
 
     def state(self, number: int, now: float) -> tuple[str, str] | None:
         """Its state, and what went wrong."""
         row = self._db.execute(
-            "SELECT status, time, error FROM orders WHERE id = ?", (number,)
+            "SELECT status, time, action, error FROM orders WHERE id = ?", (number,)
         ).fetchone()
         if not row:
             return None
-        state = state_of(row["status"], row["time"], now)
+        state = state_of(row["status"], row["time"], now, row["action"])
         if state == "missed":
             self.forget_missed(now)
         return state, row["error"]
 
-    def take(self, box: int, now: float) -> list[dict]:
-        """For the box, which gets each one only once: better never than twice."""
-        waiting = "FROM orders WHERE box = ? AND status = 'waiting' AND time >= ?"
-        which = (box, now - ORDER_SECONDS)
+    def runs_command(self, box: int, now: float) -> bool:
+        """Whether a command waits for the box, or runs there as far as we know."""
+        row = self._db.execute(
+            "SELECT status, time, action FROM orders WHERE box = ? AND action = ? "
+            "ORDER BY id DESC LIMIT 1",
+            (box, commands.RUN),
+        ).fetchone()
+        return bool(row) and state_of(*row[:2], now, row["action"]) in (
+            "waiting",
+            "running",
+        )
+
+    def take(self, box: int, now: float, in_tunnel: bool) -> list[dict]:
+        """For the box, which gets each one only once: better never than twice.
+
+        Commands are only for one that asks through the WireGuard network."""
+        waiting = (
+            "FROM orders WHERE box = ? AND status = 'waiting' AND time >= ? "
+            "AND (? OR action NOT IN (?, ?))"
+        )
+        which = (box, now - ORDER_SECONDS, in_tunnel, *commands.ACTIONS)
         # Asked for all the time, so without a transaction as long as there are none.
         if not self._db.execute(f"SELECT 1 {waiting}", which).fetchone():
             return []
@@ -142,6 +171,13 @@ class Orders:
                 f'SELECT id, action, "values" {waiting} ORDER BY id LIMIT ?',
                 (*which, MOST_ORDERS),
             ).fetchall()
+            sizes = itertools.accumulate(len(row["values"]) for row in rows)
+            # The others are for the next time.
+            rows = [
+                row
+                for row, size in zip(rows, sizes, strict=True)
+                if size <= _MOST_AT_ONCE
+            ]
             db.executemany(
                 "UPDATE orders SET status = 'sent', \"values\" = '{}' WHERE id = ?",
                 [(row["id"],) for row in rows],
@@ -164,7 +200,7 @@ class Orders:
                 ).fetchone()
                 if not row:
                     continue
-                what = f"“{row['name']}”: {ACTIONS[row['action']]}."
+                what = f"“{row['name']}”: {_WORDS[row['action']]}."
                 if error:
                     # Not the reason, which can have the name of the user.
                     what += " The page of the box says why it did not."
