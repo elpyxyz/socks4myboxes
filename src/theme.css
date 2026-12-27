@@ -23,6 +23,7 @@
   --color-danger: #a81e2b;
   --color-danger-hover: #c62a38;
   --color-danger-ink: #ffffff; /* text on it */
+  --color-danger-surface: #4a141c; /* behind a row that lacks something */
 
   --font-sans: "Funnel Sans", system-ui, sans-serif;
 

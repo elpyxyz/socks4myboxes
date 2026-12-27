@@ -118,13 +118,15 @@ def _log_entry(entry: dict, now: float) -> dict:
     """From the log of the box itself, which names users and sites as well."""
     if entry["severity"] not in _SEVERITIES:
         raise ValueError
-    message = entry["message"]
+    # Older boxes do not say whom it is about. Without a message the page marks the entry.
+    user, message = entry.get("user"), entry.get("message") or ""
     if not isinstance(message, str):
         raise TypeError
     return {
         "time": _recent(entry["time"], now),
         "severity": entry["severity"],
         "event": clean(entry["event"], _LONGEST_EVENT),
+        "user": None if user is None else clean(user, _LONGEST_USER),
         # On one line. ``clean`` would put a sign for each line break.
         "text": clean(" ".join(message.split()), _LONGEST_MESSAGE),
     }

@@ -31,14 +31,19 @@ export function Table({ columns, children }: TableProps) {
   );
 }
 
-export function Row({ children }: { children: ReactNode }) {
-  return <tr role="row">{children}</tr>;
+/** `missing` marks a row that lacks what it should say. */
+export function Row({ missing, children }: { missing?: boolean; children: ReactNode }) {
+  return (
+    <tr role="row" className={missing ? "missing" : undefined}>
+      {children}
+    </tr>
+  );
 }
 
 interface CellProps {
   /** How it is laid out: "icon", "main" for the name of the row, "line" for a text that
       gets the room that is left, "tools" for a button. */
-  kind: "icon" | "main" | "time" | "line" | "tools";
+  kind: "icon" | "main" | "user" | "time" | "line" | "tools";
   children?: ReactNode;
 }
 

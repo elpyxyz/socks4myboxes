@@ -79,7 +79,8 @@ your second factor is on, and otherwise throws them away on arrival.
 - Visited sites are deleted after 30 days, and the daily totals of each user after a year.
 - What you changed from here is kept for a year.
 - **Latest logs of the box** on its page are up to 20 entries of the box's own log. Each report
-  replaces them. They can name users and sites, so they are stored and shown only while your second
+  replaces them. **User** is whom an entry is about, if anybody. Boxes
+  on an older version do not say. An entry without a message has a dark red background. They can name users and sites, so they are stored and shown only while your second
   factor is on, and deleted after 30 days. Looking at them is not noted, unlike looking at visited
   sites. Boxes need [the version that sends them](https://github.com/elpyxyz/socks4mybox/pull/60),
   and those that send only totals send none.

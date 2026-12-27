@@ -44,7 +44,7 @@ export const SITE: SitePage[] = [
       "When you looked last at whose visited sites",
       "Dialogs to add a user, change a password and remove a user, if the box allows it",
       "What you changed from here, and what came of it",
-      "The latest logs of the box, if it sends them and the second factor is on",
+      "The latest logs of the box and whom each is about, if it sends them and the second factor is on",
       "Dialogs to delete the details of one user or of the whole box",
     ],
     calls: [
