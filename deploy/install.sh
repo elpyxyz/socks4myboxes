@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the control center with Docker Compose, from this checkout. Run it again to
-# update, or after changing .env:
+# Installs the control center with Docker Compose, from this checkout. Run it again after
+# changing .env. To update, update.sh is better, as it can be undone:
 #
 #   ./deploy/install.sh
 #
@@ -32,17 +32,6 @@ for option in "$@"; do
     *) fail "the only option is --without-pull" ;;
     esac
 done
-
-# With sudo, run git as the folder's owner. Otherwise root would own the new files, and
-# git refuses to work in someone else's folder.
-as_owner() {
-    owner=$(ls -ld . | awk '{ print $3 }')
-    if [ "$(id -u)" = 0 ] && [ "$owner" != root ] && command -v sudo >/dev/null; then
-        sudo -H -u "$owner" "$@"
-    else
-        "$@"
-    fi
-}
 
 # It would put the box's settings in the control center's .env.
 [ -z "${CONTROL_CENTER_JOIN_CODE:-}" ] ||

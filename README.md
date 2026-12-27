@@ -78,11 +78,13 @@ The command works once, for 15 minutes. If the box does not show up,
 
 Run these on the server, in the folder `socks4myboxes`.
 
-**Update it,** and the boxes after it:
+**Update it,** and the boxes after it. If the new version does not start, the old one comes back:
 
 ```sh
-./deploy/install.sh
+./deploy/update.sh
 ```
+
+It can also [install new releases by itself](docs/server.md#update-by-itself).
 
 **Apply a change in `.env`:**
 

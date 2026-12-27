@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# On main, every commit is tested to the end: deploy/auto-update.sh installs only what passed.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -103,6 +104,26 @@ jobs:
           ./deploy/install.sh --without-pull
           grep -x UI_PORT=8092 .env
           curl -sS --fail -o /dev/null http://127.0.0.1:8092/
+      - name: Automatic updates, with the real systemd and the releases on GitHub
+        run: |
+          git fetch -q --unshallow origin main
+          git checkout -q -B test && git branch -q -u origin/main
+          sudo ./deploy/auto-update.sh on
+          systemctl is-active socks4myboxes-update.timer
+          sudo systemctl start socks4myboxes-update
+          sudo journalctl -u socks4myboxes-update | tee update.log
+          grep 'Nothing to do' update.log
+          test "$(systemctl show -P User socks4myboxes-update)" = "$USER"
+          sudo ./deploy/auto-update.sh off
+          if systemctl cat socks4myboxes-update.timer; then exit 1; fi
       - name: Show the logs
         if: failure()
         run: docker compose logs
+
+  update:
+    name: Update and roll back
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tests/update.sh

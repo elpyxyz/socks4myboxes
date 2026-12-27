@@ -51,10 +51,16 @@ npm run dev      # the page, updated as you type
 npm test         # the tests
 npm run build    # checks the types, then builds into dist/
 
+./tests/update.sh        # updates and rolls back real installations, next to one that is there
 python3 -m unittest      # the tests of the control center's server, with Python and openssl
 sh tests/wireguard.sh    # real tunnels to a running control center; see the top of the file
 sh tests/ssh.sh          # the same for the SSH login
 ```
+
+**To release a version,** wait until the tests on the main branch have passed, and publish a release
+on GitHub with a new tag such as `v0.2.0`. Servers with [automatic
+updates](server.md#update-by-itself) install it in the next night. Never move a tag that is out: they
+would stop updating.
 
 Where things are:
 
@@ -62,7 +68,7 @@ Where things are:
 | --- | --- |
 | `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
 | `center/logs.py` | the logs that the dashboard shows: what goes in, and what must not |
-| `deploy/` | the scripts that install, start and stop it |
+| `deploy/` | the scripts that install, update, start and stop it |
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/usePages.ts` | loads a long list page by page, for the logs and the visited sites |
