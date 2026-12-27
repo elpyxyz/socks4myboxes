@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getDetails, messageOf, type Box, type Center, type Details } from "../api";
 import { BoxLogsCard } from "../boxes/BoxLogsCard";
 import { CommandsCard } from "../boxes/CommandsCard";
@@ -32,19 +32,24 @@ export function BoxPage({ server, center, box }: Props) {
   const { id, name, report, seen } = box;
   const { now, second_factor } = center;
 
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    // A later question, such as after deleting, makes the answer to this one outdated.
+    const mine = ++latest.current;
     try {
-      setDetails(await getDetails(id));
+      const answer = await getDetails(id);
+      if (mine !== latest.current) return;
+      setDetails(answer);
       setError("");
     } catch (error) {
-      setError(messageOf(error));
+      if (mine === latest.current) setError(messageOf(error));
     }
   }, [id]);
   // Again after each report.
   useEffect(() => void load(), [load, seen, second_factor]);
 
   return (
-    <Page server={server} page="" toast={toast}>
+    <Page server={server} title={name} page="" toast={toast}>
       <Tray>
         <Card title={name} icon="connect">
           <p className="-mt-2 text-text-muted">{statusOf(box, now).text}</p>
@@ -91,8 +96,8 @@ export function BoxPage({ server, center, box }: Props) {
       )}
       <Tray>
         {/* Not for a box that does not send them, or it would look as if there was no traffic. */}
-        {!!(details?.days.length || (second_factor && report?.detailed)) && (
-          <Days now={now} known={details?.days ?? []} />
+        {details && (details.days.length > 0 || (second_factor && report?.detailed)) && (
+          <Days now={now} known={details.days} />
         )}
         <Card title="Stored details" icon="activity">
           <Rules />

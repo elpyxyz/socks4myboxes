@@ -4,6 +4,7 @@ import { DeleteDialog } from "../boxes/DeleteDetails";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
 import { Icon } from "../components/Icon";
+import { Problem } from "../components/Problem";
 import { bytes, counted } from "../format";
 import { nameOf, placeOf } from "../places";
 import { AddDialog, PasswordDialog, RemoveDialog, type UserActions } from "./UserDialogs";
@@ -63,9 +64,8 @@ export function UsersCard({ center, box, details, problem, say, reload }: Props)
         )
       }
     >
-      <p className="text-bad empty:hidden" role="alert">
-        {problem}
-      </p>
+      <Problem text={problem} onRetry={() => void reload()} />
+      {!details && !problem && <p>Loading</p>}
       <p className="text-text-muted empty:hidden">{details && note(center, box, details)}</p>
       {!second_factor && (
         <ButtonLink className="self-start" href="#settings">

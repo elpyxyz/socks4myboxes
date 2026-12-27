@@ -23,7 +23,8 @@ export function usePages<Answer extends { more: boolean; total: number }>(
   changes = 0,
 ) {
   const [shown, setShown] = useState<Place & { answer?: Answer }>(START);
-  const [problem, setProblem] = useState("");
+  /** Why a page did not come, and which one. */
+  const [failed, setFailed] = useState<{ problem: string; place: Place }>();
   const [busy, setBusy] = useState(false);
   /** The place that was asked for last. It is shown once its answer is here. */
   const asked = useRef(START);
@@ -38,11 +39,11 @@ export function usePages<Answer extends { more: boolean; total: number }>(
         const answer = await load(place.size, place.starts.at(-1)!);
         if (asked.current !== mine) return;
         setShown({ ...place, answer });
-        setProblem("");
+        setFailed(undefined);
       } catch (error) {
         if (asked.current !== mine) return;
         asked.current = before;
-        setProblem(messageOf(error));
+        setFailed({ problem: messageOf(error), place });
       }
     },
     [load],
@@ -76,7 +77,9 @@ export function usePages<Answer extends { more: boolean; total: number }>(
     answer,
     isFirst: starts.length === 1,
     /** Why the last page that was asked for is not here, or "". */
-    problem,
+    problem: failed?.problem ?? "",
+    /** Ask for that page again. */
+    retry: () => failed && void turnTo(failed.place),
     reload: () => show(asked.current),
     pager,
   };

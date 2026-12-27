@@ -2,6 +2,14 @@ import type { BoxLogLine } from "../api";
 import { Card } from "../components/Card";
 import { LogTable } from "../components/LogTable";
 
+/** Its text, and how many of the older ones are the same, as a box can log a thing twice. */
+function keyOf(line: BoxLogLine, older: BoxLogLine[]): string {
+  const textOf = ({ time, event, user, text }: BoxLogLine) =>
+    JSON.stringify([time, event, user, text]);
+  const text = textOf(line);
+  return `${older.filter((each) => textOf(each) === text).length} ${text}`;
+}
+
 /** The latest of a box's own log, newest first. Strangers choose some of the text in it. */
 export function BoxLogsCard({ box, logs }: { box: string; logs: BoxLogLine[] }) {
   return (
@@ -11,9 +19,9 @@ export function BoxLogsCard({ box, logs }: { box: string; logs: BoxLogLine[] }) 
       </p>
       <LogTable
         users
-        lines={logs.map((line) => ({
+        lines={logs.map((line, index) => ({
           ...line,
-          key: `${line.time} ${line.event} ${line.text}`,
+          key: keyOf(line, logs.slice(index + 1)),
         }))}
       />
     </Card>

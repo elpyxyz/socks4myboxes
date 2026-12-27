@@ -5,7 +5,7 @@ import type { Server } from "../useServer";
 /** Every page of the dashboard, as in the web UI of a box. */
 export function SiteMapPage({ server }: { server: Server }) {
   return (
-    <Page server={server} page="sitemap">
+    <Page server={server} title="Site map" page="sitemap">
       <section className="grid gap-4" aria-labelledby="sitemap">
         <h2 id="sitemap" className="text-new-heading">
           Site map

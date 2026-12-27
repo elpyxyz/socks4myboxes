@@ -82,6 +82,7 @@ Where things are:
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/usePages.ts` | loads a long list page by page, for the logs and the visited sites |
+| `src/useHash.ts`, `src/scrolling.ts` | the address of the page, and where you were on it when you go back |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
 | `src/pages/` | the pages |
 | `src/sitemap.ts` | the list of pages and what is on them, which the site map page shows |
@@ -89,6 +90,8 @@ Where things are:
 | `src/users/` | a user of a box, and the dialogs that change one |
 | `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
+| `src/components/Boundary.tsx` | what you see if the page cannot show an answer, instead of nothing |
+| `src/components/Problem.tsx` | why something did not load, with Try again |
 | `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |
 | `src/components/LogTable.tsx` | logs in that table, those of the control center and those of a box |
 | `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
