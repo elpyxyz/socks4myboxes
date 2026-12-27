@@ -67,6 +67,21 @@ def check_details(data: dict, now: float | None = None) -> dict | None:
     }
 
 
+def count_left_out(data: dict, details: dict) -> int:
+    """How many entries of this report ``check_details`` did not take."""
+    kept = {
+        "connections": "connections",
+        "events": "visits",
+        "traffic": "traffic",
+        "logs": "logs",
+    }
+    return sum(
+        len(data[name]) - len(details[ours])
+        for name, ours in kept.items()
+        if isinstance(data.get(name), list)
+    )
+
+
 def _each(data: dict, name: str, most: int, check) -> list:
     """The entries of a list that ``check`` does not refuse."""
     entries = data.get(name)

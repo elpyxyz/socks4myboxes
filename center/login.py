@@ -10,6 +10,7 @@ from . import qr, second_factor
 from .boxes import hash_secret, new_secret
 from .logs import INFO, WARNING
 from .passwords import check_new_password, hash_password, matches
+from .sparing import Sparing
 from .store import Store
 from .throttle import Throttle, network
 from .web import HTTPError, refusing, text
@@ -39,6 +40,7 @@ class Login:
         # Until when a login may run commands on a box, by both.
         self._unlocked: dict[tuple[str, int], float] = {}
         self._checking = asyncio.Lock()
+        self._sparing = Sparing(log)
         self._wrong = Throttle(WRONG_PASSWORDS)
         self._wrong_in_total = Throttle(WRONG_PASSWORDS_IN_TOTAL)
         self._wrong_codes = Throttle(WRONG_CODES, WRONG_CODES_SECONDS)
@@ -87,6 +89,7 @@ class Login:
             if token in self._sessions
         }
         self._record("Logged in", f"From {visitor(headers)}.")
+        log.info("login from %s", visitor(headers))
         token = new_secret()
         self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
         return token
@@ -119,6 +122,9 @@ class Login:
         self, secret: str, code: str, used: int, headers: dict[str, str]
     ) -> int:
         if self._wrong_codes.blocked(""):
+            self._sparing.warning(
+                "codes", "too many wrong codes, so taking none for a while"
+            )
             raise HTTPError(
                 HTTPStatus.TOO_MANY_REQUESTS,
                 "Too many wrong codes. Wait 15 minutes, then try again.",
@@ -185,6 +191,11 @@ class Login:
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
             if self._wrong.blocked(whom) or self._wrong_in_total.blocked(""):
+                self._sparing.warning(
+                    ("passwords", whom),
+                    "too many wrong passwords, so taking none from %s for a minute",
+                    whom,
+                )
                 raise HTTPError(
                     HTTPStatus.TOO_MANY_REQUESTS,
                     "Too many attempts. Wait a minute, then try again.",

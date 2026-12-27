@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from http import HTTPStatus
 from pathlib import Path
 from unittest import mock
 
@@ -147,16 +148,56 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.commands.output(number)["output"], "root\n")
 
     async def test_joining_is_logged_and_a_flood_of_wrong_codes_is_cheap(self):
-        for _ in range(5):
-            self.assertEqual(
-                await self.refused(self.records.join("box-9", self.request, "x")), 403
-            )
+        with self.assertLogs("center.records", "WARNING") as logged:
+            for _ in range(5):
+                joining = self.records.join("box-9", self.request, "x")
+                self.assertEqual(await self.refused(joining), 403)
+        self.assertEqual(len(logged.output), 1)
         entries = self.store.logs.page(0, 20)["entries"]
         self.assertEqual(
             [(entry["event"], entry["count"]) for entry in entries],
             [("Join code refused", 1), ("Box joined", 1)],
         )
         self.assertIn("“home”", entries[1]["text"])
+
+    async def test_the_logs_say_once_why_a_box_is_refused(self):
+        def refusals():
+            entries = self.store.logs.page(0, 20)["entries"]
+            return [e["text"] for e in entries if e["event"] == "Box refused"]
+
+        with self.assertLogs("center.records", "WARNING") as logged:
+            for _ in range(3):
+                nonsense = self.send(report(started="soon"))
+                self.assertEqual(await self.refused(nonsense), 400)
+        self.assertEqual(
+            logged.output,
+            ["WARNING:center.records:refused box 1: “started” is missing or wrong."],
+        )
+        told = ["What “home” sent was refused: “started” is missing or wrong."]
+        self.assertEqual(refusals(), told)
+
+        # Neither what is wrong here nor a box that you removed belongs on the dashboard.
+        down = HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "Not ready.")
+        with (
+            self.assertLogs("center.records", "WARNING") as logged,
+            mock.patch.object(self.side, "_save_report", side_effect=down),
+        ):
+            self.assertEqual(await self.refused(self.send(report())), 503)
+            self.store.remove_box(1)
+            self.assertEqual(await self.refused(self.send(report())), 403)
+        self.assertEqual(len(logged.output), 2)
+        self.assertIn("removed", logged.output[1])
+        self.assertEqual(refusals(), told)
+
+    async def test_what_is_left_out_of_a_report_is_logged(self):
+        private = event(2) | {"kind": "nonsense", "target": "private.example"}
+        with self.assertLogs("center.records", "WARNING") as logged:
+            await self.send(report(events=[event(1), private], logs=["x"]))
+        self.assertIn("left out 2 entries in a report of box 1", logged.output[0])
+        self.assertNotIn("private.example", logged.output[0])
+        with self.assertNoLogs("center.records", "WARNING"):
+            await self.send(report(events=[event(3)]))
+            await self.send(report(report="totals"))
 
     async def test_nonsense_is_refused(self):
         box, number = self.home

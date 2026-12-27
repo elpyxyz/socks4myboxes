@@ -7,11 +7,14 @@ ever stored here, and only until the box has it.
 
 import itertools
 import json
+import logging
 import sqlite3
 
 from . import commands
 from .details import clean
 from .logs import INFO, WARNING, Logs, Transaction
+
+log = logging.getLogger(__name__)
 
 # A box asks at once if it is there at all. By then you have given up on it.
 ORDER_SECONDS = 30
@@ -182,6 +185,8 @@ class Orders:
                 "UPDATE orders SET status = 'sent', \"values\" = '{}' WHERE id = ?",
                 [(row["id"],) for row in rows],
             )
+        for row in rows:
+            log.info("box %d took order %d", box, row["id"])
         return [
             {"id": row["id"], "action": row["action"]} | json.loads(row["values"])
             for row in rows
@@ -200,9 +205,11 @@ class Orders:
                 ).fetchone()
                 if not row:
                     continue
+                # Not the reason, which can have the name of the user.
+                came = "failed" if error else "done"
+                log.info("order %d for box %d: %s", number, box, came)
                 what = f"“{row['name']}”: {_WORDS[row['action']]}."
                 if error:
-                    # Not the reason, which can have the name of the user.
                     what += " The page of the box says why it did not."
                     self._logs.record(WARNING, "Change failed", what, now)
                 else:

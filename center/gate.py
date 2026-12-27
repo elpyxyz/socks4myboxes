@@ -19,6 +19,7 @@ from http import HTTPStatus
 from .certificates import OpensslError, box_of, end_of, server_tls
 from .network import seen_address
 from .records import MAX_REPORT, RecordsClient
+from .sparing import Sparing
 from .throttle import network
 from .web import HTTPError, Route, answer_one, json_object, text
 
@@ -69,6 +70,7 @@ class Gate:
         # Those of them that are not from a box, as far as we know, and their address.
         self._strangers: dict[asyncio.Task, str] = {}
         self._accepting: asyncio.Task | None = None
+        self._sparing = Sparing(log)
 
     async def run(self, host: str, port: int) -> None:
         """Answer until cancelled, with a new certificate every day."""
@@ -89,6 +91,7 @@ class Gate:
         except (HTTPError, OpensslError, OSError, ValueError) as error:
             log.error("no new certificate for the gate: %s", error)
             return False
+        log.info("new certificate for the gate")
         return True
 
     async def renew(self) -> None:
@@ -129,13 +132,16 @@ class Gate:
                 # "" is for many, such as all who come through an SSH login.
                 address = network(seen_address(peer[0]))
                 if address and self._strangers_from(address) >= MOST_STRANGERS:
+                    self._sparing.warning(
+                        "strangers", "too many connections at once from %s", address
+                    )
                     accepted.close()
                     self._places.release()
                     await asyncio.sleep(
                         0
                     )  # or many of them keep everybody else waiting
                     continue
-                answering = asyncio.create_task(self._answer(accepted))
+                answering = asyncio.create_task(self._answer(accepted, address))
                 self._strangers[answering] = address
                 self._open.add(answering)  # or Python may drop it halfway
                 answering.add_done_callback(self._open.discard)
@@ -147,22 +153,35 @@ class Gate:
     def _strangers_from(self, address: str) -> int:
         return list(self._strangers.values()).count(address)
 
-    async def _answer(self, accepted: socket.socket) -> None:
+    async def _answer(self, accepted: socket.socket, address: str) -> None:
         loop = asyncio.get_running_loop()
         reader = asyncio.StreamReader()
         protocol = asyncio.StreamReaderProtocol(reader)
-        # A handshake that fails ends here, as do those who hang up.
+        # Those who hang up end here.
         with contextlib.suppress(OSError):
-            transport, _ = await loop.connect_accepted_socket(
-                lambda: protocol,
-                accepted,
-                ssl=self._tls,
-                ssl_handshake_timeout=HANDSHAKE_TIMEOUT,
-                ssl_shutdown_timeout=SHUTDOWN_TIMEOUT,
-            )
+            try:
+                transport, _ = await loop.connect_accepted_socket(
+                    lambda: protocol,
+                    accepted,
+                    ssl=self._tls,
+                    ssl_handshake_timeout=HANDSHAKE_TIMEOUT,
+                    ssl_shutdown_timeout=SHUTDOWN_TIMEOUT,
+                )
+            except ssl.SSLError as error:
+                self._say_why(error, address)
+                return
             writer = asyncio.StreamWriter(transport, protocol, reader, loop)
             await self._serve(reader, writer)
             await writer.wait_closed()
+
+    def _say_why(self, error: ssl.SSLError, address: str) -> None:
+        """Why there is no connection: a box cannot tell, as it is only hung up on."""
+        if isinstance(error, ssl.SSLCertVerificationError):
+            what, why = "a certificate", error.verify_message
+        else:
+            what, why = "a connection", error.reason
+        whence = address or "an unknown address"
+        self._sparing.warning((what, why), "refused %s from %s: %s", what, whence, why)
 
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -186,6 +205,9 @@ class Gate:
             return
         self._strangers.pop(asyncio.current_task(), None)
         if self._held[box[0]] >= MOST_OF_ONE_BOX:
+            self._sparing.warning(
+                ("connections", box[0]), "box %d has too many connections", box[0]
+            )
             writer.transport.abort()  # without waiting for it to say goodbye
             return
         self._held[box[0]] += 1
@@ -202,6 +224,7 @@ class Gate:
         route: Route,
     ) -> None:
         if await self._is_busy(box):
+            self._sparing.warning(("busy", box), "box %d asks twice at once", box)
             await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
             return
         self._busy[box] = asyncio.current_task()
@@ -231,7 +254,7 @@ class Gate:
         if (method, path) == ("POST", "/v1/join"):
             data = json_object(headers, body)
             if "proof" not in data:
-                raise _too_old()
+                raise self._too_old("a box")
             said = (text(data, name) for name in ("box", "request", "proof"))
             return {"certificate": await self._records.join(*said)}, None
 
@@ -248,13 +271,22 @@ class Gate:
             case "POST", "/v1/renew":
                 data = json_object(headers, body)
                 if "signed" not in data:
-                    raise _too_old()
+                    raise self._too_old(f"box {certified[0]}")
                 renewed = await self._records.renew(*certified, text(data, "signed"))
                 return {"certificate": renewed}, None
             case "POST", "/v1/wireguard":
                 signed = text(json_object(headers, body), "signed")
                 return await self._records.move_to_tunnel(*certified, signed), None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
+
+    def _too_old(self, who: str) -> HTTPError:
+        """For a box that would have us trust the gate."""
+        self._sparing.warning(
+            ("too old", who),
+            "%s needs an update before it can join or renew its certificate",
+            who,
+        )
+        return HTTPError(HTTPStatus.BAD_REQUEST, "Update SOCKS4MyBOX on the box first.")
 
     async def _orders(
         self, certified: tuple[int, int, str], reader: asyncio.StreamReader
@@ -288,12 +320,6 @@ def _give_up(places: dict[int, asyncio.Task], box: int) -> None:
     """The place of this box, unless another request has it by now."""
     if places.get(box) is asyncio.current_task():
         del places[box]
-
-
-def _too_old() -> HTTPError:
-    """For a box that would have us trust the gate."""
-    log.warning("a box needs an update before it can join or renew its certificate")
-    return HTTPError(HTTPStatus.BAD_REQUEST, "Update SOCKS4MyBOX on the box first.")
 
 
 async def _busy(*_request) -> tuple[dict, None]:

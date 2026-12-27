@@ -75,7 +75,7 @@ Run these on the server, in the folder of the control center, unless it says oth
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
 | Who tried to log in | [**Logs**](using.md#logs), or `docker compose logs api` | **Wrong password** or **Wrong code**, and an address |
-| Which boxes joined or were refused | **Logs**, or `docker compose logs records` | **Box joined**, or **Join code refused** |
+| Which boxes joined or were refused | **Logs**, or `docker compose logs records` | **Box joined**, **Join code refused** or **Box refused** |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
 | What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |

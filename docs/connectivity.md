@@ -464,9 +464,13 @@ Then ask the control center, in its folder:
 | --- | --- |
 | `docker compose ps` | seven containers, all `healthy` |
 | `docker compose port center 7443` | where the gate listens. `127.0.0.1` is right for WireGuard and SSH, but not for HTTPS |
-| `docker compose logs records` | `box 1 joined`, or `refused a join code` |
+| `docker compose logs records` | `box 1 joined`, or `refused a join code`. `refused box 1: …` says why a box that has joined is turned away |
+| `docker compose logs gate` | `boxes can join`. `refused a certificate from …` is a box, or a stranger, whose certificate is too old or from elsewhere. A few `refused a connection from …` are normal on the internet |
 | `docker compose exec tunnel wg show` | for WireGuard, a `latest handshake` for the box |
 | `docker compose logs ssh` | for SSH, `Accepted publickey` |
+
+Warnings that others can cause again and again are written once an hour, with how often it happened
+since. The times are in UTC.
 
 You can also test the road without a join code. Run this on the box, with the address that it calls:
 

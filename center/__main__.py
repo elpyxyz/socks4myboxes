@@ -73,6 +73,7 @@ async def stopped() -> None:
     for name in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(name, stop.set)
     await stop.wait()
+    logging.info("stopping")
 
 
 async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
@@ -219,7 +220,9 @@ def list_devices(store: Store, wireguard: Network) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
     try:
         wireguard = Network(
             HOSTS["wireguard"], HOSTS["https"], NETWORK, int(WIREGUARD_PORT)

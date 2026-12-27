@@ -38,6 +38,7 @@ async def answer_one(
 ) -> None:
     """Answer one request, which has to be here within ``seconds``, then hang up."""
     cookie = None
+    path = ""
     try:
         try:
             async with asyncio.timeout(seconds):
@@ -45,16 +46,17 @@ async def answer_one(
         except (TimeoutError, asyncio.IncompleteReadError, OSError):
             writer.close()
             return
+        path = request[1][:100]
         answer, cookie = await route(*request)
         status = HTTPStatus.OK
     except HTTPError as error:
         status, answer = error.status, {"error": str(error)}
     except sqlite3.Error as error:
-        log.error("database: %s", error)
+        log.error("%r failed, because of the database: %s", path, error)
         status = HTTPStatus.INTERNAL_SERVER_ERROR
         answer = {"error": f"Nothing changed: the database failed ({error})."}
     except Exception:
-        log.exception("request failed")
+        log.exception("%r failed", path)
         status = HTTPStatus.INTERNAL_SERVER_ERROR
         answer = {"error": "The control center hit an unexpected error. See its log."}
 
