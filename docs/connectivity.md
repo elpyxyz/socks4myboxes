@@ -104,9 +104,9 @@ internet. So it has as little as possible:
 | read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
 | read visited sites that are stored already | shut boxes out, also by saying that one has moved to WireGuard |
 | get certificates in the name of boxes that prove who they are, or copy the key that signs them | pose as the control center, for up to 2 days after you got rid of them |
-| see the names and keys of your devices, or the names that you gave your boxes, or put a key into the WireGuard network | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
+| see the names and keys of your devices, or the names that you gave your boxes, or put a key into the WireGuard network | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out. They can also read [commands](using.md#run-commands-on-a-box) and their output as they pass, and make up output |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
-| use the database in any other way, or give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](using.md#change-things-on-a-box), such as adding a user. Update those |
+| use the database in any other way, or give orders or commands to boxes that check signatures | give orders to boxes from before that, if they [allow orders](using.md#change-things-on-a-box), such as adding a user. Update those |
 
 To get rid of them:
 

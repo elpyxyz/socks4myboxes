@@ -44,6 +44,7 @@ export const SITE: SitePage[] = [
       "When you looked last at whose visited sites",
       "Dialogs to add a user, change a password and remove a user, if the box allows it",
       "What you changed from here, and what came of it",
+      "Commands that the box runs as root, if that is allowed on the box, and what they printed",
       "The latest logs of the box and whom each is about, if it sends them and the second factor is on",
       "Dialogs to delete the details of one user or of the whole box",
     ],
@@ -53,6 +54,9 @@ export const SITE: SitePage[] = [
       "POST /api/details/delete",
       "POST /api/orders/give",
       "POST /api/orders/state",
+      "POST /api/commands/run",
+      "POST /api/commands/stop",
+      "POST /api/commands/output",
     ],
   },
   {

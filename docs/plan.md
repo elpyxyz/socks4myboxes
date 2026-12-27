@@ -177,10 +177,11 @@ machine.
 
 ## Security rules
 
-Whoever takes over the control center must not be able to take over the boxes:
+Whoever takes over the control center must not be able to take over the boxes, except those where
+you switched on [commands](#commands-on-the-machine):
 
 1. **Fixed actions only.** The control center can ask only for a set list of actions with
-   checked values, never commands or scripts.
+   checked values. Commands are the one exception, with a switch of their own on each box.
 2. **The box has the last word.** It takes no orders until that is allowed on the box itself.
    Its settings are not on the list, so the control center cannot open the proxy to other
    machines or to the private network.
@@ -222,6 +223,21 @@ Whoever takes over the control center must not be able to take over the boxes:
 
 **What stays a risk:** whoever takes over the control center with its API, and not only the gate,
 could add a user for themselves on the boxes that allow orders, and use their proxies.
+
+## Commands on the machine
+
+**Decided:** you can control the whole machine of a box, although whoever takes over the control
+center then owns every box that allows it. How it works was our proposal:
+
+- **Off by default, with a switch of its own.** Somebody has to run a script as root on the box.
+  Allowing changes to the proxy does not switch it on, and neither does an update.
+- **Like orders, but through WireGuard only.** The box fetches a signed command and runs it once or
+  never. The control center never connects to a box.
+- **A fresh code** from the app, good for one box and 15 minutes.
+- **No live terminal.** One command at a time, for at most 30 minutes, and the output at the end.
+- **Kept for 30 days,** because commands and output can hold secrets. Logs do not show them.
+
+[Run commands on a box](using.md#run-commands-on-a-box) says how to use it.
 
 ## User names and visited sites
 

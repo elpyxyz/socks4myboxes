@@ -70,6 +70,7 @@ Where things are:
 | `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
 | `center/login.py` | who may use the dashboard: the password, the second factor and the logins |
 | `center/store.py`, `center/database.py` | the boxes, devices and settings in the database, and its tables. Logs, orders and details have files of their own |
+| `center/orders.py`, `center/commands.py` | what a box can be told to do: changes to its users, and commands that it runs as root |
 | `center/copies.py` | deletes details from the copies of the database that updates keep |
 | `center/logs.py` | the logs that the dashboard shows: what goes in, and what must not |
 | `deploy/` | the scripts that install, update, start and stop it |

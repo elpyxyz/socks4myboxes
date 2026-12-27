@@ -111,6 +111,15 @@ VERSIONS = (
         # Whether it has reported through the tunnel. From then on that is its only way.
         "ALTER TABLE boxes ADD COLUMN only_tunnel INTEGER NOT NULL DEFAULT 0",
     ),
+    (
+        # What boxes ran as root, and what it printed. The number is that of the order.
+        """CREATE TABLE commands (
+        id INTEGER PRIMARY KEY, box INTEGER NOT NULL, time REAL NOT NULL,
+        command TEXT NOT NULL, exit INTEGER, output TEXT NOT NULL DEFAULT '',
+        cut INTEGER NOT NULL DEFAULT 0
+    ) STRICT""",
+        "CREATE INDEX commands_of_box ON commands (box, id)",
+    ),
 )
 
 

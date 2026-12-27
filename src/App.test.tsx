@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Box, Center, Details, LogEntry } from "./api";
+import type { Box, Center, Command, Details, LogEntry } from "./api";
 import { App } from "./App";
 import { monogram } from "./users/UserRow";
 
@@ -63,6 +63,16 @@ const entry = (number: number, changed = {}): LogEntry => ({
   event: "Logged in",
   text: `From 192.0.2.${number}.`,
   count: 1,
+  ...changed,
+});
+const command = (changed = {}): Command => ({
+  id: 5,
+  time: NOW - 5,
+  command: "id",
+  state: "done",
+  error: "",
+  exit: null,
+  has_output: false,
   ...changed,
 });
 let logs: LogEntry[];
@@ -147,6 +157,23 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
       return answer(200, { id: 5 });
     case "/api/orders/state":
       return answer(200, refusal ? { state: "failed", error: refusal } : { state: "done" });
+    case "/api/commands/run":
+      if (body.code !== "123456" && !details.unlocked_until)
+        return answer(403, { error: "That code is not right." });
+      details = {
+        ...details,
+        unlocked_until: NOW + 900,
+        commands: [command({ id: 5, command: body.command, state: "running" })],
+      };
+      return answer(200, { id: 5 });
+    case "/api/commands/stop":
+      details = {
+        ...details,
+        commands: [command({ state: "failed", error: "Stopped.", has_output: true })],
+      };
+      return answer(200, { id: 6 });
+    case "/api/commands/output":
+      return answer(200, { output: "<b>root</b>\n", cut: true });
     case "/api/boxes/code":
       return answer(200, { code: "s4mb1-CCCC", host: "10.77.0.1" });
     case "/api/boxes/remove":
@@ -176,6 +203,9 @@ beforeEach(() => {
       { time: NOW - 9, user: null },
     ],
     orders: [],
+    commands: [],
+    unlocked_until: 0,
+    authority: "abcdef",
     logs: [],
     connection: {
       way: "wireguard",
@@ -641,6 +671,70 @@ test("nothing can be changed on a box that does not allow it", async () => {
   screen.getByText(/choose “Make changes” on the settings page/);
   for (const name of [/^Add user/, /^Change password/, /^Remove/])
     expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("a box runs a command after a code, and shows what it printed", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  render(<App />);
+  type(await screen.findByLabelText("Command"), "echo a\nid");
+  type(screen.getByLabelText("Code that your app shows"), "000000");
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await screen.findByText("That code is not right.");
+  // What you typed is still there.
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Command").value).toBe("echo a\nid");
+  type(screen.getByLabelText("Code that your app shows"), "123456");
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  await screen.findByRole("button", { name: "Stop" });
+  expect(posted.filter(({ path }) => path === "/api/commands/run").at(-1)!.body).toEqual({
+    box: 1,
+    command: "echo a\nid",
+    code: "123456",
+  });
+  // The box remembers the code for a while.
+  expect(screen.queryByLabelText("Code that your app shows")).toBeNull();
+  expect(screen.queryByLabelText("Command")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await screen.findByText("Stopped.");
+  fireEvent.click(screen.getByRole("button", { name: "Show output" }));
+  await screen.findByText(/\[Only the end of it\]\s<b>root<\/b>/);
+  fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
+  expect(screen.queryByText(/<b>root/)).toBeNull();
+});
+
+test("commands say how they ended", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  details.commands = [
+    command({ id: 4, exit: 0 }),
+    command({ id: 3, exit: 2 }),
+    command({ id: 2, state: "missed" }),
+    command({ id: 1, state: "unknown" }),
+  ];
+  render(<App />);
+  await screen.findByText("Done");
+  screen.getByText("Ended with status 2");
+  screen.getByText(/did not ask for it in time/);
+  screen.getByText(/has not said what came of it/);
+});
+
+test("commands are switched on at the box, and need WireGuard and a second factor", async () => {
+  location.hash = "#box-1";
+  const box = reporting({ allows_commands: true });
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  const { unmount } = render(<App />);
+  await screen.findByText("sudo ./deploy/machine-control.sh on box-1 abcdef");
+  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  unmount();
+  center = { ...center, boxes: [{ ...box, way: "https" }] };
+  const second = render(<App />);
+  await screen.findByText(/they go through WireGuard only/);
+  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  second.unmount();
+  center = { ...center, second_factor: false, boxes: [box] };
+  render(<App />);
+  await screen.findByText("Stored details");
+  expect(screen.queryByText("Commands")).toBeNull();
 });
 
 test("the details of all boxes are deleted in the settings", async () => {

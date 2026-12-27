@@ -31,7 +31,7 @@ REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
 }  # fmt: skip
-KEPT = REPORT | {"detailed": False, "allows_orders": False}
+KEPT = REPORT | {"detailed": False, "allows_orders": False, "allows_commands": False}
 
 
 class Box:

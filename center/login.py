@@ -24,6 +24,8 @@ WRONG_PASSWORDS_IN_TOTAL = 100
 # Only somebody who knows the password can try codes, so few are enough for all together.
 WRONG_CODES = 5
 WRONG_CODES_SECONDS = 15 * 60
+# How long one code is enough to run commands on one box.
+UNLOCKED_SECONDS = 15 * 60
 
 
 class Login:
@@ -34,6 +36,8 @@ class Login:
         self._sessions: dict[str, tuple[float, tuple[str, str]]] = {}
         # The secrets shown to a browser that has not sent a code for its one yet.
         self._offered: dict[str, str] = {}
+        # Until when a login may run commands on a box, by both.
+        self._unlocked: dict[tuple[str, int], float] = {}
         self._checking = asyncio.Lock()
         self._wrong = Throttle(WRONG_PASSWORDS)
         self._wrong_in_total = Throttle(WRONG_PASSWORDS_IN_TOTAL)
@@ -48,7 +52,7 @@ class Login:
         return session
 
     def log_out(self, session: str, headers: dict[str, str]) -> None:
-        self._record("Logged out", f"From {_visitor(headers)}.")
+        self._record("Logged out", f"From {visitor(headers)}.")
         self._sessions.pop(session, None)
 
     def _record(self, event: str, what: str, severity: str = INFO) -> None:
@@ -82,10 +86,26 @@ class Login:
             for token, secret in self._offered.items()
             if token in self._sessions
         }
-        self._record("Logged in", f"From {_visitor(headers)}.")
+        self._record("Logged in", f"From {visitor(headers)}.")
         token = new_secret()
         self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
         return token
+
+    def unlocked_until(self, session: str, box: int) -> float:
+        """Until when this login may run commands on the box, or 0."""
+        until = self._unlocked.get((session, box), 0)
+        return until if until > time.time() else 0
+
+    def unlock(
+        self, session: str, box: int, code: str, headers: dict[str, str]
+    ) -> None:
+        """For some minutes, or raise HTTPError if the code is wrong. That you logged in with
+        one is not enough: it can be hours ago, or somebody has stolen the cookie."""
+        self._check_code(code, headers)
+        now = time.time()
+        self._unlocked = {
+            whom: until for whom, until in self._unlocked.items() if until > now
+        } | {(session, box): now + UNLOCKED_SECONDS}
 
     def _check_code(self, code: str, headers: dict[str, str]) -> None:
         """Use up a code of the second factor, or raise HTTPError."""
@@ -109,7 +129,7 @@ class Login:
             self._wrong_codes.failed("")
             self._record(
                 "Wrong code",
-                f"From {_visitor(headers)}, who knows the password. If that was not "
+                f"From {visitor(headers)}, who knows the password. If that was not "
                 "you, change the password.",
                 WARNING,
             )
@@ -139,7 +159,7 @@ class Login:
         step = self._step_of(secret, text(data, "code"), 0, headers)
         with self._store.transaction():
             self._store.save_second_factor(secret, step)
-            self._record("Second factor on", f"By {_visitor(headers)}.")
+            self._record("Second factor on", f"By {visitor(headers)}.")
         del self._offered[session]
         self._keep(session)
         log.info("second factor turned on")
@@ -152,7 +172,7 @@ class Login:
             self._store.save_second_factor("", 0)
             self._record(
                 "Second factor off",
-                f"By {_visitor(headers)}. The password is enough to log in now, "
+                f"By {visitor(headers)}. The password is enough to log in now, "
                 "and names and visited sites are neither stored nor shown.",
                 WARNING,
             )
@@ -161,10 +181,10 @@ class Login:
 
     async def _check_password(self, password: str, headers: dict[str, str]) -> None:
         """Raise HTTPError unless it is the right one."""
-        visitor = _visitor(headers)
+        whom = visitor(headers)
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
-            if self._wrong.blocked(visitor) or self._wrong_in_total.blocked(""):
+            if self._wrong.blocked(whom) or self._wrong_in_total.blocked(""):
                 raise HTTPError(
                     HTTPStatus.TOO_MANY_REQUESTS,
                     "Too many attempts. Wait a minute, then try again.",
@@ -179,10 +199,10 @@ class Login:
             right = await asyncio.to_thread(matches, password, hashed)
             # Somebody can have changed it meanwhile. Then the old one lets nobody in.
             if not right or hashed != self._store.password():
-                log.warning("wrong password from %s", visitor)
-                self._wrong.failed(visitor)
+                log.warning("wrong password from %s", whom)
+                self._wrong.failed(whom)
                 self._wrong_in_total.failed("")
-                self._record("Wrong password", f"From {visitor}.", WARNING)
+                self._record("Wrong password", f"From {whom}.", WARNING)
                 raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
 
     async def change_password(
@@ -198,13 +218,13 @@ class Login:
         with self._store.transaction():
             self._store.save_password(hashed)
             self._record(
-                "Password changed", f"By {_visitor(headers)}. Others are logged out."
+                "Password changed", f"By {visitor(headers)}. Others are logged out."
             )
         self._keep(session)
         log.info("password changed")
 
 
-def _visitor(headers: dict[str, str]) -> str:
+def visitor(headers: dict[str, str]) -> str:
     return network(headers.get("x-real-ip", ""))
 
 

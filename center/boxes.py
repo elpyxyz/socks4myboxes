@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import secrets
 
+from .commands import allows_commands
 from .details import has_details
 from .orders import allows_orders
 
@@ -143,6 +144,7 @@ _REPORT = {
     "local": bool,
     "detailed": bool,
     "allows_orders": bool,
+    "allows_commands": bool,
 }
 LONGEST_REPORTED_TEXT = 100
 
@@ -157,6 +159,7 @@ def check_report(data: dict) -> dict:
     data = data | {
         "detailed": has_details(data),
         "allows_orders": allows_orders(data),
+        "allows_commands": allows_commands(data),
     }
     if "user_count" in data:
         data = data | {"users": data["user_count"]}

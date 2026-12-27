@@ -20,10 +20,11 @@ from .boxes import (
     join_code,
     secret_for,
 )
-from .login import SESSION_SECONDS, Login, cookie
+from .commands import RUN, STOP, check_command
+from .login import SESSION_SECONDS, Login, cookie, visitor
 from .logs import INFO
 from .network import Network
-from .orders import ACTIONS, check_password, check_user
+from .orders import ACTIONS, check_password, check_user, state_of
 from .passwords import hash_password
 from .signing import Signer
 from .ssh import Ssh
@@ -123,14 +124,23 @@ class Api:
             case "POST", "/api/logs":
                 return self._store.logs.page(*_page(data)), None
             case "POST", "/api/details":
-                return self._details(number(data, "box")), None
+                return self._details(number(data, "box"), session), None
             case "POST", "/api/details/visits":
                 return self._visits(data), None
             case "POST", "/api/details/delete":
                 self._delete_details(data)
             case "POST", "/api/orders/give":
                 return {"id": await self._give_order(data)}, None
+            case "POST", "/api/commands/run":
+                return {"id": await self._run_command(data, headers, session)}, None
+            case "POST", "/api/commands/stop":
+                return {"id": await self._stop_command(data, headers, session)}, None
+            case "POST", "/api/commands/output":
+                return self._output(number(data, "id")), None
             case "POST", "/api/orders/state":
+                self._need_second_factor(
+                    "What came of a change is not shown without it."
+                )
                 order = self._store.orders.state(number(data, "id"), time.time())
                 if not order:
                     raise HTTPError(HTTPStatus.NOT_FOUND, "There is no such order.")
@@ -153,16 +163,17 @@ class Api:
             "log_changes": self._store.logs.changes(),
         }
 
-    def _details(self, box: int) -> dict:
+    def _details(self, box: int, session: str) -> dict:
         details = self._store.details.of(box, time.time())
         connection = self._store.connection(box)
         if not details or not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         orders = self._store.orders.latest(box, time.time())
-        stored = bool(details["users"] or details["logs"])
+        commands = self._commands(box)
+        stored = bool(details["users"] or details["logs"] or commands)
         if not self._store.has_second_factor():
             details = {"users": [], "days": [], "looks": [], "logs": []}
-            orders = []
+            orders, commands = [], []
         only_tunnel, moved_key = (
             connection.pop(name) for name in ("only_tunnel", "moved_key")
         )
@@ -171,15 +182,39 @@ class Api:
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
             connection["key"] = fingerprint_of(connection["key"])
-        return details | {"orders": orders, "stored": stored, "connection": connection}
+        return details | {
+            "orders": orders,
+            "commands": commands,
+            "unlocked_until": self._login.unlocked_until(session, box),
+            "authority": self._store.fingerprint(),
+            "stored": stored,
+            "connection": connection,
+        }
+
+    def _commands(self, box: int) -> list[dict]:
+        now = time.time()
+        return [
+            {
+                "id": row["id"],
+                "time": row["time"],
+                "command": row["command"],
+                "state": state_of(row["status"], row["time"], now, RUN),
+                "error": row["error"],
+                "exit": row["exit"],
+                "has_output": bool(row["has_output"]),
+            }
+            for row in self._store.commands.latest(box)
+        ]
+
+    def _output(self, command: int) -> dict:
+        self._need_second_factor("What commands printed is not shown without it.")
+        output = self._store.commands.output(command)
+        if not output:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "That has been deleted.")
+        return output
 
     def _visits(self, data: dict) -> dict:
-        if not self._store.has_second_factor():
-            raise HTTPError(
-                HTTPStatus.FORBIDDEN,
-                "Turn on the second factor in Settings first. Visited sites are not "
-                "shown without it.",
-            )
+        self._need_second_factor("Visited sites are not shown without it.")
         box = number(data, "box")
         with self._store.transaction():
             answer = self._store.details.visits(
@@ -196,16 +231,8 @@ class Api:
         box, action = number(data, "box"), text(data, "action")
         if action not in ACTIONS:
             raise HTTPError(HTTPStatus.BAD_REQUEST, "There is no such action.")
-        if not self._store.has_second_factor():
-            raise HTTPError(
-                HTTPStatus.FORBIDDEN,
-                "Turn on the second factor in Settings first. Nothing on a box can be "
-                "changed without it.",
-            )
-        report = next(
-            (known["report"] for known in self._store.boxes() if known["id"] == box),
-            None,
-        )
+        self._need_second_factor("Nothing on a box can be changed without it.")
+        report = self._known(box)["report"]
         if not report or not report.get("allows_orders"):
             raise HTTPError(
                 HTTPStatus.CONFLICT, "This box does not allow changes from here."
@@ -234,6 +261,88 @@ class Api:
                     "Change requested",
                     f"“{self._store.name_of(box)}”: {ACTIONS[action]}.",
                 )
+        log.info("order %d for box %d: %s", order, box, action)
+        return order
+
+    def _need_second_factor(self, why: str) -> None:
+        if not self._store.has_second_factor():
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                f"Turn on the second factor in Settings first. {why}",
+            )
+
+    def _known(self, box: int) -> dict:
+        """What is known about a box, or HTTPError if there is none."""
+        for known in self._store.boxes():
+            if known["id"] == box:
+                return known
+        raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
+
+    async def _run_command(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> int:
+        """Have a box run something as root. Its result comes with a later report."""
+        box, command = number(data, "box"), text(data, "command")
+        with refusing():
+            check_command(command)
+        async with self._signing:
+            self._may_command(box)
+            if self._store.orders.runs_command(box, time.time()):
+                raise HTTPError(
+                    HTTPStatus.CONFLICT,
+                    "The last command has not ended yet. Wait for it, or stop it.",
+                )
+            self._need_code(box, data, headers, session)
+            return await self._send(box, RUN, headers, command)
+
+    async def _stop_command(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> int:
+        box = number(data, "box")
+        async with self._signing:
+            self._may_command(box)
+            self._need_code(box, data, headers, session)
+            return await self._send(box, STOP, headers)
+
+    def _may_command(self, box: int) -> None:
+        """Raise HTTPError if this box would not get a command, or not run it."""
+        self._need_second_factor("No command runs without it.")
+        known = self._known(box)
+        if not known["report"] or not known["report"].get("allows_commands"):
+            raise HTTPError(HTTPStatus.CONFLICT, "This box does not allow commands.")
+        if known["way"] != "wireguard":
+            raise HTTPError(
+                HTTPStatus.CONFLICT,
+                "Commands go through WireGuard only, and this box does not use it yet.",
+            )
+
+    def _need_code(
+        self, box: int, data: dict, headers: dict[str, str], session: str
+    ) -> None:
+        """Last of all checks, as a code works only once."""
+        if "code" in data:
+            self._login.unlock(session, box, text(data, "code"), headers)
+        elif not self._login.unlocked_until(session, box):
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN, "Enter a code of your second factor again."
+            )
+
+    async def _send(
+        self, box: int, action: str, headers: dict[str, str], command: str | None = None
+    ) -> int:
+        """Sign it and leave it for the box. Only while holding ``_signing``."""
+        values = {} if command is None else {"command": command}
+        signed = await self._signer.sign(box, {"action": action} | values)
+        now = time.time()
+        with self._store.transaction():
+            # The box needs nothing but what is signed.
+            order = self._store.orders.give(box, now, action, "", {"signed": signed})
+            if command is not None:
+                self._store.commands.add(order, box, now, command)
+            self._record(
+                "Command sent" if action == RUN else "Stop sent",
+                f"“{self._store.name_of(box)}”, by {visitor(headers)}.",
+            )
         log.info("order %d for box %d: %s", order, box, action)
         return order
 

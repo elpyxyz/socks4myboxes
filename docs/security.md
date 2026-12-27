@@ -34,6 +34,9 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
   to. Only `authority` has the key that lets boxes in. It has no network, and neither do `api` and
   `records`.
 - **Orders** to a box are signed, and [off until the box allows them](using.md#change-things-on-a-box).
+- **Commands** that a box runs as root are signed in the same way, go through WireGuard only, and take
+  a fresh code. They are [off until you switch them on on the box](using.md#run-commands-on-a-box).
+  **Whoever takes over the whole control center can run anything on the boxes that have this on.**
 - **The gate** is where boxes join and report. Apart from WireGuard and the SSH login for boxes, it is
   the only part that you can open to the internet. So it cannot see the database or that key: not
   your password's hash, the second factor or the visited sites. [What somebody who takes it over
@@ -72,7 +75,9 @@ Run these on the server, in the folder of the control center, unless it says oth
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
 | What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |
-| The same, as the box saw it | on the box: `docker compose logs proxy \| grep "control center"` | a line for each change |
+| Which commands a box ran, and what they printed | **Commands** on the box's page | the last twenty |
+| Who sent them | **Logs** | **Command sent**, and an address |
+| A change, as the box saw it | on the box: `docker compose logs proxy \| grep "control center"` | a line for each change |
 
 If a box does not show up, look at its own log first: `docker compose logs proxy` in the folder of
 the proxy says `control center: joined`, or

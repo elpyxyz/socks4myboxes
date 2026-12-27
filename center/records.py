@@ -25,6 +25,7 @@ from http import HTTPStatus
 from .authority import AuthorityClient
 from .boxes import check_move, check_report, hash_secret, proves
 from .certificates import check_request, fingerprint
+from .commands import check_results
 from .details import check_details, clean
 from .inside import ask, serve
 from .logs import INFO, WARNING
@@ -118,7 +119,8 @@ class Records:
                     self._close_other_ways(box)
                 return {}, None
             case "/orders":
-                return {"orders": self._store.orders.take(box, time.time())}, None
+                orders = self._store.orders.take(box, time.time(), in_tunnel)
+                return {"orders": orders}, None
             case "/wireguard":
                 return await self._move_to_tunnel(box, data), None
             case "/renew":
@@ -209,10 +211,13 @@ class Records:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")
         with refusing():
             report = check_report(sent)
-        details, done = check_details(sent), check_done(sent)
+        details = check_details(sent)
+        done, results = check_done(sent), check_results(sent)
         with self._store.transaction():
             self._store.save_report(box, time.time(), report, details)
             self._store.save_connection(box, address, ends)
+            if self._store.has_second_factor():
+                self._store.commands.finish(box, results)
             self._store.orders.finish(box, done, time.time())
 
     def _close_other_ways(self, box: int) -> None:
