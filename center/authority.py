@@ -85,30 +85,35 @@ class Authority:
         if path == "/authority":
             return {"authority": self.pem}, None
         data = read_json(body)
-        if path != "/renew":
+        if path not in ("/renew", "/signed"):
             with refusing():
                 request = check_request(text(data, "request"))
         match path:
             case "/renew":
                 numbers = (number(data, name) for name in ("box", "old", "number"))
-                signing = self.renew_box, text(data, "signed"), *numbers
+                asked = self.renew_box, text(data, "signed"), *numbers
+            case "/signed":
+                numbers = (number(data, name) for name in ("box", "certificate"))
+                asked = self.read_signed, text(data, "signed"), *numbers
             case "/box":
                 box, count = number(data, "box"), number(data, "number")
-                signing = self.sign_box, request, box, count
+                asked = self.sign_box, request, box, count
             case "/server":
-                signing = self.sign_server, request
+                asked = self.sign_server, request
             case "/orders":
-                signing = self.sign_orders, request
+                asked = self.sign_orders, request
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
         try:
             async with self._signing:
-                return {"certificate": await asyncio.to_thread(*signing)}, None
+                answer = await asyncio.to_thread(*asked)
         except OpensslError as error:
-            log.warning("signed nothing for %s: %s", path, error)
+            log.warning("refused %s: %s", path, error)
             raise HTTPError(
-                HTTPStatus.BAD_REQUEST, "That certificate request does not work."
+                HTTPStatus.BAD_REQUEST,
+                "That certificate request or signature does not work.",
             ) from None
+        return {"said" if path == "/signed" else "certificate": answer}, None
 
     def sign_box(self, request: str, box: int, number: int) -> str:
         """Certify the key in ``request`` as this box's. Slow, so use a thread.
@@ -123,14 +128,23 @@ class Authority:
 
         That takes the key of its certificate number ``old``.
         """
+        request = self.read_signed(signed, box, old)
         try:
-            name, request = signed_by(signed, self._certificate, "sslclient")
             check_request(request)
         except ValueError as error:
             raise OpensslError(str(error)) from None
-        if name != f"box-{box}-{old}":
-            raise OpensslError(f"signed by {name}, and not by box-{box}-{old}")
         return self.sign_box(request, box, number)
+
+    def read_signed(self, signed: str, box: int, certificate: int) -> str:
+        """What the box says in this message, if it has signed it with the key of this
+        certificate."""
+        try:
+            name, said = signed_by(signed, self._certificate, "sslclient")
+        except ValueError as error:  # such as not even text
+            raise OpensslError(str(error)) from None
+        if name != f"box-{box}-{certificate}":
+            raise OpensslError(f"signed by {name}, and not by box-{box}-{certificate}")
+        return said
 
     def sign_server(self, request: str) -> str:
         names = f"subjectAltName={self._names}"
@@ -177,6 +191,11 @@ class AuthorityClient:
     async def renew_box(self, signed: str, box: int, old: int, number: int) -> str:
         said = {"signed": signed, "box": box, "old": old, "number": number}
         return (await self._ask("renew", **said))["certificate"]
+
+    async def read_signed(self, signed: str, box: int, certificate: int) -> str:
+        """What this box has signed, or HTTPError if somebody else has."""
+        said = {"signed": signed, "box": box, "certificate": certificate}
+        return (await self._ask("signed", **said))["said"]
 
     async def sign_server(self, request: str) -> str:
         return (await self._ask("server", request=request))["certificate"]

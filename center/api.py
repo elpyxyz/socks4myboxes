@@ -58,6 +58,7 @@ class Api:
         self._ssh = ssh
         self._signer = signer
         self._signing = asyncio.Lock()
+        self._known_peers: dict[str, int] = {}
         self._started = time.time()
         self._login = Login(store)
         self._server: asyncio.Server | None = None
@@ -163,6 +164,11 @@ class Api:
         if not self._store.has_second_factor():
             details = {"users": [], "days": [], "looks": [], "logs": []}
             orders = []
+        only_tunnel, moved_key = (
+            connection.pop(name) for name in ("only_tunnel", "moved_key")
+        )
+        if only_tunnel and moved_key:
+            connection |= {"way": "wireguard", "key": moved_key}
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
             connection["key"] = fingerprint_of(connection["key"])
@@ -292,8 +298,16 @@ class Api:
 
     def let_in(self) -> None:
         """Tell the parts that boxes connect to who is known now."""
-        self._wireguard.save_peers(self._store.peers())
+        peers = self._store.peers()
+        self._wireguard.save_peers(peers)
         self._ssh.save_keys(self._store.ssh_keys())
+        self._known_peers = peers  # last, so that it is tried again if that failed
+
+    def let_in_moved(self) -> None:
+        """Do so if the records gave a box a place in the WireGuard network. They cannot
+        tell the tunnel themselves."""
+        if self._store.peers() != self._known_peers:
+            self.let_in()
 
     def _check_ready(self, way: str) -> None:
         """Raise HTTPError if a box could not join this way."""

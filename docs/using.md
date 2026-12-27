@@ -104,6 +104,7 @@ on its line is cut, and **Expand** next to it shows all of it.
 | --- | --- |
 | Information | logged in or out, password changed, second factor on, visited sites opened, details deleted |
 | | box added, joined, restarted, back or removed, new join code, certificate renewed |
+| | box has [only WireGuard](connectivity.md#a-box-moves-to-wireguard) from now on |
 | | change requested or made on a box, WireGuard device added or removed, control center started |
 | Warning | wrong password, wrong code, second factor off, join code refused, box silent, change failed |
 | Error | something failed in the server itself, in the containers `api` or `records` |

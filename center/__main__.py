@@ -51,6 +51,8 @@ GATE_PORT = 7443
 DASHBOARD_PORT = 8089  # as in the Caddyfile
 # How often it looks for boxes that have gone silent.
 LOOK_SECONDS = 30
+# And for boxes that move to WireGuard, which wait for that.
+MOVED_SECONDS = 1
 
 # The box's end of an SSH tunnel: where programs in Docker find the machine they run on.
 _TUNNEL = "172.17.0.1"
@@ -83,6 +85,7 @@ async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     tasks = [
         asyncio.create_task(delete_old(store)),
         asyncio.create_task(watch_boxes(store)),
+        asyncio.create_task(let_in_moved(api)),
     ]
     await stopped()
     for task in tasks:
@@ -112,8 +115,18 @@ async def watch_boxes(store: Store) -> None:
             logging.error("cannot look for silent boxes: %s", error)
 
 
-async def serve_records(store: Store) -> None:
-    records = Records(store, AuthorityClient(SIGNING))
+async def let_in_moved(api: Api) -> None:
+    """Soon after the records gave a box its place in the WireGuard network."""
+    while True:
+        await asyncio.sleep(MOVED_SECONDS)
+        try:
+            api.let_in_moved()
+        except (sqlite3.Error, OSError) as error:
+            logging.error("cannot let boxes into the WireGuard network: %s", error)
+
+
+async def serve_records(store: Store, wireguard: Network) -> None:
+    records = Records(store, AuthorityClient(SIGNING), wireguard, GATE_PORT)
     await records.start(RECORDS)
     introducing = asyncio.create_task(records.introduce())
     logging.info("ready")
@@ -216,7 +229,7 @@ def main() -> None:
                 asyncio.run(serve(store, wireguard, ssh))
             case ["records"]:
                 logging.getLogger().addHandler(LogHandler(store.logs))
-                asyncio.run(serve_records(store))
+                asyncio.run(serve_records(store, wireguard))
             case ["password"]:
                 set_password(store)
             case ["second-factor", "off"]:

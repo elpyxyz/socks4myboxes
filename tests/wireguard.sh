@@ -16,7 +16,7 @@ from center.network import Network
 from center.store import Store
 store = Store(DATABASE)
 for box in store.boxes():
-    if box["name"] == "test box":
+    if box["name"] in ("test box", "test moving box"):
         store.remove_box(box["id"])
 Network(HOSTS["wireguard"], HOSTS["https"], NETWORK).save_peers(store.peers())
 END
@@ -25,7 +25,9 @@ clean_up() {
     docker rm -f "$client" >/dev/null 2>&1 || true
     compose exec -T api python -m center device remove "test laptop" || true
     remove_box || true
+    rm -rf "$folder"
 }
+folder=$(mktemp -d)
 trap clean_up EXIT
 trap 'exit 1' INT TERM
 fail() {
@@ -119,3 +121,38 @@ sleep 2
 reaches 7443 /v1/ca || fail "the box does not reach the gate"
 ! reaches 8089 / || fail "the box reaches the dashboard"
 echo "Devices reach the dashboard only, and boxes the gate only."
+
+# A box that joined over HTTPS asks for a tunnel, with the same key as the one before.
+remove_box
+moving() { python3 -m tests.moving_box "$folder" "$@"; }
+told=$(moving ask "$public")
+echo "$told"
+told() { echo "$told" | python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+test "$(told action)" = wireguard
+test "$(told center_key)" = "$(value PublicKey)" || fail "the box gets another key"
+test "$(moving report)" = 200 || fail "the box is shut out before it has moved"
+inside wg set wg0 peer "$(value PublicKey)" remove
+add_server
+connect "$(told address)"
+sleep 3
+docker cp -q "$folder" "$client:/tmp/box"
+through=$(
+    inside python - "$(told center_address)" "$(told center_port)" <<'END'
+import json, ssl, sys, urllib.request
+tls = ssl.create_default_context(cafile="/tmp/box/ca.pem")
+tls.load_cert_chain("/tmp/box/box.pem", "/tmp/box/box.key")
+address, port = sys.argv[1:]
+report = {
+    "version": "0.1.0", "started": 1, "open": 0, "opened": 0, "sent": 0, "received": 0,
+    "users": 0, "needs_login": True, "local": False,
+}
+request = urllib.request.Request(
+    f"https://{address}:{port}/v1/report", json.dumps(report).encode(),
+    {"Content-Type": "application/json"},
+)
+print(urllib.request.urlopen(request, timeout=10, context=tls).status)
+END
+)
+test "$through" = 200 || fail "the box cannot report through its new tunnel"
+test "$(moving report)" = 403 || fail "the box still gets in without its tunnel"
+echo "A box that joined over HTTPS moves to WireGuard, and then has no other way."

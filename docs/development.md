@@ -53,7 +53,7 @@ npm run build    # checks the types, then builds into dist/
 
 ./tests/update.sh        # updates and rolls back real installations, next to one that is there
 python3 -m unittest      # the tests of the control center's server, with Python and openssl
-sh tests/wireguard.sh    # real tunnels to a running control center; see the top of the file
+sh tests/wireguard.sh    # real tunnels to a running control center, also of a box that moves there
 sh tests/ssh.sh          # the same for the SSH login
 ```
 

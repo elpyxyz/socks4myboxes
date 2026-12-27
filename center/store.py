@@ -84,7 +84,8 @@ class Store:
 
     def boxes(self) -> list[dict]:
         rows = self._db.execute(
-            "SELECT id, name, way, certificates > 0 AS joined, seen, report, "
+            "SELECT id, name, iif(only_tunnel, 'wireguard', way) AS way, "
+            "certificates > 0 AS joined, seen, report, "
             "CASE used_with WHEN '' THEN code_expires ELSE 0 END AS code_expires "
             "FROM boxes ORDER BY folded"
         )
@@ -117,6 +118,45 @@ class Store:
                 (name, folded, way, key, now, host),
             )
         return added.lastrowid
+
+    def move_to_tunnel(self, box: int, key: str, asked: float) -> int | None:
+        """Give a box that joined another way a place in the WireGuard network, for this
+        key and no other. Returns the last part of its address, or None if the box was
+        added with WireGuard and so has one already.
+
+        ``asked`` is when the box asked for it. Raises ValueError unless that is later than
+        the last time, and Taken if there is no room or the key is somebody else's.
+        """
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT way, host, moved_time FROM boxes WHERE id = ?", (box,)
+            ).fetchone()
+            if not row:  # just now
+                raise ValueError("This box has been removed.")
+            way, host, last = row
+            if way == "wireguard":
+                return None
+            if asked <= last:
+                raise ValueError("This came twice, or after a newer one.")
+            _refuse_known(db, key, but=box)
+            if host is None:
+                host = _free_host(db, "boxes", BOXES)
+            db.execute(
+                "UPDATE boxes SET moved_key = ?, moved_time = ?, host = ? WHERE id = ?",
+                (key, asked, host, box),
+            )
+        return host
+
+    def way_of(self, box: int) -> tuple[int | None, bool]:
+        """The last part of its address in the WireGuard network, if it has one, and
+        whether it may come from there only."""
+        host, only_tunnel = self._db.execute(
+            "SELECT host, only_tunnel FROM boxes WHERE id = ?", (box,)
+        ).fetchone()
+        return host, bool(only_tunnel)
+
+    def allow_only_tunnel(self, box: int) -> None:
+        self._db.execute("UPDATE boxes SET only_tunnel = 1 WHERE id = ?", (box,))
 
     def replace_code(
         self, box: int, code_hash: str, expires: float
@@ -166,7 +206,8 @@ class Store:
         """Who belongs into the WireGuard network: the last part of the address, by key."""
         return dict(
             self._db.execute(
-                "SELECT key, host FROM boxes WHERE host IS NOT NULL "
+                "SELECT iif(way = 'wireguard', key, moved_key), host FROM boxes "
+                "WHERE host IS NOT NULL "
                 "UNION ALL SELECT key, host FROM devices"
             ).fetchall()
         )
@@ -206,9 +247,10 @@ class Store:
             joined = self.box_to_join(code_hash, request_hash, now)
             if joined:
                 box, number = joined
-                # The first time, whoever was this box before is out.
+                # The first time, whoever was this box before is out. It may come any way
+                # again, which is how to get a box back whose tunnel broke.
                 db.execute(
-                    "UPDATE boxes SET certificates = ?, used_with = ?, "
+                    "UPDATE boxes SET certificates = ?, used_with = ?, only_tunnel = 0, "
                     "oldest = CASE used_with WHEN '' THEN ? ELSE oldest END WHERE id = ?",
                     (number, request_hash, number, box),
                 )
@@ -245,9 +287,10 @@ class Store:
         )
 
     def connection(self, box: int) -> dict | None:
-        """How a box reaches the control center. None if there is no box."""
+        """How a box was added and reaches the control center. None if there is no box."""
         row = self._db.execute(
-            "SELECT way, key, address, certificate_ends, added FROM boxes WHERE id = ?",
+            "SELECT way, key, only_tunnel, moved_key, address, certificate_ends, added "
+            "FROM boxes WHERE id = ?",
             (box,),
         ).fetchone()
         return dict(row) if row else None
@@ -279,12 +322,13 @@ class Store:
             self.logs.delete_old(now)
 
 
-def _refuse_known(db: sqlite3.Connection, key: str) -> None:
-    """Two with one key would take the connection away from each other."""
+def _refuse_known(db: sqlite3.Connection, key: str, but: int = 0) -> None:
+    """Two with one key would take the connection away from each other. ``but`` is the box
+    that may have it."""
     other = db.execute(
-        "SELECT name FROM boxes WHERE key = :key AND key != '' "
-        "UNION ALL SELECT name FROM devices WHERE key = :key",
-        {"key": key},
+        "SELECT name FROM boxes WHERE :key IN (key, moved_key) AND :key != '' "
+        "AND id != :but UNION ALL SELECT name FROM devices WHERE key = :key",
+        {"key": key, "but": but},
     ).fetchone()
     if other:
         raise Taken(f"“{other['name']}” has this key already.")

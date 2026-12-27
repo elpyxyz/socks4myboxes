@@ -4,6 +4,8 @@ The gate can be open to the internet, so it cannot see the database: that also h
 login and the visited sites. This part can, but has no network. It answers the gate over
 a Unix socket, and only the few questions in ``_route``. No answer has the login, the
 sites that were visited, or anything about your devices, and nothing here gives an order.
+A box that asks for a place in the WireGuard network gets the answer signed, so the gate can
+neither ask for one itself nor lead the box to somebody else.
 
 It also asks the authority for the certificates, once it has checked who gets one. The
 gate cannot reach the authority itself.
@@ -21,13 +23,15 @@ import time
 from http import HTTPStatus
 
 from .authority import AuthorityClient
-from .boxes import check_report, hash_secret, proves
+from .boxes import check_move, check_report, hash_secret, proves
 from .certificates import check_request, fingerprint
 from .details import check_details, clean
 from .inside import ask, serve
 from .logs import INFO, WARNING
+from .network import Network
 from .orders import check_done
-from .store import Store
+from .signing import Signer
+from .store import Store, Taken
 from .web import MAX_BODY, HTTPError, number, read_json, refusing, text
 
 log = logging.getLogger(__name__)
@@ -41,9 +45,18 @@ REFUSAL_SECONDS = 5
 class Records:
     """The side with the database."""
 
-    def __init__(self, store: Store, authority: AuthorityClient) -> None:
+    def __init__(
+        self,
+        store: Store,
+        authority: AuthorityClient,
+        wireguard: Network,
+        gate_port: int,
+    ) -> None:
         self._store = store
         self._authority = authority
+        self._wireguard = wireguard
+        self._gate_port = gate_port
+        self._signer = Signer(authority)
         self._next_refusal = 0.0
         self._server: asyncio.Server | None = None
 
@@ -87,14 +100,27 @@ class Records:
         box = number(data, "box")
         if not self._store.may_come_in(box, number(data, "certificate")):
             raise HTTPError(HTTPStatus.FORBIDDEN, "This box has been removed.")
+        host, only_tunnel = self._store.way_of(box)
+        # WireGuard has checked that whoever comes from there has the key of the box.
+        in_tunnel = host is not None and (
+            text(data, "address") == self._wireguard.address_of(host)
+        )
+        if only_tunnel and not in_tunnel:
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN, "This box may connect through WireGuard only."
+            )
         match path:
             case "/box":
                 return {}, None
             case "/report":
                 self._save_report(box, data, read_json(report))
+                if in_tunnel and not only_tunnel:
+                    self._close_other_ways(box)
                 return {}, None
             case "/orders":
                 return {"orders": self._store.orders.take(box, time.time())}, None
+            case "/wireguard":
+                return await self._move_to_tunnel(box, data), None
             case "/renew":
                 # The gate says which box this is. So the authority checks that the box
                 # itself has signed the request, with the key of its last certificate.
@@ -108,6 +134,36 @@ class Records:
                 self._record(box, "Certificate renewed", "has a new certificate")
                 return {"certificate": certificate}, None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
+
+    async def _move_to_tunnel(self, box: int, data: dict) -> dict:
+        """What a box needs to set up its tunnel, signed, or nothing if it was added with
+        WireGuard. The API tells the tunnel to let it in."""
+        signed, certificate = text(data, "signed"), number(data, "certificate")
+        content = await self._authority.read_signed(signed, box, certificate)
+        with refusing():
+            key, asked = check_move(read_json(content.encode()), time.time())
+        if not self._wireguard.server or not self._wireguard.public_key():
+            raise HTTPError(
+                HTTPStatus.SERVICE_UNAVAILABLE, "The WireGuard network is not ready."
+            )
+        try:
+            with refusing():
+                host = self._store.move_to_tunnel(box, key, asked)
+        except Taken as error:
+            # The box does not get to know whose key it is, or anything about your devices.
+            log.warning("no place in the WireGuard network for box %d: %s", box, error)
+            raise HTTPError(
+                HTTPStatus.CONFLICT, "There is no room, or the key is in use already."
+            ) from None
+        if host is None:
+            return {}
+        log.info("box %d has a place in the WireGuard network", box)
+        way_in = {
+            "action": "wireguard",
+            "center_port": self._gate_port,
+            **self._wireguard.way_in(host),
+        }
+        return {"signed": await self._signer.sign(box, way_in)}
 
     async def _join(self, data: dict) -> dict:
         request = _request(data)
@@ -159,6 +215,15 @@ class Records:
             self._store.save_connection(box, address, ends)
             self._store.orders.finish(box, done, time.time())
 
+    def _close_other_ways(self, box: int) -> None:
+        """Its first report came through the tunnel, so that works. Not any earlier, or a
+        box whose tunnel does not work would be shut out."""
+        with self._store.transaction():
+            self._store.allow_only_tunnel(box)
+            self._record(
+                box, "Only WireGuard", "reports through WireGuard, its only way now"
+            )
+
 
 def _request(data: dict) -> str:
     with refusing():
@@ -168,7 +233,8 @@ def _request(data: dict) -> str:
 class RecordsClient:
     """The gate's side. Everything here can raise HTTPError, worded for the box.
 
-    ``box`` and ``certificate`` are the numbers that the box's certificate has.
+    ``box`` and ``certificate`` are the numbers that the box's certificate has, and
+    ``address`` is where the box comes from, or "" if that cannot be told.
     """
 
     def __init__(self, path: str) -> None:
@@ -186,16 +252,29 @@ class RecordsClient:
         answer = await self.ask("join", box=box, request=request, proof=proof)
         return answer["certificate"]
 
-    async def renew(self, box: int, certificate: int, signed: str) -> str:
+    async def renew(self, box: int, certificate: int, address: str, signed: str) -> str:
         """``signed`` is a request that the box has signed with its old key."""
         answer = await self.ask(
-            "renew", box=box, certificate=certificate, signed=signed
+            "renew", box=box, certificate=certificate, address=address, signed=signed
         )
         return answer["certificate"]
 
-    async def knows(self, box: int, certificate: int) -> bool:
+    async def move_to_tunnel(
+        self, box: int, certificate: int, address: str, signed: str
+    ) -> dict:
+        """``signed`` is the box's WireGuard key and the time, signed as for ``renew``."""
+        return await self.ask(
+            "wireguard",
+            box=box,
+            certificate=certificate,
+            address=address,
+            signed=signed,
+        )
+
+    async def knows(self, box: int, certificate: int, address: str) -> bool:
+        """Whether it may come in, and from there."""
         try:
-            await self.ask("box", box=box, certificate=certificate)
+            await self.ask("box", box=box, certificate=certificate, address=address)
         except HTTPError as error:
             if error.status == HTTPStatus.FORBIDDEN:
                 return False
@@ -215,8 +294,11 @@ class RecordsClient:
             certificate_ends=ends,
         )
 
-    async def take_orders(self, box: int, certificate: int) -> list[dict]:
-        return (await self.ask("orders", box=box, certificate=certificate))["orders"]
+    async def take_orders(self, box: int, certificate: int, address: str) -> list[dict]:
+        answer = await self.ask(
+            "orders", box=box, certificate=certificate, address=address
+        )
+        return answer["orders"]
 
     async def ask(self, what: str, report: bytes = b"", **said: str | int) -> dict:
         return await ask(self._path, "records", what, report, **said)

@@ -143,10 +143,15 @@ services:
     network_mode: none
     depends_on:
       authority: { condition: service_healthy }
+    environment: *settings
     volumes:
       - data:/data
       - records:/run/records
       - signing:/run/authority:ro
+      # For the public key of the WireGuard network. Only the API lets anybody in there.
+      - network:/network:ro
+    # For signing what a box needs for its tunnel.
+    tmpfs: [/tmp]
     healthcheck:
       <<: *often
       test:
