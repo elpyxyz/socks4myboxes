@@ -503,6 +503,7 @@ test("a box shows its latest logs as text, in the table of the logs page", async
   ];
   render(<App />);
   await screen.findByText("<b>");
+  screen.getByRole("heading", { name: "Latest logs received from: home" });
   expect(cells().map((row) => [row[0], row[1], row[2], row[4]])).toEqual([
     ["Severity", "Event", "User", "What happened"],
     ["Warning", "Login refused", "<i>al</i>", "<b>"],
