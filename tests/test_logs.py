@@ -318,6 +318,8 @@ class LogsTest(DetailsCase):
         with self.assertRaises(SystemExit):
             self.run_command("device", "remove", "laptop")
         self.run_command("second-factor", "off")
+        self.run_command("update-failed", "v0.3.0")
+        self.run_command("update-failed", "")
         self.run_command("password")
         await self.call("login", {"password": "set on the server"})
         self.assertEqual(
@@ -326,7 +328,12 @@ class LogsTest(DetailsCase):
                 ("info", "Device added"),
                 ("info", "Device removed"),
                 ("warning", "Second factor off"),
+                ("warning", "Update failed"),
+                ("warning", "Update failed"),
                 ("info", "Password changed"),
                 ("info", "Logged in"),
             ],
         )
+        looked, installed = (await self.logs())["entries"][2:4]
+        self.assertTrue(looked["text"].startswith("The server could not look for"))
+        self.assertTrue(installed["text"].startswith("v0.3.0 was not installed."))

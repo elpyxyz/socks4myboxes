@@ -108,6 +108,9 @@ flowchart TD
     S -->|no| B["The old version comes back,<br>and this release is not tried again"]
 ```
 
+If something goes wrong, [**Logs**](using.md#logs) on the dashboard has **Update failed**, and
+`journalctl -u socks4myboxes-update` says why.
+
 - **Only releases count:** tags such as `v0.2.0` or `v0.2.0-alpha`, on the main branch. What is merged
   but not released waits.
 - **After `rollback.sh`** it leaves out the release that you went back from, and installs the next one.

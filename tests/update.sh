@@ -166,8 +166,13 @@ broken)
     echo "RUN false" >>"$origin/center/Dockerfile"
     release 3
     before=$(docker compose ps -q)
-    if ./deploy/update.sh; then fail "it did not say that the update failed"; fi
+    if ./deploy/auto-update.sh now; then fail "it did not say that the update failed"; fi
     [ "$before" = "$(docker compose ps -q)" ] || fail "a build that failed restarted something"
+    docker compose exec -T api python -c '
+import sqlite3
+(text,), = sqlite3.connect("/data/center.db").execute(
+    "SELECT text FROM logs WHERE event = \"Update failed\"")
+assert text.startswith("v3.0.0 "), text' || fail "the dashboard does not say that the update failed"
     expect_version 1
     ;;
 esac

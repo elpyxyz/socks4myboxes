@@ -9,6 +9,7 @@ python -m center ssh         run the SSH login for boxes until stopped
 python -m center password    ask for a password and set it
 python -m center password --is-set   end with status 0 if there is one, or 3
 python -m center password --first    read one from the input and set it, if there is none
+python -m center update-failed VERSION     have the dashboard say so, for auto-update.sh
 python -m center second-factor off    log in without a code, if you lost your phone
 
 python -m center devices                    list what may open the dashboard over WireGuard
@@ -182,6 +183,17 @@ def set_first_password(store: Store) -> None:
         store.logs.record(INFO, "Password changed", text, time.time())
 
 
+def note_failed_update(store: Store, version: str) -> None:
+    """``version`` is "" if the server could not even look for one."""
+    what = (
+        f"{version} was not installed."
+        if version
+        else "The server could not look for a new release."
+    )
+    text = f"{what} To see why, run on the server: journalctl -u socks4myboxes-update"
+    store.logs.record(WARNING, "Update failed", text, time.time())
+
+
 def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
     name, key = check_name(name), check_key("wireguard", key)
     if not wireguard.server:
@@ -254,6 +266,8 @@ def main() -> None:
                 sys.exit(0 if store.password() else 3)
             case ["password", "--first"]:
                 set_first_password(store)
+            case ["update-failed", version]:
+                note_failed_update(store, version)
             case ["second-factor", "off"]:
                 with store.transaction():
                     store.save_second_factor("", 0)
