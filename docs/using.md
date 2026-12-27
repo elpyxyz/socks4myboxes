@@ -79,6 +79,9 @@ sequenceDiagram
 3. Copy the command from **Commands** on the box's page, and run it on the box. It names the box and
    this control center, so that the box takes commands from no other.
 
+The page notices within a minute or so. `sudo ./deploy/machine-control.sh off` on the box switches it
+off again, and so does a new join code.
+
 Good to know:
 
 - **It takes a code from your app,** also if you just logged in with one. One code is enough for 15

@@ -57,7 +57,7 @@ function SwitchOn({ box, authority }: { box: Box; authority: string }) {
       <p className="text-text-muted">
         Off. If you switch this on, you can run any command as root on this machine from here. So
         could whoever takes over this control center. To switch it on, update the box, and run this
-        in the folder of the proxy:
+        in the folder of the proxy. This page notices within a minute or so:
       </p>
       <ToCopy text={`sudo ./deploy/machine-control.sh on box-${box.id} ${authority}`} />
     </>
