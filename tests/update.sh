@@ -137,11 +137,11 @@ works)
     ;;
 database)
     # One more step in the list of versions.
-    python3 - "$origin/center/store.py" <<'END'
+    python3 - "$origin/center/database.py" <<'END'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-end = text.index("\n)\n", text.index("_VERSIONS = ("))
+end = text.index("\n)\n", text.index("VERSIONS = ("))
 new = '\n    ("CREATE TABLE new (x INTEGER) STRICT",),'
 open(path, "w").write(text[:end] + new + text[end:])
 END

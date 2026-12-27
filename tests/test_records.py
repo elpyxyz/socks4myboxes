@@ -83,7 +83,7 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_report_is_stored(self):
         await self.send(report(events=[event(1)]))
-        (visit,) = self.store.visits(1, "alice", time.time(), 0, 10)["visits"]
+        (visit,) = self.store.details.visits(1, "alice", time.time(), 0, 10)["visits"]
         self.assertEqual(visit["target"], "site1.example:443")
         connection = self.store.connection(1)
         self.assertEqual(connection["address"], "192.0.2.7")
@@ -110,7 +110,7 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.refused(self.records.ask(what, **box)), 404)
 
     async def test_nothing_here_gives_an_order_or_changes_the_login(self):
-        self.store.give_order(1, time.time(), "remove_user", "bob", {"user": "bob"})
+        self.store.orders.give(1, time.time(), "remove_user", "bob", {"user": "bob"})
         (order,) = await self.records.take_orders(*self.home)
         self.assertEqual(order["user"], "bob")
         self.assertEqual(await self.records.take_orders(*self.home), [])
@@ -263,7 +263,7 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_large_report_gets_through(self):
         events = [event(n, detail="x" * 4000) for n in range(2000)]
         await self.send(report(events=events))
-        found = self.store.visits(1, "alice", time.time(), 0, 10)
+        found = self.store.details.visits(1, "alice", time.time(), 0, 10)
         self.assertEqual(found["total"], 2000)
 
 

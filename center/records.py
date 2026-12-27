@@ -94,7 +94,7 @@ class Records:
                 self._save_report(box, data, read_json(report))
                 return {}, None
             case "/orders":
-                return {"orders": self._store.take_orders(box, time.time())}, None
+                return {"orders": self._store.orders.take(box, time.time())}, None
             case "/renew":
                 # The gate says which box this is. So the authority checks that the box
                 # itself has signed the request, with the key of its last certificate.
@@ -155,7 +155,7 @@ class Records:
             report = check_report(sent)
         self._store.save_report(box, time.time(), report, check_details(sent))
         self._store.save_connection(box, address, ends)
-        self._store.finish_orders(box, check_done(sent), time.time())
+        self._store.orders.finish(box, check_done(sent), time.time())
 
 
 def _request(data: dict) -> str:

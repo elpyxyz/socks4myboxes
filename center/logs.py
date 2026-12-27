@@ -31,7 +31,7 @@ Transaction = Callable[[], contextlib.AbstractContextManager[sqlite3.Connection]
 
 
 class Logs:
-    """The part of the database with the log. Its tables are in store.py."""
+    """The part of the database with the log. Its tables are in database.py."""
 
     def __init__(self, db: sqlite3.Connection, transaction: Transaction) -> None:
         self._db = db

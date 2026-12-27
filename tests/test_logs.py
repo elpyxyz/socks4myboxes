@@ -73,9 +73,9 @@ class LogsTest(DetailsCase):
         given = {"box": 1, "user": "alice", "password": "a secret"}
         _, first = await self.call("orders/give", given | {"action": "add_user"})
         _, second = await self.call("orders/give", given | {"action": "remove_user"})
-        self.store.take_orders(1, time.time())
+        self.store.orders.take(1, time.time())
         why = "There is no user “alice”."
-        self.store.finish_orders(1, [(first["id"], ""), (second["id"], why)], NOW)
+        self.store.orders.finish(1, [(first["id"], ""), (second["id"], why)], NOW)
         await self.call("details/delete", {"box": 1, "user": "alice"})
         self.assertEqual(
             await self.events(),
@@ -96,12 +96,12 @@ class LogsTest(DetailsCase):
         self.report(orders="allow")
         given = {"box": 1, "user": "bob", "action": "remove_user"}
         _, order = await self.call("orders/give", given)
-        self.store.take_orders(1, time.time())
-        self.store.finish_orders(2, [(order["id"], "")], NOW)
+        self.store.orders.take(1, time.time())
+        self.store.orders.finish(2, [(order["id"], "")], NOW)
         self.assertEqual(await self.events(), [("info", "Change requested")])
         # Nor say the same twice.
         for _ in range(2):
-            self.store.finish_orders(1, [(order["id"], "")], NOW)
+            self.store.orders.finish(1, [(order["id"], "")], NOW)
         self.assertEqual((await self.events())[1:], [("info", "Change made")])
 
     async def test_a_box_that_goes_silent_is_noticed_once(self):
@@ -229,7 +229,7 @@ class LogsTest(DetailsCase):
         # So it is still logged in, too.
         self.assertEqual(await self.boxes(), before)
         self.assertEqual(self.names(), ["alice", "bob"])
-        self.assertEqual(self.store.take_orders(1, time.time()), [])
+        self.assertEqual(self.store.orders.take(1, time.time()), [])
 
     async def test_nobody_logs_in_without_an_entry(self):
         self.store.save_second_factor("", 0)

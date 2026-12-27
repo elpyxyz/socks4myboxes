@@ -16,11 +16,12 @@ from center import second_factor
 from center.api import Api
 from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
+from center.database import VERSIONS
 from center.network import Network
 from center.passwords import hash_password
 from center.signing import Signer
 from center.ssh import Ssh, authorized
-from center.store import _VERSIONS, Store, Taken
+from center.store import Store, Taken
 from center.tunnel import on_the_machines_network, settings
 
 FINGERPRINT = "0f" * 32
@@ -415,7 +416,7 @@ class CenterTest(CenterCase):
     async def test_a_database_from_the_first_version_is_brought_up_to_date(self):
         path = self.path + ".old"
         with opened(path) as db:
-            for statement in _VERSIONS[0]:
+            for statement in VERSIONS[0]:
                 db.execute(statement)
             db.execute(
                 "INSERT INTO boxes (name, folded, way, key, added, code_hash, code_expires) "
