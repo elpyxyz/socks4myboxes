@@ -11,7 +11,17 @@ import type { Server } from "../useServer";
 export function SettingsPage({ server, center }: { server: Server; center: Center }) {
   const [toast, say] = useToast();
   return (
-    <Page server={server} title="Settings" page="settings" toast={toast}>
+    <Page
+      server={server}
+      title="Settings"
+      page="settings"
+      lead={{
+        title: "Settings",
+        about:
+          "How you log in to this control center, and what it keeps. The settings of a box are not here, but in its own web UI.",
+      }}
+      toast={toast}
+    >
       <div className="grid max-w-[40rem] gap-5 phone:max-w-none">
         <Tray>
           <PasswordCard say={say} />

@@ -36,7 +36,11 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
   }
 
   return (
-    <Card title="Password" icon="lock">
+    <Card
+      title="Password"
+      icon="lock"
+      about="What you log in to this control center with. The users of your boxes have passwords of their own."
+    >
       <form className="grid gap-4" onSubmit={submit}>
         <TextField
           label="Current password"
@@ -48,8 +52,8 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
         <TextField label="New password" name="new" minLength={12} maxLength={1000} {...NEW} />
         <TextField label="New password again" name="again" {...NEW} />
         <p className="text-text-muted">
-          At least 12 characters. Other browsers are logged out. If you forget it, set another one
-          on the server, as the README says.
+          Take at least 12 characters. All other browsers that are logged in now are logged out. If
+          you ever forget it, you can set another one on the server, as the README says.
         </p>
         <p className="text-bad empty:hidden" role="alert">
           {error}

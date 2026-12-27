@@ -19,27 +19,31 @@ export function SecondFactorCard({ on, onDone }: Props) {
   const onClose = () => setOpen(undefined);
 
   return (
-    <Card title="Second factor" icon="lock">
+    <Card
+      title="Second factor"
+      icon="lock"
+      about="A code from an app on your phone, which logging in takes besides the password. So a stolen password is not enough."
+    >
       <p>
         {on
-          ? "On. Logging in takes the password and a code from your phone."
-          : "Off. The password alone is enough to log in."}
+          ? "On. This also lets the control center store who visited what, and change things on boxes that allow it."
+          : "Off. The password alone is enough to log in. User names and visited sites are not stored, and you cannot change anything on your boxes from here."}
       </p>
       <p className="text-text-muted">
         {on
-          ? "If you lose the phone, turn this off on the server, as the README says."
-          : "With it, logging in also takes a code from an app on your phone, so a stolen password is not enough."}
+          ? "If you lose the phone, you can turn this off on the server, as the README says."
+          : "To set it up, you need an app for login codes on your phone, such as Aegis, Google Authenticator or 1Password."}
       </p>
       <Button
         className="self-start phone:self-stretch"
         onClick={() => setOpen(on ? "turn off" : "set up")}
       >
-        {on ? "Turn off" : "Set up"}
+        {on ? "Turn off second factor" : "Set up second factor"}
       </Button>
 
       {open === "turn off" && (
         <Dialog
-          title="Turn off second factor?"
+          title="Turn off the second factor?"
           action="Turn off"
           onSubmit={async (form) => {
             await turnOffSecondFactor(valueOf(form, "code"));
@@ -47,13 +51,16 @@ export function SecondFactorCard({ on, onDone }: Props) {
           }}
           onClose={onClose}
         >
-          <p>After that the password alone is enough to log in.</p>
+          <p>
+            After that the password alone is enough to log in. New user names and visited sites are
+            no longer stored, and you cannot change anything on your boxes from here.
+          </p>
           <CodeField label="Code that the app shows" />
         </Dialog>
       )}
       {open === "set up" && (
         <Dialog
-          title="Set up second factor"
+          title="Set up the second factor"
           action="Next"
           onSubmit={async (form) => setOffer(await offerSecondFactor(valueOf(form, "password")))}
           onClose={onClose}
@@ -69,7 +76,7 @@ export function SecondFactorCard({ on, onDone }: Props) {
       )}
       {offer && (
         <Dialog
-          title="Set up second factor"
+          title="Set up the second factor"
           action="Turn on"
           onSubmit={async (form) => {
             await turnOnSecondFactor(valueOf(form, "code"));

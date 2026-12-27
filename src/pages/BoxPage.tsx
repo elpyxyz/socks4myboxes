@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDetails, messageOf, type Box, type Center, type Details } from "../api";
 import { BoxLogsCard } from "../boxes/BoxLogsCard";
+import { Checks } from "../boxes/Checks";
 import { CommandsCard } from "../boxes/CommandsCard";
 import { ConnectionCard } from "../boxes/ConnectionCard";
 import { Days } from "../boxes/Days";
-import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
+import { DeleteDialog, Stored } from "../boxes/DeleteDetails";
 import { OrdersCard } from "../boxes/OrdersCard";
-import { COLUMNS, statusOf } from "../boxes/status";
+import { mayRunCommands, PermissionsCard } from "../boxes/PermissionsCard";
+import { FIGURES, statusOf } from "../boxes/status";
 import { Button } from "../components/Button";
 import { Card, Tray } from "../components/Card";
-import { Detail } from "../components/Detail";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
-import { clock } from "../format";
+import { clock, counted } from "../format";
 import { nameOf } from "../places";
 import type { Server } from "../useServer";
 import { UsersCard } from "../users/UsersCard";
@@ -31,6 +32,7 @@ export function BoxPage({ server, center, box }: Props) {
   const [toast, say] = useToast();
   const { id, name, report, seen } = box;
   const { now, second_factor } = center;
+  const { state, is, about } = statusOf(box, now);
 
   const latest = useRef(0);
   const load = useCallback(async () => {
@@ -49,24 +51,43 @@ export function BoxPage({ server, center, box }: Props) {
   useEffect(() => void load(), [load, seen, second_factor]);
 
   return (
-    <Page server={server} title={name} page="" toast={toast}>
-      <Tray>
-        <Card title={name} icon="connect">
-          <p className="-mt-2 text-text-muted">{statusOf(box, now).text}</p>
-          {report && (
-            <dl className="flex flex-wrap gap-x-12 gap-y-3 rounded-new-control bg-surface-2 p-3 mobile:gap-x-6">
-              {COLUMNS.map(({ title, value }) => (
-                <Detail key={title} name={title}>
-                  {value(report, now)}
-                </Detail>
-              ))}
-            </dl>
-          )}
-        </Card>
-      </Tray>
-      {details && (
+    <Page
+      server={server}
+      title={name}
+      page=""
+      lead={{
+        title: `${name} ${is}`,
+        about:
+          state === "working"
+            ? `${about} It does so every minute. If it stays silent for 3 minutes, this page tells you.`
+            : about,
+      }}
+      toast={toast}
+    >
+      {state === "silent" && <Checks name={name} />}
+      {report && (
+        <dl className="grid grid-cols-4 gap-x-6 gap-y-4 rounded-new-panel bg-surface-1 px-6 py-4 mobile:grid-cols-2">
+          {FIGURES.map(({ title, value, noun, about }) => {
+            const figure = value(report, now);
+            return (
+              <div key={title}>
+                <dt className="text-new-large-bold">
+                  {typeof figure === "number" && noun ? counted(figure, noun) : figure}
+                </dt>
+                <dd className="text-new-small text-text-muted">{about}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
+      {report && (
         <Tray>
-          <ConnectionCard box={box} connection={details.connection} now={now} />
+          <PermissionsCard
+            box={box}
+            report={report}
+            secondFactor={second_factor}
+            authority={details?.authority}
+          />
         </Tray>
       )}
       <Tray>
@@ -79,7 +100,7 @@ export function BoxPage({ server, center, box }: Props) {
           reload={load}
         />
       </Tray>
-      {details && second_factor && report && (
+      {details && (mayRunCommands(box, second_factor) || details.commands.length > 0) && (
         <Tray>
           <CommandsCard box={box} details={details} now={now} reload={load} />
         </Tray>
@@ -97,17 +118,18 @@ export function BoxPage({ server, center, box }: Props) {
       <Tray>
         {/* Not for a box that does not send them, or it would look as if there was no traffic. */}
         {details && (details.days.length > 0 || (second_factor && report?.detailed)) && (
-          <Days now={now} known={details.days} />
+          <Days name={name} now={now} known={details.days} />
         )}
-        <Card title="Stored details" icon="activity">
-          <Rules />
+        <Card title={`What is stored about ${name}`} icon="activity">
+          <Stored />
           {!!details?.looks.length && (
             <div>
-              <p>When visited sites were looked at last</p>
+              <p>When you last looked at visited sites</p>
               <ul className="text-text-muted">
                 {details.looks.map(({ time, user }) => (
                   <li key={time} className="wrap-anywhere">
-                    {clock(time, now)}, {user === null ? "deleted since" : nameOf(user)}
+                    {clock(time, now)}, those of{" "}
+                    {user === null ? "a user whose history you deleted since" : nameOf(user)}
                   </li>
                 ))}
               </ul>
@@ -119,17 +141,22 @@ export function BoxPage({ server, center, box }: Props) {
               className="self-start phone:self-stretch"
               onClick={() => setDeleting(true)}
             >
-              Delete all details of this box
+              Delete all history of this box
             </Button>
           )}
         </Card>
       </Tray>
+      {details && (
+        <Tray>
+          <ConnectionCard box={box} connection={details.connection} now={now} />
+        </Tray>
+      )}
       {deleting && (
         <DeleteDialog
           whose={{ box: id }}
           name={name}
           onDeleted={async () => {
-            say(`Deleted the details of ${name}`);
+            say(`Deleted the history of ${name}`);
             await load();
           }}
           onClose={() => setDeleting(false)}

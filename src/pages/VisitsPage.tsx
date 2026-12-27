@@ -51,7 +51,7 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
   const { visits = [] } = answer ?? {};
   // What is open now is newer than the rest, so it comes first, on the first page only.
   const connections = isFirst ? (answer?.connections ?? []) : [];
-  const title = user ? `Visited sites of ${user}` : "Visited sites without a user";
+  const title = `Sites visited by ${nameOf(user)}`;
   return (
     <Page server={server} title={title} page="" toast={toast}>
       <Tray>
@@ -59,17 +59,15 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
           title={title}
           icon="activity"
           action={<ButtonLink href={placeOf(id)}>Back to {name}</ButtonLink>}
+          about={`What they connected to through ${name} in the last 30 days, latest first. This is private to them, so the page of ${name} shows when you last looked.`}
         >
-          <p className="-mt-2 text-text-muted">
-            On {name}, in the last 30 days. Every look at this page is recorded.
-          </p>
           <p className="text-bad empty:hidden" role="alert">
             {refusal}
           </p>
           <Problem text={problem} onRetry={retry} />
           {!answer && !problem && <p>Loading</p>}
           {answer && !connections.length && !visits.length && (
-            <p>Nothing is stored of {user ? nameOf(user) : "programs without a login"}.</p>
+            <p>Nothing is stored about {nameOf(user)}.</p>
           )}
           <ul className="divide-y divide-border border-t border-border empty:hidden">
             {connections.map(({ id: connection, client, host, port, started, sent, received }) => (

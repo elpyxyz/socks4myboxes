@@ -15,5 +15,5 @@ export function placeIn(hash: string): { box?: number; user?: string } {
   }
 }
 
-/** How a user is called on these pages. */
-export const nameOf = (user: string) => user || "Without a user";
+/** How a user is called in a sentence. */
+export const nameOf = (user: string) => user || "programs without a user";

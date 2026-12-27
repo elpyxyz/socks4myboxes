@@ -12,13 +12,15 @@ export function Tray({ children }: { children: ReactNode }) {
 
 interface Props {
   title: string;
-  icon: IconName;
+  icon?: IconName;
+  /** A sentence under the title that says what this is. */
+  about?: ReactNode;
   /** A button across from the title. */
   action?: ReactNode;
   children: ReactNode;
 }
 
-export function Card({ title, icon, action, children }: Props) {
+export function Card({ title, icon, about, action, children }: Props) {
   return (
     <section
       className="flex min-w-0 flex-1 flex-col gap-4 rounded-new-panel bg-surface-1 p-6 phone:rounded-none phone:bg-transparent phone:p-0"
@@ -26,13 +28,16 @@ export function Card({ title, icon, action, children }: Props) {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-3 text-new-heading">
-          <span className="grid size-9 flex-none place-items-center rounded-xl bg-surface-2 text-accent">
-            <Icon name={icon} />
-          </span>
-          {title}
+          {icon && (
+            <span className="grid size-9 flex-none place-items-center rounded-xl bg-surface-2 text-accent">
+              <Icon name={icon} />
+            </span>
+          )}
+          <span className="min-w-0 wrap-anywhere">{title}</span>
         </h2>
         {action}
       </div>
+      {about && <p className="-mt-2 text-text-muted">{about}</p>}
       {children}
     </section>
   );

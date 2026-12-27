@@ -3,7 +3,7 @@
 **One page for all your SOCKS4MyBOX proxies.** See which of them run, who uses them, and how much
 traffic goes through.
 
-![The overview: three boxes, each with how it connects, its running time, connections, users and traffic](docs/overview.png)
+![The overview: two of three boxes need you, and each box says how it is doing and what to do about it](docs/overview.png)
 
 ## What it is
 

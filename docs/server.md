@@ -136,7 +136,7 @@ before the update and tells you so. After that:
 
 - **Boxes and devices that you removed since the update can get in again,** so remove them again.
 - Those that you added since have to be added again.
-- Boxes that [moved to WireGuard](connectivity.md#a-box-moves-to-wireguard) since need a **New code**.
+- Boxes that [moved to WireGuard](connectivity.md#a-box-moves-to-wireguard) since need a **New join code**.
 - The password and the second factor are those from before the update.
 - What was reported since is only in `/data/undone-update.db` in the container `api`.
 

@@ -67,18 +67,18 @@ Run these on the server, in the folder of the control center, unless it says oth
 | Everything runs | `docker compose ps` | seven containers, all `healthy` |
 | What is open | `sudo ss -tulpn \| grep docker` | `127.0.0.1` in front of 8090, and of 7443 unless you opened it |
 | The dashboard is closed to the internet | on another machine: `curl -m 5 http://your-server:8090` | no connection |
-| A box gets through | click the box on the overview | **Connected**, and a last report less than a minute or so ago |
-| The way it comes | **Connection** on the same page | **WireGuard**, or the way you picked if the box [has not moved](connectivity.md#a-box-moves-to-wireguard) |
-| Its certificate | **Connection**, too | a date in the future. The box renews it in time |
-| It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: [`wg show`, in one of two places](connectivity.md#wireguard) | the same key |
+| A box gets through | click the box on the overview | **is working**, and a last report less than a minute or so ago |
+| The way it comes | **How it connects**, at the end of the same page | **WireGuard**, or the way you picked if the box [has not moved](connectivity.md#a-box-moves-to-wireguard) |
+| Its certificate | the same place | a date in the future. The box renews it in time |
+| It is the right box | the same place shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: [`wg show`, in one of two places](connectivity.md#wireguard) | the same key |
 | It is the right control center | `docker compose exec authority openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
 | Who tried to log in | [**Logs**](using.md#logs), or `docker compose logs api` | **Wrong password** or **Wrong code**, and an address |
 | Which boxes joined or were refused | **Logs**, or `docker compose logs records` | **Box joined**, **Join code refused** or **Box refused** |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
-| Who looked at visited sites | **Stored details** on the box's page | the last five times |
-| What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |
+| Who looked at visited sites | **What is stored** on the box's page | the last five times |
+| What was changed from here | **What you changed from here** on the box's page | the last ten changes, and what came of each |
 | Which commands a box ran, and what they printed | **Commands** on the box's page | the last twenty |
 | Who sent them | **Logs** | **Command sent**, and an address |
 | A change, as the box saw it | on the box: `docker compose logs proxy \| grep "control center"` | a line for each change |

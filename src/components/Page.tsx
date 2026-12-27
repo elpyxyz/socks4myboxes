@@ -22,6 +22,8 @@ interface Props {
   title: string;
   /** The part of its address after "#". */
   page: string;
+  /** How things are, in a few words, and more about that. */
+  lead?: { title: string; about: string };
   /** A short message at the bottom, or "". */
   toast?: string;
   children: ReactNode;
@@ -29,7 +31,7 @@ interface Props {
 
 /** What all pages after the login share: the header with the way to the other pages, and
     what is wrong, if anything is. On a phone the way is a row of tabs at the bottom. */
-export function Page({ server, title, page, toast = "", children }: Props) {
+export function Page({ server, title, page, lead, toast = "", children }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { state, problem } = server;
@@ -89,6 +91,14 @@ export function Page({ server, title, page, toast = "", children }: Props) {
         >
           {problem ? `${problem} Below is what it said last.` : error}
         </p>
+        {lead && (
+          <div className="grid gap-1.5">
+            <h2 className="text-[clamp(1.375rem,3vw,2.25rem)] leading-tight font-bold wrap-anywhere">
+              {lead.title}
+            </h2>
+            <p className="max-w-[60rem] text-new-large text-text-muted">{lead.about}</p>
+          </div>
+        )}
         {children}
       </main>
       <p

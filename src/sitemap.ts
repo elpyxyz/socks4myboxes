@@ -20,10 +20,12 @@ export const SITE: SitePage[] = [
   {
     name: "Overview",
     hash: "",
-    about: "Your boxes, and how each one connects.",
+    about: "How your boxes are doing, and which of them need you.",
     holds: [
-      "Each box: whether it reports, how long it has been running, its connections, users and traffic",
-      "How long a join code can still be used",
+      "Each box: how it is doing and what that means, with its connections, users and traffic",
+      "What to check on a box that has stopped reporting, and how long a join code still works",
+      "What the words box, report, user and connection mean",
+      "Without any boxes: how to add the first one, and the ways it can connect",
       "Dialogs to add a box, with the command to run on it, get another join code and remove a box",
     ],
     calls: [
@@ -35,18 +37,20 @@ export const SITE: SitePage[] = [
   },
   {
     name: "One box",
-    about: "Its connection, its users and its traffic. Click a box on the overview to get here.",
+    about:
+      "Its users, its traffic and what it lets you do. Open a box on the overview to get here.",
     holds: [
-      "How the box is doing",
-      "How it reaches the control center: the way, the address, the key and the certificate",
+      "How the box is doing, and what to check if it has stopped reporting",
+      "What the box lets you do from here, and how to change that",
       "Each user, their open connections and their traffic",
-      "The last 30 days",
-      "When you looked last at whose visited sites",
       "Dialogs to add a user, change a password and remove a user, if the box allows it",
       "What you changed from here, and what came of it",
       "Commands that the box runs as root, if that is allowed on the box, and what they printed",
       "The latest logs of the box and whom each is about, if it sends them and the second factor is on",
-      "Dialogs to delete the details of one user or of the whole box",
+      "The last 30 days",
+      "What is stored about the box for how long, and when you last looked at whose visited sites",
+      "Dialogs to delete the history of one user or of the whole box",
+      "How the box reaches the control center: the way, the address, the key and the certificate",
     ],
     calls: [
       "GET /api/state",
@@ -90,7 +94,7 @@ export const SITE: SitePage[] = [
     holds: [
       "The password of the control center",
       "The second factor: whether logging in also takes a code from your phone",
-      "A dialog to delete the stored details of all boxes",
+      "What is stored about your boxes for how long, and a dialog to delete all of it",
     ],
     calls: [
       "POST /api/password",

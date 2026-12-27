@@ -111,18 +111,24 @@ export function JoinDialog({
 }: Props & { name: string; invitation: Invitation; joined: boolean }) {
   return (
     <Dialog title={`Connect ${name}`} action="Done" onClose={onClose} tall>
-      <p>Run this on the box, in the folder of the proxy. It also updates the proxy.</p>
+      <p>
+        Run this on the machine itself, in the folder of the proxy. It updates the proxy and lets
+        the box join.
+      </p>
       <ToCopy text={joinCommand(invitation)} />
       <p className="flex items-center gap-2" role="status">
         <span className={`size-2.5 flex-none rounded-full ${joined ? "bg-good" : "bg-warn"}`} />
-        {joined ? `${name} has joined.` : `Waiting for ${name} to join.`}
+        {joined
+          ? `${name} has joined. Its first report comes within a minute or so.`
+          : `Waiting for ${name} to join. This changes by itself.`}
       </p>
       <p className="text-new-small text-text-muted">
         No proxy on it yet? Run this first, and then the command above:
         <code className="mt-1 block font-sans text-text wrap-anywhere">{GET_PROXY}</code>
       </p>
       <p className="text-new-small text-text-muted">
-        The command works once, for 15 minutes, and is not shown again. New code gives you another.
+        The command works once, for 15 minutes, and is not shown again. If you need another, choose
+        New join code on the overview.
       </p>
     </Dialog>
   );
@@ -137,7 +143,7 @@ export function NewCodeDialog({ box, onCode, onClose }: WithCode & { box: Box })
       onClose={onClose}
     >
       <p>
-        The code you got before stops working.
+        You get a new command to run on the box. The one you got before stops working.
         {box.joined && " Once the box joins with the new one, its old key stops working too."}
       </p>
     </Dialog>
@@ -162,8 +168,11 @@ export function RemoveDialog({
       onClose={onClose}
     >
       <p>
-        It can no longer report, and its join code stops working. The proxy on it keeps running, and
-        you can add it again. The names and visited sites stored of it are deleted.
+        It can no longer report here, and its join code stops working. The history stored of it is
+        deleted, and you cannot get that back.
+      </p>
+      <p className="text-text-muted">
+        The proxy on it keeps running, and its users can still use it. You can add the box again.
       </p>
     </Dialog>
   );

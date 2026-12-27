@@ -7,13 +7,15 @@ import { DAYS, dayName, lastDays } from "../days";
 import { bytes, counted } from "../format";
 
 interface Props {
+  /** Of the box. */
+  name: string;
   now: number;
   /** Those that had any traffic, oldest first. */
   known: Day[];
 }
 
 /** The traffic of each of the last 30 days. */
-export function Days({ now, known }: Props) {
+export function Days({ name, now, known }: Props) {
   const { canvas, size } = useCanvas();
   const [perStitch, setPerStitch] = useState(0);
   const [pointed, setPointed] = useState<number | null>(null); // an index in `days`
@@ -44,7 +46,11 @@ export function Days({ now, known }: Props) {
     shown.reduce((sum, day) => sum + day[key], 0);
 
   return (
-    <Card title="The last 30 days" icon="days">
+    <Card
+      title="The last 30 days"
+      icon="days"
+      about={`How much went through ${name} each day. Above the line is what its users received, below it what they sent.`}
+    >
       <Chart
         canvas={canvas}
         shape="aspect-[30/17] w-full @min-[25rem]:aspect-[60/17]"

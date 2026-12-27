@@ -39,6 +39,9 @@ export function LogInPage({ server }: { server: Server }) {
     <>
       <Header running={!server.problem} />
       <Panel title="Log in">
+        <p className="text-text-muted">
+          From here you watch and manage your boxes, the machines that run your SOCKS4MyBOX proxy.
+        </p>
         <form className="grid gap-5" onSubmit={submit}>
           <TextField
             label="Password"
@@ -62,6 +65,10 @@ export function LogInPage({ server }: { server: Server }) {
           <Button type="submit" busy={busy}>
             Log in
           </Button>
+          <p className="text-new-small text-text-muted">
+            You got the password when you installed the control center. If you no longer have it,
+            you can set another one on the server, as the README says.
+          </p>
         </form>
       </Panel>
     </>
