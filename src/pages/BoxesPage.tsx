@@ -12,8 +12,15 @@ import type { Server } from "../useServer";
 /** Which dialog is open, and for what. */
 type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
 
+interface Props {
+  server: Server;
+  center: Center;
+  /** The address is that of a box that is not there. */
+  gone: boolean;
+}
+
 /** The first page of the control center: all boxes. */
-export function BoxesPage({ server, center }: { server: Server; center: Center }) {
+export function BoxesPage({ server, center, gone }: Props) {
   const [open, setOpen] = useState<Open>();
   /** The box that is to join. This takes the place of the dialog that asked for it. */
   const [joining, setJoining] = useState<{ name: string; invitation: Invitation }>();
@@ -31,7 +38,8 @@ export function BoxesPage({ server, center }: { server: Server; center: Center }
   }
 
   return (
-    <Page server={server} page="" toast={toast}>
+    <Page server={server} title="Overview" page="" toast={toast}>
+      {gone && <p className="text-warn">The box of this address is not here any more.</p>}
       <Tray>
         <Card
           title="Your boxes"

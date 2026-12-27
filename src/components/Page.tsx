@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { logOut, messageOf } from "../api";
 import { duration } from "../format";
 import type { Server } from "../useServer";
+import { useTitle } from "../useTitle";
 import { Button, ButtonLink } from "./Button";
 import { Header } from "./Header";
 import { Icon, type IconName } from "./Icon";
@@ -17,6 +18,8 @@ const SITE_MAP: (typeof PAGES)[number] = { hash: "sitemap", title: "Site map", i
 
 interface Props {
   server: Server;
+  /** For the browser's tab and history. */
+  title: string;
   /** The part of its address after "#". */
   page: string;
   /** A short message at the bottom, or "". */
@@ -26,10 +29,11 @@ interface Props {
 
 /** What all pages after the login share: the header with the way to the other pages, and
     what is wrong, if anything is. On a phone the way is a row of tabs at the bottom. */
-export function Page({ server, page, toast = "", children }: Props) {
+export function Page({ server, title, page, toast = "", children }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { state, problem } = server;
+  useTitle(title);
 
   async function leave() {
     if (busy) return;
@@ -74,7 +78,11 @@ export function Page({ server, page, toast = "", children }: Props) {
           </Button>
         </div>
       </Header>
-      <main className="grid grow content-start gap-8 px-(--edge) pb-16 phone:gap-10 phone:pt-2 phone:pb-10">
+      <main
+        // Gets the keyboard when you come from another page, see useHash.ts.
+        tabIndex={-1}
+        className="grid grow content-start gap-8 px-(--edge) pb-16 outline-none phone:gap-10 phone:pt-2 phone:pb-10"
+      >
         <p
           className="-mt-4 rounded-new-control bg-surface-2 px-[0.9rem] py-[0.6rem] text-warn empty:hidden phone:mt-0"
           role="alert"

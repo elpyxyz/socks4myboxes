@@ -1,17 +1,11 @@
 import { useCallback, useState } from "react";
-import {
-  getVisits,
-  giveOrder,
-  messageOf,
-  type Box,
-  type Center,
-  type Connection,
-} from "../api";
+import { getVisits, giveOrder, messageOf, type Box, type Center, type Connection } from "../api";
 import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Line } from "../components/Line";
 import { Page } from "../components/Page";
 import { Pager } from "../components/Pager";
+import { Problem } from "../components/Problem";
 import { useToast } from "../components/useToast";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
@@ -34,7 +28,7 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
     (most: number, before: number) => getVisits(id, user, most, before),
     [id, user],
   );
-  const { answer, isFirst, problem, reload, pager } = usePages(load, ({ visits }) => visits);
+  const { answer, isFirst, problem, retry, reload, pager } = usePages(load, ({ visits }) => visits);
   const [refusal, setRefusal] = useState("");
   const [closing, setClosing] = useState<number>();
   const [toast, say] = useToast();
@@ -57,11 +51,12 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
   const { visits = [] } = answer ?? {};
   // What is open now is newer than the rest, so it comes first, on the first page only.
   const connections = isFirst ? (answer?.connections ?? []) : [];
+  const title = user ? `Visited sites of ${user}` : "Visited sites without a user";
   return (
-    <Page server={server} page="" toast={toast}>
+    <Page server={server} title={title} page="" toast={toast}>
       <Tray>
         <Card
-          title={user ? `Visited sites of ${user}` : "Visited sites without a user"}
+          title={title}
           icon="activity"
           action={<ButtonLink href={placeOf(id)}>Back to {name}</ButtonLink>}
         >
@@ -69,8 +64,10 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
             On {name}, in the last 30 days. Every look at this page is recorded.
           </p>
           <p className="text-bad empty:hidden" role="alert">
-            {refusal || problem}
+            {refusal}
           </p>
+          <Problem text={problem} onRetry={retry} />
+          {!answer && !problem && <p>Loading</p>}
           {answer && !connections.length && !visits.length && (
             <p>Nothing is stored of {user ? nameOf(user) : "programs without a login"}.</p>
           )}

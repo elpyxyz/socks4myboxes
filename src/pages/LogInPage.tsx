@@ -5,8 +5,10 @@ import { Header } from "../components/Header";
 import { Panel } from "../components/Panel";
 import { CodeField, TextField } from "../components/TextField";
 import type { Server } from "../useServer";
+import { useTitle } from "../useTitle";
 
 export function LogInPage({ server }: { server: Server }) {
+  useTitle("Log in");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   /** It asks for a code too, if there is a second factor. */

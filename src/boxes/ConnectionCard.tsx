@@ -40,14 +40,20 @@ export function ConnectionCard({ box: { way, seen, report }, connection, now }: 
       </p>
       {report?.allows_orders ? (
         <p className="text-text-muted">
-          From here you can change its users and end connections, but nothing else. To stop that,
-          choose “Only watch” on the settings page of the box’s own web UI.
+          From here you can change its users and end connections
+          {report.allows_commands ? "" : ", but nothing else"}. To stop that, choose “Only watch” on
+          the settings page of the box’s own web UI.
         </p>
       ) : (
         <p className="text-text-muted">
-          You cannot change anything on it from here. To change its users and end connections,
-          choose “Make changes” on the settings page of the box’s own web UI. Older versions need an
-          update first.
+          You cannot change {report?.allows_commands ? "its users" : "anything on it"} from here. To
+          change its users and end connections, choose “Make changes” on the settings page of the
+          box’s own web UI. Older versions need an update first.
+        </p>
+      )}
+      {report?.allows_commands && (
+        <p className="text-text-muted">
+          It allows commands from here as root, which can change anything on it.
         </p>
       )}
     </Card>

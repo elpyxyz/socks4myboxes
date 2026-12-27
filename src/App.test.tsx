@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Box, Center, Command, Details, LogEntry } from "./api";
 import { App } from "./App";
+import { Boundary } from "./components/Boundary";
 import { monogram } from "./users/UserRow";
 
 // Stands in for center/api.py.
@@ -80,6 +81,8 @@ let details: Details;
 let center: Center;
 let loggedIn: boolean;
 let down: boolean;
+/** Answers to these paths wait for this. */
+let held: { path: string; until: Promise<void> } | undefined;
 /** Why the box refuses an order, or "". */
 let refusal: string;
 let posted: { path: string; body: unknown }[];
@@ -94,6 +97,13 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
   // The server refuses other types, as other sites could send those.
   expect(new Headers(options.headers).get("content-type")).toBe("application/json");
   posted.push({ path, body });
+  if (held?.path === path) {
+    const late = answer(200, details); // as it was when asked
+    const { until } = held;
+    held = undefined;
+    await until;
+    return late;
+  }
   switch (path) {
     case "/api/boxes/add":
       if (center.boxes.some(({ name }) => name === body.name))
@@ -189,6 +199,7 @@ beforeEach(() => {
   posted = [];
   loggedIn = true;
   down = false;
+  held = undefined;
   refusal = "";
   details = {
     stored: true,
@@ -259,8 +270,8 @@ test("the control center lists its boxes, and what is with each", async () => {
     "Users 3",
     "Traffic 74\u00a0MB",
   ]);
-  screen.getByRole("button", { name: "New join code for quiet" });
-  expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
+  screen.getByRole("button", { name: "New code for quiet" });
+  expect(screen.queryByRole("button", { name: "New code for well" })).toBeNull();
 });
 
 test("adding a box shows once what to run on it, and when it has joined", async () => {
@@ -326,7 +337,7 @@ test("a box that is refused keeps the dialog open, and says why", async () => {
 
 test("a new code is asked for first, then shown", async () => {
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "New join code for home" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New code for home" }));
   fireEvent.click(screen.getByRole("button", { name: "Get new code" }));
   await screen.findByText(/s4mb1-CCCC/);
   expect(posted).toEqual([{ path: "/api/boxes/code", body: { id: 1 } }]);
@@ -837,4 +848,158 @@ test("a page that does not come leaves the one before, and can be asked for agai
   await waitFor(() => expect(older.getAttribute("aria-disabled")).toBe("false"));
   fireEvent.click(older);
   await screen.findByText("21 to 21 of 21");
+});
+
+test("a box that runs commands is not said to allow nothing else", async () => {
+  location.hash = "#box-1";
+  center.boxes = [reporting({ allows_orders: true })];
+  const { unmount } = render(<App />);
+  await screen.findByText(/end connections, but nothing else/);
+  unmount();
+  for (const allows_orders of [true, false]) {
+    center.boxes = [reporting({ allows_orders, allows_commands: true })];
+    const { unmount } = render(<App />);
+    await screen.findByText(/allows commands from here as root/);
+    expect(screen.queryByText(/nothing else|cannot change anything/)).toBeNull();
+    unmount();
+  }
+});
+
+test("a box shows no traffic of 0 while its details are missing, and asks again", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ detailed: true })] };
+  let release = () => {};
+  held = { path: "/api/details", until: new Promise((resolve) => (release = resolve)) };
+  const { unmount } = render(<App />);
+  await screen.findByText("Loading");
+  expect(screen.queryByText("The last 30 days")).toBeNull();
+  release();
+  await screen.findByText("The last 30 days");
+  expect(screen.queryByText("Loading")).toBeNull();
+  unmount();
+
+  vi.mocked(fetch).mockImplementation(async (path, options) =>
+    path === "/api/details" ? answer(502, {}) : fakeCenter(String(path), options),
+  );
+  render(<App />);
+  const again = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("The last 30 days")).toBeNull();
+  vi.mocked(fetch).mockImplementation((path, options) => fakeCenter(String(path), options));
+  fireEvent.click(again);
+  await screen.findByText("The last 30 days");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("an answer that comes late does not bring back what was deleted", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByRole("heading", { name: "alice" });
+  let release = () => {};
+  held = { path: "/api/details", until: new Promise((resolve) => (release = resolve)) };
+  center = { ...center, boxes: [{ ...reporting(), seen: NOW - 1 }] };
+  await waitFor(() => expect(held).toBeUndefined(), { timeout: 3000 }); // it was asked for
+  fireEvent.click(screen.getByRole("button", { name: "Delete details of alice" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete details" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("heading", { name: "alice" })).toBeNull();
+});
+
+test("a list that does not come can be asked for again", async () => {
+  location.hash = "#logs";
+  logs = [entry(1)];
+  let release = () => {};
+  vi.mocked(fetch).mockImplementation(async (path, options) => {
+    if (path !== "/api/logs") return fakeCenter(String(path), options);
+    await new Promise<void>((resolve) => (release = resolve));
+    return answer(502, {});
+  });
+  render(<App />);
+  await screen.findByText("Loading");
+  release();
+  const again = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("Loading")).toBeNull();
+  vi.mocked(fetch).mockImplementation((path, options) => fakeCenter(String(path), options));
+  fireEvent.click(again);
+  await screen.findByText("From 192.0.2.1.");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("an answer that the page cannot show does not leave it empty", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    location.hash = "#logs";
+    logs = [entry(1, { severity: "notice" as "info" })];
+    render(
+      <Boundary>
+        <App />
+      </Boundary>,
+    );
+    await screen.findByRole("heading", { name: "This page cannot be shown" });
+    screen.getByRole("button", { name: "Load again" });
+    screen.getByRole("button", { name: "Go to the overview" });
+  } finally {
+    quiet.mockRestore();
+  }
+});
+
+test("log lines of a box that are the same go when they are gone", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  const line = { time: NOW - 5, severity: "info" as const, event: "Same", user: null, text: "x" };
+  details.logs = [line, line, { ...line, event: "Other" }];
+  render(<App />);
+  await waitFor(() => expect(screen.getAllByText("Same")).toHaveLength(2));
+  details.logs = [{ ...line, event: "Other" }];
+  center = { ...center, boxes: [{ ...reporting(), seen: NOW - 1 }] };
+  await waitFor(() => expect(screen.queryByText("Same")).toBeNull(), { timeout: 3000 });
+});
+
+test("another page has a title of its own, and gets the keyboard", async () => {
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByText("Your boxes");
+  expect(document.title).toBe("Overview, SOCKS4MyBOXES");
+  expect(document.activeElement).toBe(document.body);
+  location.hash = "#box-1/alice";
+  await screen.findByText("Visited sites of alice");
+  expect(document.title).toBe("Visited sites of alice, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await screen.findByLabelText("Password");
+  expect(document.title).toBe("Log in, SOCKS4MyBOXES");
+});
+
+test("an output that does not come is not shown as one", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  details.commands = [command({ has_output: true })];
+  render(<App />);
+  const show = await screen.findByRole("button", { name: "Show output" });
+  vi.mocked(fetch).mockImplementation(async (path, options) =>
+    path === "/api/commands/output" ? answer(502, {}) : fakeCenter(String(path), options),
+  );
+  fireEvent.click(show);
+  const alert = await screen.findByText("The server gave an answer that makes no sense here.");
+  expect(alert.closest("pre")).toBeNull();
+  screen.getByRole("button", { name: "Show output" });
+});
+
+test("there being no more pages does not count as being busy", async () => {
+  location.hash = "#logs";
+  logs = [entry(1)];
+  render(<App />);
+  const older = await screen.findByRole("button", { name: "Older" });
+  expect(older.getAttribute("aria-disabled")).toBe("true");
+  expect(older.getAttribute("aria-busy")).toBe("false");
+});
+
+test("the address of a box that is gone says so", async () => {
+  location.hash = "#box-99";
+  render(<App />);
+  await screen.findByText("The box of this address is not here any more.");
+  screen.getByText("Your boxes");
 });

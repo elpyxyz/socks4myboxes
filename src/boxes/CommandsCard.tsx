@@ -124,14 +124,16 @@ function Run({ box, details, now, reload }: Props) {
 
 function Ran({ command, now }: { command: Command; now: number }) {
   const [shown, setShown] = useState<string>();
+  const [problem, setProblem] = useState("");
   const [color, more] = outcome(command);
 
   async function show() {
+    setProblem("");
     try {
       const { output, cut } = await getOutput(command.id);
       setShown(cut ? `[Only the end of it]\n${output}` : output);
     } catch (error) {
-      setShown(messageOf(error));
+      setProblem(messageOf(error));
     }
   }
 
@@ -153,6 +155,11 @@ function Ran({ command, now }: { command: Command; now: number }) {
           </Button>
         )}
       </Line>
+      {problem && (
+        <li className="py-2.5 text-bad">
+          <p role="alert">{problem}</p>
+        </li>
+      )}
       {shown !== undefined && (
         <li className="py-2.5">
           <pre

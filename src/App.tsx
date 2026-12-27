@@ -26,7 +26,7 @@ export function App() {
   if (page === "sitemap") return <SiteMapPage server={server} />;
   const { box: id, user } = placeIn(page);
   const box = center.boxes.find((each) => each.id === id);
-  if (!box) return <BoxesPage server={server} center={center} />;
+  if (!box) return <BoxesPage server={server} center={center} gone={id !== undefined} />;
   // With a key, so that nothing of the last one stays when you go to another.
   if (user === undefined) return <BoxPage key={page} server={server} center={center} box={box} />;
   return <VisitsPage key={page} server={server} center={center} box={box} user={user} />;

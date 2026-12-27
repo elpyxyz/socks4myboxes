@@ -73,7 +73,7 @@ function Row({ box, now, onNewCode, onRemove }: RowProps) {
         ))}
       <div className="flex min-w-24 flex-none justify-end gap-2 mobile:basis-full mobile:justify-start">
         {!connected && (
-          <Button look="small" aria-label={`New join code for ${box.name}`} onClick={onNewCode}>
+          <Button look="small" aria-label={`New code for ${box.name}`} onClick={onNewCode}>
             New code
           </Button>
         )}

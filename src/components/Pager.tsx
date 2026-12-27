@@ -40,10 +40,20 @@ export function Pager({ shown, skipped, total, size, busy, onSize, onNewer, onOl
         </select>
       </label>
       <div className="flex gap-2">
-        <Button look="smallQuiet" busy={busy || !onNewer} onClick={() => onNewer && onNewer()}>
+        <Button
+          look="smallQuiet"
+          busy={busy}
+          aria-disabled={busy || !onNewer}
+          onClick={() => onNewer && onNewer()}
+        >
           Newer
         </Button>
-        <Button look="smallQuiet" busy={busy || !onOlder} onClick={() => onOlder && onOlder()}>
+        <Button
+          look="smallQuiet"
+          busy={busy}
+          aria-disabled={busy || !onOlder}
+          onClick={() => onOlder && onOlder()}
+        >
           Older
         </Button>
       </div>
