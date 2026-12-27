@@ -40,6 +40,15 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
   [nobody can delete them](using.md#logs) from the dashboard.
 - **The database is not encrypted.** Keep it on an encrypted disk, and encrypt backups of it.
 
+## Automatic updates
+
+Off unless you [switch them on](server.md#update-by-itself). Then **whoever can publish a release in
+the GitHub repository controls this server** the night after, because the new version runs here with
+access to Docker. The server checks that the release is on the main branch and that its tests passed,
+but somebody who took over the GitHub account could arrange both. So use a second factor there, and
+let nobody push to the main branch without a pull request. The same goes for updates by hand, only
+that you could look first.
+
 ## Check it yourself
 
 Run these on the server, in the folder of the control center, unless it says otherwise.

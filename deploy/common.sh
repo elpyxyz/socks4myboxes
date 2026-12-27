@@ -127,6 +127,17 @@ without https:// or a port. Nothing was started or stopped."
 Nothing was started or stopped."
 }
 
+# With sudo, run git as the folder's owner. Otherwise root would own the new files, and
+# git refuses to work in someone else's folder.
+as_owner() {
+    owner=$(ls -ld . | awk '{ print $3 }')
+    if [ "$(id -u)" = 0 ] && [ "$owner" != root ] && command -v sudo >/dev/null; then
+        sudo -H -u "$owner" "$@"
+    else
+        "$@"
+    fi
+}
+
 # Write $1 to .env, in place, so that it keeps its owner and permissions.
 write_env() {
     printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
@@ -166,6 +177,7 @@ take_environment() {
 # Start what is not running or has changed. Always all containers: most of them share the
 # network of the center's, and would lose it if only that one was replaced.
 # --remove-orphans stops containers that older versions had and this one does not.
+# shellcheck disable=SC2120 # restart.sh passes an option
 start() {
     docker compose up -d --wait --wait-timeout 180 --remove-orphans "$@"
 }
@@ -178,4 +190,72 @@ start_failed() {
         docker compose logs --no-color --tail 50 >&2 || true
     fi
     fail "the $1 failed. The reason is above, or in: docker compose logs"
+}
+
+# update.sh marks two commits, the versions before and after the last update, which
+# rollback.sh reads. As refs, git also keeps the commits.
+before_ref=refs/deploy/before-update
+after_ref=refs/deploy/after-update
+# The version that somebody went back from last, or that did not start. auto-update.sh
+# does not install it again.
+skip_ref=refs/deploy/skip
+
+# What a release is called, such as v0.3.0 or v0.3.0-alpha.
+# shellcheck disable=SC2034 # update.sh and auto-update.sh use it
+version_pattern='v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'
+
+commit_at() { as_owner git rev-parse -q --verify "$1^{commit}"; }
+
+# Whether version $2 has everything that version $1 has.
+is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
+
+# The name of the image of service $1.
+image_of() { docker compose config --images | grep -- "-$1\$"; }
+
+forget_update() {
+    as_owner git update-ref -d "$before_ref" && as_owner git update-ref -d "$after_ref"
+}
+
+# Go back to the version before the last update, and start it. That version cannot read
+# a database that the update has changed the format of. Only then the copy from before
+# the update comes back, and the newer database stays next to it.
+roll_back() {
+    # This keeps changes of your own, or fails and does nothing if they are in the way.
+    as_owner git reset -q --keep "$before_ref" || return
+    as_owner git update-ref "$skip_ref" "$after_ref" || return
+    services=$(docker compose config --services) || return
+    missing=
+    for service in $services; do
+        image=$(image_of "$service") || return
+        docker tag "$image:before-update" "$image" 2>/dev/null || missing="$missing $service"
+    done
+    # Somebody may have removed the old images.
+    # shellcheck disable=SC2086 # it is a list
+    [ -z "$missing" ] || docker compose build $missing || return
+    # All of it, so that nothing uses the database. The volumes stay.
+    docker compose down --remove-orphans || return
+    docker compose run --rm -T --no-deps --entrypoint python api - <<'END' || return
+import contextlib, os, sqlite3
+
+os.umask(0o077)
+old, now, undone = "/data/before-update.db", "/data/center.db", "/data/undone-update.db"
+
+def open_db(path):
+    return contextlib.closing(sqlite3.connect(path))
+
+def version(db):
+    return db.execute("PRAGMA user_version").fetchone()
+
+if os.path.exists(old):
+    with open_db(old) as before, open_db(now) as current:
+        if version(before) != version(current):
+            with open_db(undone) as kept:
+                current.backup(kept)
+            before.backup(current)
+            print("The old version cannot read the new database, so the one from before the update")
+            print("is back. What changed since then is only in", undone)
+            print("Check the lists of boxes and devices: those that you removed since are back, and")
+            print("those that you added since have to be added again. Your password is the old one.")
+END
+    start && forget_update
 }

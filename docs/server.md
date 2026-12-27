@@ -4,7 +4,9 @@ Run these in the folder of the control center. If Docker needs `sudo`, put `sudo
 
 | To | Run |
 | --- | --- |
-| update it | `./deploy/install.sh` |
+| update it | `./deploy/update.sh` |
+| have it [update itself](#update-by-itself) | `sudo ./deploy/auto-update.sh on` |
+| go back to the version before the last update | `./deploy/rollback.sh` |
 | apply what you changed in `.env` | `./deploy/run.sh` |
 | restart all of it | `./deploy/restart.sh` |
 | stop it, and keep everything | `./deploy/stop.sh` |
@@ -23,18 +25,86 @@ If the start fails with "address already in use", something else on that machine
 
 ## Update
 
-Run `./deploy/install.sh`. It keeps `.env`, the password, the boxes and the rest of the data. If
-`git pull` fails, it stops and leaves everything as it was.
+```sh
+./deploy/update.sh
+```
+
+This gets the newest version and builds it while the old one keeps running. Then it copies the
+database and starts the new version. It keeps `.env`, the password, the boxes and the rest of the data.
+You have to log in again, and the boxes connect again by themselves.
+
+| If this fails | Then |
+| --- | --- |
+| getting or building the new version | the old one keeps running, without a restart |
+| the start of the new version | the old one is started again |
+
+Either way the script ends with a status other than 0. To get a release instead of the newest
+version, name it: `./deploy/update.sh v0.2.0`. `install.sh` updates too, but cannot go back. A version
+from before December 27, 2026 has no `update.sh` yet, so use `install.sh` once.
 
 **Update the control center first, and the boxes after it, within a few days.** On a box, run
-`./deploy/install.sh` in the folder of the proxy.
+`./deploy/update.sh` in the folder of the proxy.
+
+### Update by itself
+
+```sh
+sudo ./deploy/auto-update.sh on
+```
+
+From then on, this server looks for a new release every night after 3:00, an hour before the boxes
+that have it switched on too. It is off until you switch it on, and `off` in place of `on` switches it
+off again. It needs `git`, `curl` and systemd.
+
+```mermaid
+flowchart TD
+    M["Merge into main"] --> T["GitHub runs all tests"]
+    T --> R["You publish a release, such as v0.2.0"]
+    R -.->|"the server asks, every night"| N{"New here, and<br>all tests passed?"}
+    N -->|no| K["Nothing changes"]
+    N -->|yes| U["update.sh builds it, keeps the old version<br>and a copy of the database, and starts it"]
+    U --> S{"Does it start?"}
+    S -->|yes| D["Done"]
+    S -->|no| B["The old version comes back,<br>and this release is not tried again"]
+```
+
+- **Only releases count:** tags such as `v0.2.0` or `v0.2.0-alpha`, on the main branch. What is merged
+  but not released waits.
+- **After `rollback.sh`** it leaves out the release that you went back from, and installs the next one.
+- **Nothing connects to this server,** and GitHub has no key to it.
+  [Security](security.md#automatic-updates) says whom you trust instead.
+- **To look now:** `./deploy/auto-update.sh now`. Without systemd, run that from cron.
+- **To see what it did:** `journalctl -u socks4myboxes-update`. Nobody is told if an update failed.
+
+### Go back
+
+If the new version starts but does not work for you:
+
+```sh
+./deploy/rollback.sh
+```
+
+It goes back one update, not more, and only one made with `update.sh`. It needs no internet, unless
+you removed the old images, for example with `docker image prune -a`.
+
+The boxes and the rest of the data stay as they are now, with one exception: if the update changed the
+format of the database, the old version cannot read it. The script then brings back the copy from
+before the update and tells you so. After that:
+
+- **Boxes and devices that you removed since the update can get in again,** so remove them again.
+- Those that you added since have to be added again.
+- The password and the second factor are those from before the update.
+- What was reported since is only in `/data/undone-update.db` in the container `api`.
+
+Both copies, `before-update.db` and `undone-update.db`, are in the same volume as the database, and hold
+the same private data, also what was deleted from the database since. Each stays until the next one
+replaces it.
 
 ### From a version of 2026
 
 - **Boxes:** one that was not updated since December 2026 cannot renew its certificate. From 20 days
   after it joined, it reports less often and takes no orders. After 30 days it needs an update and a
   new join code.
-- **How to update:** use `install.sh`, not `docker compose up`, which leaves the old container on the
+- **How to update:** use the scripts, not `docker compose up`, which leaves the old container on the
   ports that the new one needs.
 - **Commands that you wrote down:** `docker compose exec center` is now `docker compose exec api`, and
   `-f compose.center.yaml` is not needed any more.
