@@ -58,7 +58,6 @@ class Api:
         self._ssh = ssh
         self._signer = signer
         self._signing = asyncio.Lock()
-        self._known_peers: dict[str, int] = {}
         self._started = time.time()
         self._login = Login(store)
         self._server: asyncio.Server | None = None
@@ -298,15 +297,13 @@ class Api:
 
     def let_in(self) -> None:
         """Tell the parts that boxes connect to who is known now."""
-        peers = self._store.peers()
-        self._wireguard.save_peers(peers)
+        self._wireguard.save_peers(self._store.peers())
         self._ssh.save_keys(self._store.ssh_keys())
-        self._known_peers = peers  # last, so that it is tried again if that failed
 
     def let_in_moved(self) -> None:
         """Do so if the records gave a box a place in the WireGuard network. They cannot
         tell the tunnel themselves."""
-        if self._store.peers() != self._known_peers:
+        if self._store.peers() != self._wireguard.peers():
             self.let_in()
 
     def _check_ready(self, way: str) -> None:

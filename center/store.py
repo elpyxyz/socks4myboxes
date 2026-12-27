@@ -149,11 +149,12 @@ class Store:
 
     def way_of(self, box: int) -> tuple[int | None, bool]:
         """The last part of its address in the WireGuard network, if it has one, and
-        whether it may come from there only."""
-        host, only_tunnel = self._db.execute(
+        whether it may come from there only. So one that has just been removed may not
+        come at all."""
+        row = self._db.execute(
             "SELECT host, only_tunnel FROM boxes WHERE id = ?", (box,)
         ).fetchone()
-        return host, bool(only_tunnel)
+        return (row["host"], bool(row["only_tunnel"])) if row else (None, True)
 
     def allow_only_tunnel(self, box: int) -> None:
         self._db.execute("UPDATE boxes SET only_tunnel = 1 WHERE id = ?", (box,))
@@ -250,8 +251,10 @@ class Store:
                 # The first time, whoever was this box before is out. It may come any way
                 # again, which is how to get a box back whose tunnel broke.
                 db.execute(
-                    "UPDATE boxes SET certificates = ?, used_with = ?, only_tunnel = 0, "
-                    "oldest = CASE used_with WHEN '' THEN ? ELSE oldest END WHERE id = ?",
+                    "UPDATE boxes SET certificates = ?, used_with = ?, "
+                    "oldest = iif(used_with = '', ?, oldest), "
+                    "only_tunnel = iif(used_with = '', 0, only_tunnel), "
+                    "moved_time = iif(used_with = '', 0, moved_time) WHERE id = ?",
                     (number, request_hash, number, box),
                 )
         return joined

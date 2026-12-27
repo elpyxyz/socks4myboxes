@@ -121,7 +121,7 @@ async def let_in_moved(api: Api) -> None:
         await asyncio.sleep(MOVED_SECONDS)
         try:
             api.let_in_moved()
-        except (sqlite3.Error, OSError) as error:
+        except (sqlite3.Error, OSError, ValueError) as error:
             logging.error("cannot let boxes into the WireGuard network: %s", error)
 
 

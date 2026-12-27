@@ -304,8 +304,13 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.home = self.read(self.pem)
         await self.send(report())
         self.assertEqual(self.way(), "https")
+        # It starts afresh, also if a clock was ahead before.
+        self.assertEqual(self.store.move_to_tunnel(1, KEY, 1.0), 16)
         await self.move(self.moving())
         await self.send(report(), address="10.77.0.16")
+        self.assertEqual(self.way(), "wireguard")
+        # The gate could send again what the box joined with.
+        await self.records.join(**self.joining("box-1", "new"))
         self.assertEqual(self.way(), "wireguard")
 
     async def test_the_gate_gets_no_certificate_in_the_name_of_a_box(self):
