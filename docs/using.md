@@ -115,8 +115,8 @@ where you need it.
    There is no HTTPS on the page, because WireGuard encrypts everything on the way.
 
 `python -m center devices` lists your devices, and `python -m center device remove laptop` keeps
-one out from then on. In this network, your devices reach the dashboard and boxes reach port 7443.
-Nobody reaches anything else, neither each other nor the server itself.
+one out from then on. In this network, your devices reach only the dashboard.
+[Who can reach what](connectivity.md#the-network-at-a-glance) is in the guide.
 
 ## Who visited what
 

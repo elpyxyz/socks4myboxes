@@ -1,8 +1,9 @@
 # Plan for the control center
 
 One website to see and manage all your proxies. **Decided:** React, TypeScript, Vite and
-Tailwind, in its own repository. Boxes [connect back](#how-boxes-connect-back) over HTTPS or
-WireGuard, with a key and mutual TLS from the start, or [over SSH](#boxes-that-connect-over-ssh).
+Tailwind, in its own repository. Boxes join over HTTPS, WireGuard or
+[SSH](#boxes-that-connect-over-ssh), with a key and mutual TLS from the start, and then
+[connect back](#how-boxes-connect-back) only through WireGuard if they can.
 The control center runs on a small rented server. Your browser reaches the dashboard only
 through WireGuard, or SSH for the first time, so the login page is not open to the internet.
 **Built as proposed:** the [security rules](#security-rules) and how
@@ -18,13 +19,14 @@ flowchart LR
         C[Control center<br>page, API, gate, database]
     end
 
-    A1[Proxy + agent, home] -->|HTTPS, outgoing only| C
+    A1[Proxy + agent, home] -->|HTTPS in WireGuard, outgoing only| C
     A2[Proxy + agent, office] -->|HTTPS in WireGuard, outgoing only| C
-    A3[Proxy + agent, elsewhere] -->|HTTPS in an SSH tunnel, outgoing only| C
+    A3[Proxy + agent, where WireGuard<br>is not possible] -->|HTTPS, also in SSH, outgoing only| C
 ```
 
 The **agent** is a small part of each proxy that reports to the control center. The control
-center never connects to a box, so boxes need no open port and work behind a home router.
+center never connects to a box, so boxes need no open port and work behind a home router. It is a
+star, not a full mesh: [boxes cannot reach each other](connectivity.md#the-network-at-a-glance).
 
 ## Steps
 
@@ -42,7 +44,8 @@ center never connects to a box, so boxes need no open port and work behind a hom
 Seeing comes before changing, so that the riskiest part is last. All eight steps are built. Since
 then, the port for boxes has lost its access to the database and to the key that signs certificates,
 orders are signed, and boxes prove who they are when they join and renew. See [Inside the control
-center](#inside-the-control-center).
+center](#inside-the-control-center). Boxes move to WireGuard by themselves after joining, and can run
+[commands](#commands-on-the-machine) if you switch that on.
 
 ## How boxes connect back
 
@@ -64,7 +67,11 @@ sequenceDiagram
     A->>A: Make a private key, which never leaves the box
     A->>C: A request for a certificate, and proof of having the code
     C-->>A: A certificate for this box only, for 30 days
-    loop Every minute, over mutual TLS
+    opt If it joined another way than WireGuard, and can set it up
+        A->>C: My WireGuard key, signed
+        C-->>A: Your place in the network, signed
+    end
+    loop Every minute, over mutual TLS, from here on only through WireGuard if that works
         A->>C: Report
     end
     A->>C: After 20 days: renew, with a new key, signed with the old one
@@ -85,8 +92,8 @@ the dashboard is not on it. It is closed to the internet until you open it. A st
 it gets no further without a join code or a box's certificate. Removing a box ends its access at
 once.
 
-On a box, WireGuard runs on the machine, not in the proxy's container, so the container needs
-no more rights than it has now.
+On a box, WireGuard runs in a container of its own, or on the machine if you added the box with
+WireGuard. So the proxy's container needs no right to change a network.
 
 On the rented server it is the other way round. WireGuard ends in a container, which shares
 its network with the dashboard and the port for boxes but not with the server. Rules in there
@@ -188,8 +195,10 @@ you switched on [commands](#commands-on-the-machine):
 3. **HTTPS always** for boxes, also inside a tunnel. A box trusts only the control center's own
    certificate authority, whose fingerprint is in the join code.
 4. **The tunnel is for agents and your browser only.** The proxy blocks private addresses by
-   default, so its users cannot reach the control center through the tunnel. A box that allows
-   the private network loses this protection.
+   default, so its users cannot reach the control center through the tunnel. A box that you
+   added with WireGuard loses this protection if it allows the private network. One that moved to
+   WireGuard by itself does not, as its tunnel is in a container that only the agent's reports go
+   through.
 5. **Only hashes of join codes are stored** in the control center. A box's private key never
    leaves the box. The key that signs certificates is in a container of its own, which does
    nothing but sign.

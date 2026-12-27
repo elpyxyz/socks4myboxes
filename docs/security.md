@@ -14,7 +14,8 @@ box needs it, and install updates.
 | 2222, TCP | the SSH login for boxes | everyone, but nothing answers until you add a box that uses SSH |
 
 **Docker opens its ports past firewalls such as ufw.** What decides is `.env` and the firewall of
-your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a box needs it.
+your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only while a box needs it to join, or cannot
+move to WireGuard.
 [Ports and firewalls](connectivity.md#ports-and-firewalls) has the steps for a server with ufw.
 
 ## How it is protected
@@ -30,6 +31,8 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
   stop](connectivity.md#if-somebody-floods-the-gate) is in the guide.
 - **WireGuard** becomes the only way of a box once it has reported through it, however it joined.
   [How a box moves](connectivity.md#a-box-moves-to-wireguard) is in the guide.
+- **Boxes cannot reach each other,** or your devices, and the control center cannot connect to them.
+  [Who can reach what](connectivity.md#the-network-at-a-glance) is in the guide.
 - **Containers** run without the rights they do not need, on a file system that they cannot write
   to. Only `authority` has the key that lets boxes in. It has no network, and neither do `api` and
   `records`.
@@ -66,7 +69,7 @@ Run these on the server, in the folder of the control center, unless it says oth
 | A box gets through | click the box on the overview | **Connected**, and a last report less than a minute or so ago |
 | The way it comes | **Connection** on the same page | **WireGuard**, or the way you picked if the box [has not moved](connectivity.md#a-box-moves-to-wireguard) |
 | Its certificate | **Connection**, too | a date in the future. The box renews it in time |
-| It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: `sudo wg show` | the same key |
+| It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: [`wg show`, in one of two places](connectivity.md#wireguard) | the same key |
 | It is the right control center | `docker compose exec authority openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |

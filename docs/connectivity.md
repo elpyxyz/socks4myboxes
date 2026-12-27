@@ -7,6 +7,44 @@ shows all your boxes.
 and can be behind a home router. Everything goes to one port of the control center, **7443**, and
 both sides prove who they are with a certificate.
 
+- [The network at a glance](#the-network-at-a-glance)
+- [Inside the control center](#inside-the-control-center)
+- [What happens, step by step](#what-happens-step-by-step)
+- [The four ways to join](#the-four-ways-to-join), and [how a box moves to WireGuard](#a-box-moves-to-wireguard)
+- [Cloudflare](#cloudflare-in-front-of-port-7443)
+- [Ports and firewalls](#ports-and-firewalls)
+- [If a box does not show up](#if-a-box-does-not-show-up)
+
+## The network at a glance
+
+A box can join over HTTPS, WireGuard or SSH. After that, every box that can uses **only WireGuard**.
+The network is a **star, not a full mesh**: the control center is in the middle, and nobody gets
+through it to anybody else.
+
+```mermaid
+flowchart LR
+    A["Box at home<br>10.77.0.16"] -->|"port 7443"| C
+    B["Box at the office<br>10.77.0.17"] -->|"port 7443"| C
+    C["Control center<br>10.77.0.1"]
+    Y["Your laptop<br>10.77.0.2"] -->|"port 8089, the page"| C
+```
+
+| From | To | Allowed? |
+| --- | --- | --- |
+| a box | the control center, where boxes report | yes |
+| a box | the page, another box or your devices | no |
+| your laptop or phone | the page | yes |
+| your laptop or phone | a box, or the port where boxes report | no |
+| the control center | a box or your devices | no, it only answers |
+| anybody in this network | the server itself | no, the network ends in a container |
+
+- **Changes and commands need no way back.** The box asks for them over the connection that it opened.
+- **There is room for 239 boxes and 14 devices.** The control center gives out the addresses. If
+  `10.77.0.*` is in use at your place, change `WIREGUARD_ADDRESS` before you add the first one.
+- **To let in your laptop or phone,** see [Open it through WireGuard](using.md#open-it-through-wireguard).
+
+## Inside the control center
+
 ```mermaid
 flowchart LR
     subgraph box [Box]
@@ -22,7 +60,7 @@ flowchart LR
     end
     Y["Your browser"]
 
-    P -->|"HTTPS, on its own or inside<br>WireGuard or SSH"| G
+    P -->|"HTTPS inside WireGuard, or<br>the way that it joined"| G
     G -->|"a few fixed questions"| R
     R --> D
     R --> K
@@ -144,9 +182,9 @@ get in the way in others.
 The gate has to see where a connection comes from. For what comes over IPv6, the SSH login or a
 tunnel of yours, it cannot tell, so there is no limit per address.
 
-## The four ways to get there
+## The four ways to join
 
-You choose one when you add a box, for joining. After that, a box that can
+You choose one when you add a box. After joining, a box that can
 [moves to WireGuard](#a-box-moves-to-wireguard). The way only changes the road. The certificates and
 what is sent stay the same, so even a broken tunnel does not let anybody in.
 
@@ -186,12 +224,14 @@ However a box joined, WireGuard becomes its only way as soon as that works:
    **Only WireGuard**.
 
 Until step 3 nothing changes. So a box that cannot do this stays on the way it joined: an older
-version, one without Docker, or one behind a firewall that drops UDP. Boxes that you added with
+version, one without Docker, as setting up WireGuard takes root, or one behind a firewall that drops
+UDP. Boxes that you added with
 WireGuard have no other way either, from their first report on.
 
 **What has to be open:** UDP 51820, as for any WireGuard box, and `CONTROL_CENTER_HOST` has to be
-set. Once all your boxes show **WireGuard**, you can close port 7443 again with
-`BOXES_BIND=127.0.0.1`, until you add the next box over HTTPS.
+set. Once all your boxes show **WireGuard**, you can close the other ports until you add the next box
+that needs one: 7443 with `BOXES_BIND=127.0.0.1` in `.env` and `./deploy/run.sh`, and 2222 in your
+provider's firewall.
 
 **If the tunnel of a box breaks for good,** choose **New code** and run its command on the box. That
 works over the way that you added the box with, so open that again first if you closed it. The box may
@@ -221,8 +261,17 @@ flowchart LR
     T -->|"TCP 7443"| G["gate"]
 ```
 
-WireGuard runs on the box itself, not in the proxy's container. Boxes cannot reach each other, and
-firewall rules on both ends stop the control center from opening a connection to a box.
+The proxy itself never gets the right to change a network. Where the box's end is depends on how the
+box came to WireGuard:
+
+| | It moved there by itself | You added it with **WireGuard** |
+| --- | --- | --- |
+| The box's end | a container of its own, `tunnel` | the machine, set up by `deploy/wireguard.sh` |
+| If the control center tries to connect to the box | nothing listens in that container, and it passes nothing on | a firewall rule on the box drops it |
+| Look at it, on the box | `docker compose exec tunnel wg show`, in the folder of the proxy | `sudo wg show` |
+
+On the control center's end, firewall rules allow only what
+[the table at the top](#the-network-at-a-glance) says.
 
 ### SSH
 
@@ -287,12 +336,15 @@ flowchart LR
 | **[Tunnel](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/non-http/cloudflared-authentication/arbitrary-tcp/)**, for TCP | should, not tested | Port 7443 stays closed, your server's address can stay hidden, and Cloudflare Access can turn strangers away | `cloudflared` has to run on the server and on every box. Each box needs a [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/), as nobody is there to log in. Without an Access rule, strangers get through |
 | **[Spectrum](https://developers.cloudflare.com/spectrum/)**, with TLS termination off | should, not tested | Cloudflare takes floods, your server's address can stay hidden, and boxes need nothing more | Port 7443 straight to your server takes the [Enterprise plan](https://developers.cloudflare.com/spectrum/protocols-per-plan/). Anyone can still reach the gate |
 
-Two things hold for all that pass connections through Cloudflare:
+Three things hold for all that pass connections through Cloudflare:
 
 - **The gate does not see who is calling.** With Spectrum it sees Cloudflare's addresses, so the
   [limit of 20 connections](#if-somebody-floods-the-gate) counts strangers behind the same one
   together, and they can keep your boxes out. With a tunnel there is no limit at all. The page of a
   box shows Cloudflare's address or none.
+- **Moving to WireGuard goes around Cloudflare.** For that, boxes call `CONTROL_CENTER_HOST` on UDP
+  51820. If that is your server's own address, they learn it, and from then on go straight there. If it
+  leads to Cloudflare, WireGuard does not get through, and the boxes stay on the way they joined.
 - **Cloudflare sees when and how much each box reports,** though not what, and your boxes cannot
   report while it is down.
 
@@ -351,23 +403,23 @@ flowchart LR
    | You use | Open there |
    | --- | --- |
    | always | TCP 22, or the port of your own SSH login |
-   | WireGuard, for boxes or for your own devices | UDP 51820 |
-   | boxes over SSH | TCP 2222 |
-   | boxes over HTTPS | TCP 7443 |
+   | always, as boxes move to WireGuard | UDP 51820 |
+   | boxes that join over SSH, or stay on it | TCP 2222 |
+   | boxes that join over HTTPS, or stay on it | TCP 7443 |
 
-4. **Check it from another computer.** Both of these should fail, the first one unless a box uses
-   HTTPS:
+4. **Check it from another computer.** Both of these should fail, the first one unless you opened it
+   for boxes that use HTTPS:
 
    ```sh
    nc -vz -w 5 your-server 7443
    nc -vz -w 5 your-server 8090
    ```
 
-With WireGuard for the boxes and for yourself, UDP 51820 and your own SSH are all that is open.
+Once all boxes have moved to WireGuard, UDP 51820 and your own SSH are all that has to be open.
 
 ### On a box with ufw
 
-HTTPS and WireGuard need no rule. The SSH ways do, because the box's end of the tunnel is not in
+HTTPS and WireGuard need no rule. The SSH ways do, for joining, because the box's end of the tunnel is not in
 Docker, so there ufw stops the proxy on its way to it. Run this on the box:
 
 ```sh
@@ -385,7 +437,8 @@ Ask the box first, in the folder of the proxy:
 docker compose logs proxy | grep "control center"
 ```
 
-`joined` and then `reporting to …` means that all is well. Otherwise:
+`joined` and then `reporting to …` means that all is well. If the box has moved, the line ends with
+`through WireGuard`. Otherwise:
 
 | What it says | What is wrong | What to do |
 | --- | --- | --- |
@@ -393,7 +446,9 @@ docker compose logs proxy | grep "control center"
 | `waiting for a join code` | it has the address, but no code | the same |
 | `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CONTROL_CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New code** |
 | `Connect call failed` with another address | nothing answers there, or the port is not 7443 | for HTTPS, [open port 7443](#https). For SSH, look at `systemctl status socks4mybox-ssh` on the box |
-| `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, `sudo wg show` on the box should show a `latest handshake` |
+| `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, [look at the box's end](#wireguard): it should show a `latest handshake` |
+| `WireGuard does not work, so not using it yet: …` | the box reports the way it joined, but could not move. It tries again every hour | open UDP 51820, set `CONTROL_CENTER_HOST`, and [update the control center](server.md#update). To try at once, run `docker compose restart proxy` on the box |
+| `it hung up, …`, after the box moved | the tunnel is down, or the certificate is not accepted | `docker compose logs tunnel` on the box says if the control center does not answer. Then check UDP 51820, or [choose **New code**](#a-box-moves-to-wireguard) |
 | `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
 | `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/install.sh` |
 | `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](server.md#update) |
