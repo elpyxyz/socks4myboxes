@@ -163,6 +163,11 @@ class Api:
         if not self._store.has_second_factor():
             details = {"users": [], "days": [], "looks": [], "logs": []}
             orders = []
+        only_tunnel, moved_key = (
+            connection.pop(name) for name in ("only_tunnel", "moved_key")
+        )
+        if only_tunnel and moved_key:
+            connection |= {"way": "wireguard", "key": moved_key}
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
             connection["key"] = fingerprint_of(connection["key"])
@@ -294,6 +299,12 @@ class Api:
         """Tell the parts that boxes connect to who is known now."""
         self._wireguard.save_peers(self._store.peers())
         self._ssh.save_keys(self._store.ssh_keys())
+
+    def let_in_moved(self) -> None:
+        """Do so if the records gave a box a place in the WireGuard network. They cannot
+        tell the tunnel themselves."""
+        if self._store.peers() != self._wireguard.peers():
+            self.let_in()
 
     def _check_ready(self, way: str) -> None:
         """Raise HTTPError if a box could not join this way."""

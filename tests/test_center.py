@@ -377,6 +377,36 @@ class CenterTest(CenterCase):
         answer = (await self.add("garage", key=other_key(2)))[1]
         self.assertEqual(answer["tunnel"]["address"], "10.77.0.16")
 
+    async def test_a_box_that_moves_to_wireguard_is_let_in_and_shown_so(self):
+        await self.log_in()
+        await self.add("home", "ssh", SSH_KEY)
+        self.store.move_to_tunnel(1, WIREGUARD_KEY, 1.0)
+        self.assertEqual(self.network.peers(), {})
+        full = OSError("disk full")
+        with mock.patch.object(self.network, "save_peers", side_effect=full):
+            with self.assertRaises(OSError):
+                self.api.let_in_moved()
+        self.api.let_in_moved()
+        self.assertEqual(self.network.peers(), {WIREGUARD_KEY: 16})
+        with mock.patch.object(self.network, "save_peers") as save:
+            self.api.let_in_moved()
+        save.assert_not_called()
+        self.assertEqual((await self.boxes())[0]["way"], "ssh")
+        self.store.allow_only_tunnel(1)
+        self.assertEqual((await self.boxes())[0]["way"], "wireguard")
+        connection = (await self.call("details", {"box": 1}))[1]["connection"]
+        self.assertEqual(
+            (connection["way"], connection["key"], connection["host"]),
+            ("wireguard", WIREGUARD_KEY, "10.77.0.1"),
+        )
+        self.assertNotIn("moved_key", connection)
+        # A new code is for the way that it was added with, whose key stays good for that.
+        _, answer = await self.call("boxes/code", {"id": 1})
+        self.assertEqual(answer["host"], "172.17.0.1")
+        self.assertIn("ssh", answer)
+        self.assertEqual(self.ssh.keys(), [SSH_KEY])
+        self.assertEqual((await self.add("office"))[0], 409)  # the same key
+
     async def test_wireguard_needs_its_key_and_the_servers_name(self):
         await self.log_in()
         self.api._hosts["https"] = ""

@@ -166,14 +166,16 @@ class Gate:
     ) -> None:
         certificate = writer.get_extra_info("peercert")
         box = box_of(certificate)
-        address, *_ = writer.get_extra_info("peername")
-        connection = (seen_address(address), end_of(certificate)) if box else ("", 0)
-        route = functools.partial(self._route, box, connection, reader)
+        peer, *_ = writer.get_extra_info("peername")
+        # The numbers of the box and of its certificate, and where it comes from.
+        certified = (*box, seen_address(peer)) if box else None
+        ends = end_of(certificate) if box else 0
+        route = functools.partial(self._route, certified, ends, reader)
         # A certificate outlives the removal of its box, so it is not enough.
         known = False
         if box:
             try:
-                known = await self._records.knows(*box)
+                known = await self._records.knows(*certified)
             except HTTPError:
                 known = True  # maybe, but ``route`` asks them again and says so
         if not known:
@@ -213,8 +215,8 @@ class Gate:
 
     async def _route(
         self,
-        certified: tuple[int, int] | None,
-        connection: tuple[str, int],
+        certified: tuple[int, int, str] | None,
+        certificate_ends: int,
         reader: asyncio.StreamReader,
         method: str,
         path: str,
@@ -232,10 +234,11 @@ class Gate:
 
         if not certified:
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Join first.")
-        # The records refuse each of these if the box has been removed.
+        # The records refuse each of these if the box has been removed, or if it has moved
+        # to WireGuard and this did not come through its tunnel.
         match method, path:
             case "POST", "/v1/report":
-                await self._records.save_report(*certified, *connection, body)
+                await self._records.save_report(*certified, certificate_ends, body)
                 return {}, None
             case "POST", "/v1/orders":
                 return {"orders": await self._orders(certified, reader)}, None
@@ -245,10 +248,13 @@ class Gate:
                     raise _too_old()
                 renewed = await self._records.renew(*certified, text(data, "signed"))
                 return {"certificate": renewed}, None
+            case "POST", "/v1/wireguard":
+                signed = text(json_object(headers, body), "signed")
+                return await self._records.move_to_tunnel(*certified, signed), None
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
 
     async def _orders(
-        self, certified: tuple[int, int], reader: asyncio.StreamReader
+        self, certified: tuple[int, int, str], reader: asyncio.StreamReader
     ) -> list[dict]:
         """Wait for some. They are not taken if the box has hung up meanwhile.
 

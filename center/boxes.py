@@ -10,6 +10,8 @@ from .orders import allows_orders
 
 LONGEST_NAME = 40
 CODE_SECONDS = 15 * 60
+# How far the clock of a box may be off when it asks for its tunnel. As for orders.
+CLOCK_SECONDS = 5 * 60
 
 # An Ed25519 public key as SSH writes it: the length and name of its kind, then the
 # length of the key and the key.
@@ -110,6 +112,22 @@ def proves(proof: str, code_hash: str, request: str) -> bool:
     """
     right = hmac.new(code_hash.encode(), request.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(right.encode(), proof.encode())
+
+
+def check_move(said: dict, now: float) -> tuple[str, float]:
+    """Return the WireGuard key with which a box asks for its place in the network, and when
+    it did, or raise ValueError."""
+    key, asked = said.get("wireguard_key"), said.get("time")
+    if not isinstance(key, str):
+        raise ValueError("“wireguard_key” must be text.")
+    # Or a box whose clock was ahead once could not ask again until then.
+    if type(asked) not in (int, float) or not (
+        now - CLOCK_SECONDS <= asked <= now + CLOCK_SECONDS
+    ):
+        raise ValueError(
+            "The clocks of the box and of the control center are more than 5 minutes apart."
+        )
+    return check_key("wireguard", key), asked
 
 
 # What we keep of a report. A new entry here also goes into ``Report`` in src/api.ts.

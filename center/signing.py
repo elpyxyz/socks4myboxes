@@ -1,4 +1,5 @@
-"""Signed orders, so that a box can tell that an order is from you.
+"""Signed orders, so that a box can tell that an order is from you. What a box needs for its
+WireGuard tunnel is signed in the same way, by the records.
 
 Orders reach a box through the gate, which can be open to the internet. Whoever takes it
 over could make some up. So the API signs each one, and the authority certifies the key,
@@ -44,7 +45,7 @@ class Signer:
             log.error("cannot sign an order: %s", error)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                "The order could not be signed. See the log of the API.",
+                "The order could not be signed. See the log of the server.",
             ) from None
 
     async def _sign(self, order: str) -> str:

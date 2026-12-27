@@ -28,6 +28,8 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
   A box that was off for longer needs a new join code. Removing a box ends its access at once.
 - **Strangers** can hold at most 20 connections to the gate from one address. [What that does not
   stop](connectivity.md#if-somebody-floods-the-gate) is in the guide.
+- **WireGuard** becomes the only way of a box once it has reported through it, however it joined.
+  [How a box moves](connectivity.md#a-box-moves-to-wireguard) is in the guide.
 - **Containers** run without the rights they do not need, on a file system that they cannot write
   to. Only `authority` has the key that lets boxes in. It has no network, and neither do `api` and
   `records`.
@@ -59,7 +61,7 @@ Run these on the server, in the folder of the control center, unless it says oth
 | What is open | `sudo ss -tulpn \| grep docker` | `127.0.0.1` in front of 8090, and of 7443 unless you opened it |
 | The dashboard is closed to the internet | on another machine: `curl -m 5 http://your-server:8090` | no connection |
 | A box gets through | click the box on the overview | **Connected**, and a last report less than a minute or so ago |
-| The way it comes | **Connection** on the same page | the way you picked, and the address you expect |
+| The way it comes | **Connection** on the same page | **WireGuard**, or the way you picked if the box [has not moved](connectivity.md#a-box-moves-to-wireguard) |
 | Its certificate | **Connection**, too | a date in the future. The box renews it in time |
 | It is the right box | **Connection** shows its key. On the box, for SSH: `sudo ssh-keygen -lf /etc/socks4mybox/ssh.key.pub`, for WireGuard: `sudo wg show` | the same key |
 | It is the right control center | `docker compose exec authority openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |

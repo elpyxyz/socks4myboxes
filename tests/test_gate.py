@@ -1,6 +1,7 @@
 """What boxes connect to, over real TLS and with real certificates."""
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -19,10 +20,12 @@ from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
 from center.certificates import OpensslError, openssl
 from center.gate import Gate
+from center.network import Network
 from center.records import Records, RecordsClient
 from center.store import Store
 
 SECRET = "s" * 43
+WIREGUARD_KEY = base64.b64encode(bytes(32)).decode()
 ADDRESSES = ["control.example.com", "127.0.0.1"]
 REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
@@ -65,6 +68,13 @@ def prove(secret, request):
     return hmac.new(key.encode(), request.encode(), hashlib.sha256).hexdigest()
 
 
+def network_in(folder):
+    """The WireGuard network, as if the tunnel had started."""
+    wireguard = Network("10.77.0.1", "control.example.com", folder)
+    wireguard.save_public_key(WIREGUARD_KEY)
+    return wireguard
+
+
 class GateTest(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
@@ -85,7 +95,9 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.authority.start(self.signing)
         self.addCleanup(self.authority.close)
         self.socket = os.path.join(folder.name, "records.sock")
-        self.records = Records(self.store, AuthorityClient(self.signing))
+        self.records = Records(
+            self.store, AuthorityClient(self.signing), network_in(folder.name), 7443
+        )
         await self.records.start(self.socket)
         self.addCleanup(self.records.close)
         self.gate = Gate(RecordsClient(self.socket))
@@ -166,6 +178,33 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         )
         await self.report(self.box)
         self.assertEqual(self.store.connection(1)["address"], "")  # says nothing
+
+    async def test_a_box_moves_to_wireguard_and_then_has_no_other_way(self):
+        await self.join(self.box)
+        key = base64.b64encode(bytes(range(32))).decode()
+        content = json.dumps({"wireguard_key": key, "time": time.time()})
+        self.assertEqual((await self.ask("wireguard", {}))[0], 401)
+        self.assertEqual((await self.ask("wireguard", {}, self.box))[0], 400)
+        status, body = await self.ask(
+            "wireguard", self.box.renewal(content), self.box
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("BEGIN CMS", json.loads(body)["signed"])
+        # Until it has reported through the tunnel, the old way stays open.
+        self.assertEqual(await self.report(self.box), 200)
+        with mock.patch("center.gate.seen_address", lambda _: "10.77.0.16"):
+            self.assertEqual(await self.report(self.box), 200)
+            self.assertEqual(await self.report(self.box), 200)
+        for path in ("report", "orders", "renew", "wireguard"):
+            asking = self.ask(path, REPORT | self.box.renewal("x"), self.box)
+            self.assertEqual((await asking)[0], 403, path)
+        self.assertEqual((await self.ask("ca"))[0], 200)
+        # A new code is the way back.
+        self.store.replace_code(1, hash_secret("again"), time.time() + 60)
+        self.names["again"] = "box-1"
+        self.assertEqual(await self.report(self.box), 403)
+        self.assertEqual(await self.join(self.box, "again"), 200)
+        self.assertEqual(await self.report(self.box), 200)
 
     async def test_details_are_stored_only_with_a_second_factor(self):
         await self.join(self.box)

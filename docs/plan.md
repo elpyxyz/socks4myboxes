@@ -70,8 +70,9 @@ sequenceDiagram
     A->>C: After 20 days: renew, with a new key, signed with the old one
 ```
 
-Every box has its own key and certificate from the start. You choose only how its reports
-travel:
+Every box has its own key and certificate from the start. You choose only how it joins. After that,
+a box that can sets up WireGuard, and [has no other way](connectivity.md#a-box-moves-to-wireguard)
+from its first report through it:
 
 | Way | Strength | Cost |
 | --- | --- | --- |

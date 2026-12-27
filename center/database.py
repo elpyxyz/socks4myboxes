@@ -102,6 +102,15 @@ VERSIONS = (
         # The latest of the box's own log when it reported last, oldest first.
         "ALTER TABLE boxes ADD COLUMN latest_logs TEXT NOT NULL DEFAULT '[]'",
     ),
+    (
+        # The key that it made for WireGuard after joining another way, which goes with
+        # ``host``, and the time in its last request for that.
+        "ALTER TABLE boxes ADD COLUMN moved_key TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE boxes ADD COLUMN moved_time REAL NOT NULL DEFAULT 0",
+        "CREATE UNIQUE INDEX box_moved_keys ON boxes (moved_key) WHERE moved_key != ''",
+        # Whether it has reported through the tunnel. From then on that is its only way.
+        "ALTER TABLE boxes ADD COLUMN only_tunnel INTEGER NOT NULL DEFAULT 0",
+    ),
 )
 
 

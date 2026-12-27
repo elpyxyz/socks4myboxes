@@ -76,6 +76,12 @@ sequenceDiagram
         B->>C: Report, and what came of the order
     end
     B->>C: After 20 days: a new certificate, please, signed with the old key
+
+    Note over C,B: If the box joined another way than WireGuard, and can set it up
+    B->>C: My WireGuard key, signed
+    C-->>B: Your place in the network, signed
+    B->>C: Report through the tunnel
+    C->>C: From now on only through the tunnel
 ```
 
 | Step | Good to know |
@@ -85,6 +91,7 @@ sequenceDiagram
 | **Report** | Totals, users, open connections and visited sites, or [only totals](using.md#who-visited-what). Never passwords. |
 | **Orders** | The box asks, and the control center holds the answer back for up to 25 seconds, until there is an order. So a click takes a second or two, although nobody ever calls the box. [Off until you allow it on the box](using.md#change-things-on-a-box). |
 | **Outage** | The proxy goes on working. The box tries again after about 2 minutes, then 4, then 8, and from then on every 15. It sends what it missed, up to the latest 10,000 events. |
+| **WireGuard** | A box that joined another way [moves to it](#a-box-moves-to-wireguard) by itself, and then has no other way. |
 | **Removing a box** | Ends its access at once, although its certificate is still valid. |
 
 ### If somebody takes over the gate
@@ -95,9 +102,9 @@ internet. So it has as little as possible:
 | They could not | They still could |
 | --- | --- |
 | read the hash of your password or the second factor's secret, or change them | read what boxes report from then on, and send false reports, which can also replace the daily totals of the last year |
-| read visited sites that are stored already | shut boxes out |
+| read visited sites that are stored already | shut boxes out, also by saying that one has moved to WireGuard |
 | get certificates in the name of boxes that prove who they are, or copy the key that signs them | pose as the control center, for up to 2 days after you got rid of them |
-| see the names and keys of your devices, or the names that you gave your boxes | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
+| see the names and keys of your devices, or the names that you gave your boxes, or put a key into the WireGuard network | take the orders that wait for a box, such as the hash of a new password for the proxy. They can hold one back, or hand it over up to 5 minutes later, and say that it was carried out |
 | get past your login | try up to 100 passwords a minute at the login page, and so keep you out of it meanwhile. The second factor still stands in their way |
 | use the database in any other way, or give orders to boxes that check signatures | give orders to boxes from before that, if they [allow orders](using.md#change-things-on-a-box), such as adding a user. Update those |
 
@@ -139,8 +146,9 @@ tunnel of yours, it cannot tell, so there is no limit per address.
 
 ## The four ways to get there
 
-You choose one when you add a box. It only changes the road. The certificates and what is sent stay
-the same, so even a broken tunnel does not let anybody in.
+You choose one when you add a box, for joining. After that, a box that can
+[moves to WireGuard](#a-box-moves-to-wireguard). The way only changes the road. The certificates and
+what is sent stay the same, so even a broken tunnel does not let anybody in.
 
 | Way | The road | Open on the control center | The box calls |
 | --- | --- | --- | --- |
@@ -165,6 +173,33 @@ For WireGuard and SSH, **Add box** first asks for the box's public key, and has 
 it. If you run the proxy without Docker, its own
 [guide](https://github.com/elpyxyz/socks4mybox/blob/main/docs/control-center.md#connect-a-box) says how
 it joins.
+
+### A box moves to WireGuard
+
+However a box joined, WireGuard becomes its only way as soon as that works:
+
+1. After joining, the box makes a WireGuard key and sends the public one. The control center gives it
+   a place in the network. Both messages are signed, so the gate can change neither.
+2. The box sets up its tunnel and reports through it.
+3. With the first report that arrives from the box's own place in the network, everything else is
+   closed to it: over any other way it gets status 403. Its page says **WireGuard**, and the logs say
+   **Only WireGuard**.
+
+Until step 3 nothing changes. So a box that cannot do this stays on the way it joined: an older
+version, one without Docker, or one behind a firewall that drops UDP. Boxes that you added with
+WireGuard have no other way either, from their first report on.
+
+**What has to be open:** UDP 51820, as for any WireGuard box, and `CONTROL_CENTER_HOST` has to be
+set. Once all your boxes show **WireGuard**, you can close port 7443 again with
+`BOXES_BIND=127.0.0.1`, until you add the next box over HTTPS.
+
+**If the tunnel of a box breaks for good,** choose **New code** and run its command on the box. That
+works over the way that you added the box with, so open that again first if you closed it. The box may
+then use that way until it moves again. You also need this if:
+
+- the address, the WireGuard port or the WireGuard key of the control center changed,
+- the box went back to a version that cannot do this,
+- or you [went back](server.md#go-back) to a database from before the box moved.
 
 ### HTTPS
 
@@ -365,7 +400,7 @@ docker compose logs proxy | grep "control center"
 | `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New code** |
 | `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
 | `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CONTROL_CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
-| `refused /v1/report with status 403` | the box was removed | add it again |
+| `refused /v1/report with status 403` | the box was removed, or it has [moved to WireGuard](#a-box-moves-to-wireguard) and calls another way | if it is still on the overview, **New code**. Otherwise add it again |
 | `certificate has expired` | the box was off for more than 30 days | **New code** |
 
 Then ask the control center, in its folder:

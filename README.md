@@ -65,6 +65,9 @@ You find it in **Settings**. Until it is on, the control center does not store w
    | **SSH** | the box gets out no other way | TCP 2222 |
    | **My own SSH tunnel** | you already keep one running | nothing more |
 
+   Whatever you pick, a box that can [moves to WireGuard](docs/connectivity.md#a-box-moves-to-wireguard)
+   after it has joined, and then uses nothing else. So keep UDP 51820 open.
+
 2. Run the command that it shows on the box, in the folder of the proxy. If the box has no proxy yet,
    the command installs it. If Docker needs `sudo` there, put `sudo` in front of
    `CONTROL_CENTER_HOST`.
