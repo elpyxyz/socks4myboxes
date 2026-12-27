@@ -317,9 +317,9 @@ class Api:
         connection = self._store.connection(box)
         if not details or not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
-        stored = bool(details["users"])
+        stored = bool(details["users"] or details["logs"])
         if not self._store.has_second_factor():
-            details = {"users": [], "days": [], "looks": [], "orders": []}
+            details = {"users": [], "days": [], "looks": [], "orders": [], "logs": []}
         connection["host"] = self._hosts[connection["way"]]
         if connection["way"] == "ssh":
             connection["key"] = fingerprint_of(connection["key"])

@@ -26,11 +26,12 @@ export function DeleteDialog({ whose, name, onDeleted, onClose }: Props) {
       onClose={onClose}
     >
       <p>
-        This deletes the names, visited sites and daily totals stored here. You cannot get them
-        back.
+        This deletes the names, visited sites and daily totals stored here, and all of the box logs
+        shown here, as they can name anybody. You cannot get them back.
       </p>
       <p className="text-text-muted">
-        A box keeps its own records, and what it reports from now on is stored again.
+        A box keeps its own records, and what it reports from now on is stored again. That includes
+        its latest logs.
       </p>
     </Dialog>
   );
@@ -61,7 +62,8 @@ export function Rules() {
   return (
     <>
       <p>
-        Visited sites are deleted after 30 days, and the daily totals of each user after a year.
+        Visited sites and logs of boxes are deleted after 30 days, and the daily totals of each user
+        after a year.
       </p>
       <p className="text-text-muted">
         New ones are only stored while your second factor is on. Removing a box deletes them too.

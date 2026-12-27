@@ -11,7 +11,7 @@
 | Page | What you see | What you can do |
 | --- | --- | --- |
 | **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | how it connects, its users, what you changed, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
+| **One box** | how it connects, its users, what you changed, the latest logs of the box, the last 30 days | add a user, change a password, remove a user, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
@@ -78,8 +78,14 @@ your second factor is on, and otherwise throws them away on arrival.
 
 - Visited sites are deleted after 30 days, and the daily totals of each user after a year.
 - What you changed from here is kept for a year.
+- **Latest logs of the box** on its page are up to 20 entries of the box's own log. Each report
+  replaces them. They can name users and sites, so they are stored and shown only while your second
+  factor is on, and deleted after 30 days. Looking at them is not noted, unlike looking at visited
+  sites. Boxes need [the version that sends them](https://github.com/elpyxyz/socks4mybox/pull/60),
+  and those that send only totals send none.
 - You can delete what is stored about one user, one box or all boxes at any time. The box keeps its
-  own records. What it reports after that is stored again, but not the older daily totals.
+  own records. What it reports after that is stored again, but not the older daily totals. Deleting
+  one user also deletes the box's latest logs, which come back with its next report.
 - The name of a refused login is stored only if the box has a user with that name, because it may
   be a password typed in the wrong field.
 - **The database is not encrypted.** Keep it on an encrypted disk, and encrypt backups of it.
@@ -108,5 +114,5 @@ on its line is cut, and **Expand** next to it shows all of it.
 - **You cannot delete entries here,** so whoever gets into the dashboard cannot hide what they did.
   They go after a year, or when there are more than 1000 of the same event.
 
-What the other containers write is not on this page. For that, run `docker compose logs` on the
-server.
+The latest logs of a box itself are [on its own page](#who-visited-what). What the other containers
+write is not on this page. For that, run `docker compose logs` on the server.

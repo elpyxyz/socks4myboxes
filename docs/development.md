@@ -74,6 +74,7 @@ Where things are:
 | `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
 | `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |
+| `src/components/LogTable.tsx` | logs in that table, those of the control center and those of a box |
 | `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so code

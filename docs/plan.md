@@ -232,6 +232,9 @@ of this was the proposal for handling it, and is built this way:
   with the site's name and port, the user's own address, the time and the traffic. The box's
   settings are not kept, as nothing shows them yet. Open connections are shown but not kept as
   history. The proxy does not see the pages inside an HTTPS site.
+- **The latest logs of a box.** Up to 20 entries of its own log, which can name users and sites.
+  Each report replaces them, and the same rules hold: only with the second factor on, for at most
+  30 days, and gone when you delete details.
 - **How a box connects.** Its page shows the way it comes, the address it last reported from, its key
   and until when its certificate is valid. This is kept with the second factor off, too.
 - **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
