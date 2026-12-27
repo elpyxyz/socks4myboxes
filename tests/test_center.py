@@ -141,7 +141,10 @@ class CenterTest(CenterCase):
     async def test_wrong_passwords_run_out_for_that_visitor_only(self):
         for _ in range(10):
             self.assertEqual((await self.call("login", {"password": "x"}))[0], 403)
-        self.assertEqual((await self.call("login", {"password": PASSWORD}))[0], 429)
+        with self.assertLogs("center.login", "WARNING") as logged:
+            self.assertEqual((await self.call("login", {"password": PASSWORD}))[0], 429)
+        self.assertIn("taking none from 10.0.0.2", logged.output[0])
+        self.assertNotIn(PASSWORD, logged.output[0])
         status, _ = await self.call("login", {"password": PASSWORD}, visitor="10.0.0.3")
         self.assertEqual(status, 200)
 

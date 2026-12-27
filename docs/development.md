@@ -77,6 +77,7 @@ Where things are:
 | `center/orders.py`, `center/commands.py` | what a box can be told to do: changes to its users, and commands that it runs as root |
 | `center/copies.py` | deletes details from the copies of the database that updates keep |
 | `center/logs.py` | the logs that the dashboard shows: what goes in, and what must not |
+| `center/sparing.py` | warnings that others can cause as often as they like, which a container writes once an hour |
 | `deploy/` | the scripts that install, update, start and stop it |
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |

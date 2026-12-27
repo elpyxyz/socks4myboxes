@@ -155,10 +155,12 @@ on its line is cut, and **Expand** next to it shows all of it.
 | | box added, joined, restarted, back or removed, new join code, certificate renewed |
 | | box has [only WireGuard](connectivity.md#a-box-moves-to-wireguard) from now on |
 | | change requested or made on a box, command or stop sent to a box, WireGuard device added or removed, control center started |
-| Warning | wrong password, wrong code, second factor off, join code refused, box silent, change failed |
+| Warning | wrong password, wrong code, second factor off, join code refused, box refused, box silent, change failed |
 | Error | something failed in the server itself, in the containers `api` or `records` |
 
 - **A box is silent** once it has not reported for 3 minutes.
+- **A box is refused** if it does come through, but what it sends cannot be used. The entry says why. It
+  is there at most once an hour for the same reason.
 - **The same again** within 10 minutes is one entry that says how often it happened. Of refused join
   codes, at most one in 5 seconds is counted.
 - **No user names, visited sites or passwords** are in there, so the logs also work without a

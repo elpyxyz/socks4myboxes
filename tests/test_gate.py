@@ -441,10 +441,12 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.join(self.box)
         held = [await self.connect(self.box) for _ in range(3)]
         await asyncio.sleep(0.2)
-        reader, writer = await self.connect(self.box)
-        async with asyncio.timeout(1):
-            with contextlib.suppress(ConnectionError):  # it is cut off
-                self.assertEqual(await reader.read(), b"")
+        with self.assertLogs("center.gate", "WARNING") as logged:
+            reader, writer = await self.connect(self.box)
+            async with asyncio.timeout(1):
+                with contextlib.suppress(ConnectionError):  # it is cut off
+                    self.assertEqual(await reader.read(), b"")
+        self.assertIn("box 1 has too many connections", logged.output[0])
         for _, each in [*held, (reader, writer)]:
             each.close()
         await asyncio.sleep(0.2)
@@ -520,9 +522,11 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             _, known = await self.connect(self.box)
             await asyncio.sleep(0.1)
             held = [(await silent())[1] for _ in range(2)]
-            reader, turned_away = await silent()
-            async with asyncio.timeout(3):
-                self.assertEqual(await reader.read(), b"")
+            with self.assertLogs("center.gate", "WARNING") as logged:
+                reader, turned_away = await silent()
+                async with asyncio.timeout(3):
+                    self.assertEqual(await reader.read(), b"")
+            self.assertIn("too many connections at once from 192.0.2.7", logged.output[0])
             with mock.patch("center.gate.seen_address", lambda _: "192.0.2.8"):
                 self.assertEqual((await self.ask("ca"))[0], 200)
             # Those whose address nobody can tell are not counted as one.
@@ -579,13 +583,21 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     async def test_certificates_from_elsewhere_and_expired_ones_are_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             self.box.keep(Authority(folder, ADDRESSES).sign_box(self.box.request, 1, 1))
-        with self.assertRaises((ssl.SSLError, ConnectionError, IndexError)):
+        with (
+            self.assertLogs("center.gate", "WARNING") as logged,
+            self.assertRaises((ssl.SSLError, ConnectionError, IndexError)),
+        ):
             await self.report(self.box)
+        self.assertIn("refused a certificate from", logged.output[0])
         with mock.patch.object(authority, "BOX_DAYS", 0):
             await self.join(self.box)
         await asyncio.sleep(1.1)
-        with self.assertRaises((ssl.SSLError, ConnectionError, IndexError)):
+        with (
+            self.assertLogs("center.gate", "WARNING") as logged,
+            self.assertRaises((ssl.SSLError, ConnectionError, IndexError)),
+        ):
             await self.report(self.box)
+        self.assertIn("certificate has expired", logged.output[0])
 
     async def test_a_box_cannot_pose_as_the_control_center(self):
         await self.join(self.box)

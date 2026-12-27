@@ -26,12 +26,13 @@ from .authority import AuthorityClient
 from .boxes import check_move, check_report, hash_secret, proves
 from .certificates import check_request, fingerprint
 from .commands import check_results
-from .details import check_details, clean
+from .details import check_details, clean, count_left_out
 from .inside import ask, serve
 from .logs import INFO, WARNING
 from .network import Network
 from .orders import check_done
 from .signing import Signer
+from .sparing import Sparing
 from .store import Store, Taken
 from .web import MAX_BODY, HTTPError, number, read_json, refusing, text
 
@@ -39,7 +40,7 @@ log = logging.getLogger(__name__)
 
 # Of a box.
 MAX_REPORT = 16 * 1024 * 1024
-# At most one refused join code in this time gets into the log of the dashboard.
+# At most one refused join code in this time gets into the logs.
 REFUSAL_SECONDS = 5
 
 
@@ -59,6 +60,7 @@ class Records:
         self._gate_port = gate_port
         self._signer = Signer(authority)
         self._next_refusal = 0.0
+        self._sparing = Sparing(log)
         self._server: asyncio.Server | None = None
 
     async def start(self, path: str) -> None:
@@ -99,6 +101,15 @@ class Records:
                 return await self._join(data), None
 
         box = number(data, "box")
+        try:
+            return await self._answer_box(path, box, data, report), None
+        except HTTPError as error:
+            # The gate asks that before each of the others, which say the same.
+            if path != "/box":
+                self._record_refused_box(box, error)
+            raise
+
+    async def _answer_box(self, path: str, box: int, data: dict, report: bytes) -> dict:
         if not self._store.may_come_in(box, number(data, "certificate")):
             raise HTTPError(HTTPStatus.FORBIDDEN, "This box has been removed.")
         host, only_tunnel = self._store.way_of(box)
@@ -112,17 +123,17 @@ class Records:
             )
         match path:
             case "/box":
-                return {}, None
+                return {}
             case "/report":
                 self._save_report(box, data, read_json(report))
                 if in_tunnel and not only_tunnel:
                     self._close_other_ways(box)
-                return {}, None
+                return {}
             case "/orders":
                 orders = self._store.orders.take(box, time.time(), in_tunnel)
-                return {"orders": orders}, None
+                return {"orders": orders}
             case "/wireguard":
-                return await self._move_to_tunnel(box, data), None
+                return await self._move_to_tunnel(box, data)
             case "/renew":
                 # The gate says which box this is. So the authority checks that the box
                 # itself has signed the request, with the key of its last certificate.
@@ -134,7 +145,7 @@ class Records:
                 )
                 log.info("box %d has a new certificate", box)
                 self._record(box, "Certificate renewed", "has a new certificate")
-                return {"certificate": certificate}, None
+                return {"certificate": certificate}
         raise HTTPError(HTTPStatus.NOT_FOUND, "No such question.")
 
     async def _move_to_tunnel(self, box: int, data: dict) -> dict:
@@ -176,7 +187,6 @@ class Records:
         if code_hash and proves(text(data, "proof"), code_hash, request):
             box = self._store.box_to_join(*said)
         if not box:
-            log.warning("refused a join code")
             self._record_refusal()
             raise HTTPError(
                 HTTPStatus.FORBIDDEN,
@@ -200,8 +210,18 @@ class Records:
         if time.monotonic() < self._next_refusal:
             return
         self._next_refusal = time.monotonic() + REFUSAL_SECONDS
+        log.warning("refused a join code")
         text = "Something tried to join with a code that is wrong, used or too old."
         self._store.logs.record(WARNING, "Join code refused", text, time.time())
+
+    def _record_refused_box(self, box: int, why: HTTPError) -> None:
+        """It asks again every few minutes, also long after it was removed. The log of the
+        dashboard has only what is up to a box that is still there."""
+        said = self._sparing.warning((box, str(why)), "refused box %d: %s", box, why)
+        ours = why.status == HTTPStatus.SERVICE_UNAVAILABLE
+        if said and not ours and self._store.connection(box):
+            text = f"What “{self._store.name_of(box)}” sent was refused: {why}"
+            self._store.logs.record(WARNING, "Box refused", text, time.time())
 
     def _record(self, box: int, event: str, what: str) -> None:
         text = f"“{self._store.name_of(box)}” {what}."
@@ -212,6 +232,13 @@ class Records:
         with refusing():
             report = check_report(sent)
         details = check_details(sent)
+        if details and (left_out := count_left_out(sent, details)):
+            self._sparing.warning(
+                ("left out", box),
+                "left out %d entries in a report of box %d: wrong, too old or too many",
+                left_out,
+                box,
+            )
         done, results = check_done(sent), check_results(sent)
         with self._store.transaction():
             self._store.save_report(box, time.time(), report, details)
