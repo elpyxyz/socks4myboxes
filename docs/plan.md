@@ -216,7 +216,8 @@ Whoever takes over the control center must not be able to take over the boxes:
 - **No passwords in the control center.** It hashes a new one at once, in the form that the box
   stores, and deletes the hash once the box has it.
 - **Logs.** The box's page shows the last changes and what came of them, and the box writes the
-  same to its own log.
+  same to its own log. The [logs](using.md#logs) of the control center list the changes too, without
+  the names of users.
 
 **What stays a risk:** whoever takes over the control center with its API, and not only the gate,
 could add a user for themselves on the boxes that allow orders, and use their proxies.
@@ -241,7 +242,7 @@ of this was the proposal for handling it, and is built this way:
   sends the name of a refused login only if one of its users has it. The control center checks
   this again and otherwise stores "unknown name", because older boxes still send it.
 - **Where.** In the control center's database, readable only by its own system user, and not by the
-  gate. None of it goes into the logs. It is not encrypted by itself, so the disk and backups should
+  gate. None of it goes into the logs, neither those on the **Logs** page nor those of the containers. It is not encrypted by itself, so the disk and backups should
   be. That is up to you on the server.
 - **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
   Visited sites are on a page of their own, for one user at a time, and every look at it is

@@ -61,6 +61,7 @@ Where things are:
 | | |
 | --- | --- |
 | `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
+| `center/logs.py` | what goes into the logs that the dashboard shows, and what must not |
 | `deploy/` | the scripts that install, start and stop it |
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
@@ -71,6 +72,7 @@ Where things are:
 | `src/users/` | a user of a box, and the dialogs that change one |
 | `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
+| `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |
 | `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so code

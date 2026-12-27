@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./table.css";
 
 /* Every color, text size and corner has the name it has in Subframe, so that code
    exported from there works here. Sizes are in rem: 16 pixels there are 1 rem here. */

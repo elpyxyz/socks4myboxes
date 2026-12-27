@@ -22,8 +22,9 @@ from .boxes import (
     new_secret,
     secret_for,
 )
+from .logs import INFO, WARNING
 from .network import Network
-from .orders import ACTIONS, check_password, check_user
+from .orders import ACTIONS, IN_WORDS, check_password, check_user
 from .passwords import check_new_password, hash_password, matches
 from .signing import Signer
 from .ssh import Ssh
@@ -41,7 +42,14 @@ WRONG_PASSWORDS_IN_TOTAL = 100
 # Only somebody who knows the password can try codes, so few are enough for all together.
 WRONG_CODES = 5
 WRONG_CODES_SECONDS = 15 * 60
-VISITS_AT_ONCE = (20, 50, 100)
+ENTRIES_AT_ONCE = (20, 50, 100)
+
+_OVER = {
+    "https": "over HTTPS",
+    "wireguard": "over WireGuard",
+    "ssh": "over SSH",
+    "tunnel": "over your SSH tunnel",
+}
 
 
 class Api:
@@ -108,27 +116,41 @@ class Api:
                 return self._state(), None
             case "POST", "/api/logout":
                 self._sessions.pop(session, None)
+                self._record("Logged out", f"From {_visitor(headers)}.")
                 return {}, _cookie("", 0, headers)
             case "POST", "/api/password":
                 await self._change_password(data, headers, session)
             case "POST", "/api/second-factor/new":
                 return await self._offer_second_factor(data, headers, session), None
             case "POST", "/api/second-factor/on":
-                self._turn_on_second_factor(data, session)
+                self._turn_on_second_factor(data, headers, session)
             case "POST", "/api/second-factor/off":
-                self._check_code(text(data, "code"))
+                self._check_code(text(data, "code"), headers)
                 self._store.save_second_factor("", 0)
                 self._keep(session)
                 log.info("second factor turned off")
+                self._record(
+                    "Second factor off",
+                    f"By {_visitor(headers)}. The password is enough to log in now, and "
+                    "names and visited sites are neither stored nor shown.",
+                    WARNING,
+                )
             case "POST", "/api/boxes/add":
                 return self._add_box(data), None
             case "POST", "/api/boxes/code":
                 return self._replace_code(number(data, "id")), None
             case "POST", "/api/boxes/remove":
                 box = number(data, "id")
+                name = self._store.name_of(box)
                 self._store.remove_box(box)
                 self.let_in()
                 log.info("removed box %d", box)
+                self._record(
+                    "Box removed",
+                    f"“{name}”, with everything that was stored about it.",
+                )
+            case "POST", "/api/logs":
+                return self._store.logs(*_page(data)), None
             case "POST", "/api/details":
                 return self._details(number(data, "box")), None
             case "POST", "/api/details/visits":
@@ -146,6 +168,10 @@ class Api:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return {}, None
 
+    def _record(self, event: str, what: str, severity: str = INFO) -> None:
+        """In the log of the dashboard. See logs.py for what must not be in there."""
+        self._store.record(severity, event, what, time.time())
+
     def _takes(self) -> tuple[str, str]:
         """What a login takes: the password's hash, and the second factor's secret."""
         return self._store.password(), self._store.second_factor()[0]
@@ -160,7 +186,7 @@ class Api:
         if self._store.has_second_factor():
             if "code" not in data:
                 return ""
-            self._check_code(text(data, "code"))
+            self._check_code(text(data, "code"), headers)
         now, takes = time.time(), self._takes()
         self._sessions = {
             token: (ends, took)
@@ -174,17 +200,20 @@ class Api:
         }
         token = new_secret()
         self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
+        self._record("Logged in", f"From {_visitor(headers)}.")
         return token
 
-    def _check_code(self, code: str) -> None:
+    def _check_code(self, code: str, headers: dict[str, str]) -> None:
         """Use up a code of the second factor, or raise HTTPError."""
         secret, used = self._store.second_factor()
         if not secret:
             raise HTTPError(HTTPStatus.CONFLICT, "There is no second factor.")
-        step = self._step_of(secret, code, used)
+        step = self._step_of(secret, code, used, headers)
         self._store.save_second_factor(secret, step)
 
-    def _step_of(self, secret: str, code: str, used: int) -> int:
+    def _step_of(
+        self, secret: str, code: str, used: int, headers: dict[str, str]
+    ) -> int:
         if self._wrong_codes.blocked(""):
             raise HTTPError(
                 HTTPStatus.TOO_MANY_REQUESTS,
@@ -194,6 +223,12 @@ class Api:
         if step is None:
             log.warning("wrong code, after the right password")
             self._wrong_codes.failed("")
+            self._record(
+                "Wrong code",
+                f"From {_visitor(headers)}, who knows the password. If that was not "
+                "you, change the password.",
+                WARNING,
+            )
             raise HTTPError(
                 HTTPStatus.FORBIDDEN,
                 "That code is not right, or was used already. Wait for the next one.",
@@ -210,20 +245,23 @@ class Api:
         secret = self._offered[session] = second_factor.new_secret()
         return {"secret": secret, "qr": qr.squares(second_factor.link(secret))}
 
-    def _turn_on_second_factor(self, data: dict, session: str) -> None:
+    def _turn_on_second_factor(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> None:
         """Only with a code, which shows that the app has the secret."""
         secret = self._offered.get(session)
         if not secret or self._store.has_second_factor():
             raise HTTPError(HTTPStatus.CONFLICT, "Start again with Set up.")
-        step = self._step_of(secret, text(data, "code"), 0)
+        step = self._step_of(secret, text(data, "code"), 0, headers)
         self._store.save_second_factor(secret, step)
         del self._offered[session]
         self._keep(session)
         log.info("second factor turned on")
+        self._record("Second factor on", f"By {_visitor(headers)}.")
 
     async def _check_password(self, password: str, headers: dict[str, str]) -> None:
         """Raise HTTPError unless it is the right one."""
-        visitor = network(headers.get("x-real-ip", ""))
+        visitor = _visitor(headers)
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
             if self._wrong.blocked(visitor) or self._wrong_in_total.blocked(""):
@@ -242,6 +280,7 @@ class Api:
                 log.warning("wrong password from %s", visitor)
                 self._wrong.failed(visitor)
                 self._wrong_in_total.failed("")
+                self._record("Wrong password", f"From {visitor}.", WARNING)
                 raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
 
     async def _change_password(
@@ -256,6 +295,9 @@ class Api:
         self._store.save_password(hashed)
         self._keep(session)
         log.info("password changed")
+        self._record(
+            "Password changed", f"By {_visitor(headers)}. Others are logged out."
+        )
 
     def _state(self) -> dict:
         return {
@@ -263,6 +305,7 @@ class Api:
             "started": self._started,
             "second_factor": self._store.has_second_factor(),
             "boxes": self._store.boxes(),
+            "last_log": self._store.last_log(),
         }
 
     def _details(self, box: int) -> dict:
@@ -285,12 +328,12 @@ class Api:
                 "Turn on the second factor in Settings first. Visited sites are not "
                 "shown without it.",
             )
-        box, before = number(data, "box"), number(data, "before")
-        most = number(data, "most")
-        if most not in VISITS_AT_ONCE:
-            raise HTTPError(HTTPStatus.BAD_REQUEST, "Choose 20, 50 or 100 entries.")
-        answer = self._store.visits(box, text(data, "user"), time.time(), before, most)
+        box = number(data, "box")
+        answer = self._store.visits(box, text(data, "user"), time.time(), *_page(data))
         log.info("visited sites of one user of box %d were looked at", box)
+        self._record(
+            "Visited sites opened", f"Of one user of “{self._store.name_of(box)}”."
+        )
         return answer
 
     async def _give_order(self, data: dict) -> int:
@@ -332,6 +375,9 @@ class Api:
             values |= {"signed": signed}
             order = self._store.give_order(box, time.time(), action, user, values)
         log.info("order %d for box %d: %s", order, box, action)
+        self._record(
+            "Change requested", f"“{self._store.name_of(box)}”: {IN_WORDS[action]}."
+        )
         return order
 
     def _delete_details(self, data: dict) -> None:
@@ -342,11 +388,14 @@ class Api:
             raise HTTPError(HTTPStatus.BAD_REQUEST, "Say which box the user is on.")
         self._store.delete_details(time.time(), box, user)
         whose = "all" if user is None else "one user's"
+        whom = "all users" if user is None else "one user"
         log.info(
             "deleted %s details of %s",
             whose,
             "all boxes" if box is None else f"box {box}",
         )
+        where = "all boxes" if box is None else f"“{self._store.name_of(box)}”"
+        self._record("Details deleted", f"Those of {whom} on {where}.")
 
     def _add_box(self, data: dict) -> dict:
         way = text(data, "way")
@@ -359,6 +408,7 @@ class Api:
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
+        self._record("Box added", f"“{name}”, which connects {_OVER[way]}.")
         self.let_in()
         return self._invitation(box)
 
@@ -368,6 +418,7 @@ class Api:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         self._check_ready(connection["way"])  # or the old code would stop for nothing
         log.info("new join code for box %d", box)
+        self._record("New join code", f"For “{self._store.name_of(box)}”.")
         return self._invitation(box)
 
     def let_in(self) -> None:
@@ -406,6 +457,18 @@ class Api:
         if way == "ssh":
             answer["ssh"] = self._ssh.way_in()
         return answer
+
+
+def _visitor(headers: dict[str, str]) -> str:
+    return network(headers.get("x-real-ip", ""))
+
+
+def _page(data: dict) -> tuple[int, int]:
+    """The number of the last entry that the browser has, or 0, and how many it wants."""
+    before, most = number(data, "before"), number(data, "most")
+    if most not in ENTRIES_AT_ONCE:
+        raise HTTPError(HTTPStatus.BAD_REQUEST, "Choose 20, 50 or 100 entries.")
+    return before, most
 
 
 def _read_cookie(headers: dict[str, str]) -> str:

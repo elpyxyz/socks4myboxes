@@ -12,6 +12,7 @@ import { Button, ButtonLink } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Line } from "../components/Line";
 import { Page } from "../components/Page";
+import { Pager } from "../components/Pager";
 import { useToast } from "../components/useToast";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
@@ -24,9 +25,6 @@ interface Props {
   box: Box;
   user: string;
 }
-
-/** How many visits a page can have. The server takes no others. */
-const SIZES = [20, 50, 100];
 
 /** What one user of a box visited. Asked for once and not every second, as the server writes
     down every look. */
@@ -137,42 +135,16 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
               );
             })}
           </ul>
-          {total > 0 && (
-            <nav aria-label="Pages" className="flex flex-wrap items-center gap-x-4 gap-y-3">
-              <p className="grow text-text-muted" aria-live="polite">
-                {visits.length > 0 && `${skipped + 1} to ${skipped + visits.length} of `}
-                {total}
-              </p>
-              <label className="flex items-center gap-2 text-text-muted">
-                Per page
-                <select
-                  className="min-h-9 touch:min-h-11 rounded-new-control border border-border bg-surface-2 px-2 text-text"
-                  value={size}
-                  onChange={(event) => show(Number(event.target.value), [0])}
-                >
-                  {SIZES.map((each) => (
-                    <option key={each}>{each}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex gap-2">
-                <Button
-                  look="smallQuiet"
-                  busy={busy || starts.length === 1}
-                  onClick={() => starts.length > 1 && show(size, starts.slice(0, -1))}
-                >
-                  Newer
-                </Button>
-                <Button
-                  look="smallQuiet"
-                  busy={busy || !more}
-                  onClick={() => more && show(size, [...starts, visits.at(-1)!.number])}
-                >
-                  Older
-                </Button>
-              </div>
-            </nav>
-          )}
+          <Pager
+            shown={visits.length}
+            skipped={skipped}
+            total={total}
+            size={size}
+            busy={busy}
+            onSize={(size) => show(size, [0])}
+            onNewer={starts.length > 1 && (() => show(size, starts.slice(0, -1)))}
+            onOlder={more && (() => show(size, [...starts, visits.at(-1)!.number]))}
+          />
         </Card>
       </Tray>
     </Page>

@@ -6,11 +6,15 @@ export type IconName =
   | "copy"
   | "dashboard"
   | "days"
+  | "error"
+  | "info"
   | "leave"
   | "lock"
+  | "logs"
   | "settings"
   | "total"
-  | "users";
+  | "users"
+  | "warning";
 
 export function Icon({ name, className = "size-5" }: { name: IconName; className?: string }) {
   return (

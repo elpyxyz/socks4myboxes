@@ -18,6 +18,14 @@ _MOST_DONE = 20
 
 ACTIONS = ("disconnect", "add_user", "change_password", "remove_user")
 
+# For the log of the dashboard, which names no users.
+IN_WORDS = {
+    "disconnect": "end a connection",
+    "add_user": "add a user",
+    "change_password": "change the password of a user",
+    "remove_user": "remove a user",
+}
+
 _LONGEST_LOGIN = 255
 _LONGEST_REASON = 200
 

@@ -31,6 +31,10 @@ export function clock(time: number, now: number): string {
     : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** The date and the time, to the second. */
+export const moment = (time: number) =>
+  new Date(time * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" });
+
 export const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export const withoutPort = (address: string) =>

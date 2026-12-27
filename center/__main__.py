@@ -27,6 +27,7 @@ from .api import Api
 from .authority import Authority, AuthorityClient
 from .boxes import check_key, check_name
 from .gate import Gate
+from .logs import INFO, WARNING, LogHandler
 from .network import PORT, Network
 from .passwords import check_new_password, hash_password
 from .records import Records, RecordsClient
@@ -76,9 +77,14 @@ async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     logging.info("ready")
     if not store.password():
         logging.warning("nobody can log in until you set a password; see README.md")
-    cleaning = asyncio.create_task(delete_old(store))
+    store.record(INFO, "Control center started", "It is ready.", time.time())
+    tasks = [
+        asyncio.create_task(delete_old(store)),
+        asyncio.create_task(watch_boxes(store)),
+    ]
     await stopped()
-    cleaning.cancel()
+    for task in tasks:
+        task.cancel()
     api.close()
 
 
@@ -90,6 +96,17 @@ async def delete_old(store: Store) -> None:
         except sqlite3.Error as error:
             logging.error("cannot delete old details: %s", error)
         await asyncio.sleep(60 * 60)
+
+
+async def watch_boxes(store: Store) -> None:
+    """Every half a minute, for the log."""
+    started = time.time()
+    while True:
+        await asyncio.sleep(30)
+        try:
+            store.note_quiet_boxes(time.time(), started)
+        except sqlite3.Error as error:
+            logging.error("cannot look for silent boxes: %s", error)
 
 
 async def serve_records(store: Store) -> None:
@@ -126,6 +143,9 @@ def set_password(store: Store) -> None:
     if getpass.getpass("Again: ") != password:
         raise ValueError("The two passwords are not the same.")
     store.save_password(hash_password(password))
+    store.record(
+        INFO, "Password changed", "On the server. All are logged out.", time.time()
+    )
     print("Password set. All browsers are logged out.")
 
 
@@ -137,6 +157,8 @@ def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
         raise ValueError("The WireGuard network has not started yet. See its log.")
     way_in = wireguard.way_in(store.add_device(name, key))
     wireguard.save_peers(store.peers())
+    text = f"“{name}” may open the dashboard over WireGuard."
+    store.record(INFO, "Device added", text, time.time())
     print(f"""Add this to the tunnel on {name}, below its PrivateKey:
 
 Address = {way_in["address"]}/32
@@ -153,6 +175,7 @@ def remove_device(store: Store, wireguard: Network, name: str) -> None:
     if not store.remove_device(name):
         raise ValueError(f"There is no device “{name}”.")
     wireguard.save_peers(store.peers())
+    store.record(INFO, "Device removed", f"“{name}”.", time.time())
     print(f"Removed {name}.")
 
 
@@ -183,13 +206,17 @@ def main() -> None:
     try:
         match sys.argv[1:]:
             case []:
+                logging.getLogger().addHandler(LogHandler(store))
                 asyncio.run(serve(store, wireguard, ssh))
             case ["records"]:
+                logging.getLogger().addHandler(LogHandler(store))
                 asyncio.run(serve_records(store))
             case ["password"]:
                 set_password(store)
             case ["second-factor", "off"]:
                 store.save_second_factor("", 0)
+                text = "On the server. The password is enough to log in now."
+                store.record(WARNING, "Second factor off", text, time.time())
                 print("Turned off. The password is enough now. Log in again.")
             case ["devices"]:
                 list_devices(store, wireguard)

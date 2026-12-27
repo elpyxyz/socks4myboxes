@@ -117,6 +117,18 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.password(), "PASSWORD-HASH")
         self.assertEqual(self.store.second_factor(), ("SECOND-FACTOR-SECRET", 0))
 
+    async def test_joining_is_logged_and_a_flood_of_wrong_codes_is_cheap(self):
+        for _ in range(5):
+            self.assertEqual(
+                await self.refused(self.records.join("box-9", self.request, "x")), 403
+            )
+        entries = self.store.logs(0, 20)["entries"]
+        self.assertEqual(
+            [(entry["event"], entry["count"]) for entry in entries],
+            [("Join code refused", 1), ("Box joined", 1)],
+        )
+        self.assertIn("“home”", entries[1]["text"])
+
     async def test_nonsense_is_refused(self):
         box, number = self.home
         for arguments in (

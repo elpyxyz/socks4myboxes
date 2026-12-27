@@ -9,6 +9,7 @@ import { Icon, type IconName } from "./Icon";
 /** The pages, by the part of their address after "#". */
 const PAGES: { hash: string; title: string; icon: IconName }[] = [
   { hash: "", title: "Overview", icon: "total" },
+  { hash: "logs", title: "Logs", icon: "logs" },
   { hash: "settings", title: "Settings", icon: "settings" },
 ];
 /** Used less, so on a phone it is not a tab but stays in the header. */

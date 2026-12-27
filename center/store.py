@@ -14,11 +14,16 @@ from .details import (
     day_before,
     day_of,
 )
+from .logs import INFO, LOGS_DAYS, MOST_LOGS, ONE_ENTRY_SECONDS, WARNING
 from .network import BOXES, DEVICES
-from .orders import MOST_ORDERS, ORDER_SECONDS, state_of
+from .orders import IN_WORDS, MOST_ORDERS, ORDER_SECONDS, state_of
 
 # How long you can go on looking at one user's visited sites before it counts as another look.
 ONE_LOOK_SECONDS = 10 * 60
+
+# Boxes report every minute, so this is a few reports that did not come. As in
+# src/boxes/status.ts.
+QUIET_SECONDS = 180
 
 # Each entry brings the database from one version to the next.
 _VERSIONS = (
@@ -101,6 +106,17 @@ _VERSIONS = (
     ) STRICT""",
         "CREATE INDEX orders_of_box ON orders (box, id)",
     ),
+    (
+        # See logs.py. The time is that of the first, if the same happened several times.
+        """CREATE TABLE logs (
+        number INTEGER PRIMARY KEY,
+        time REAL NOT NULL, severity TEXT NOT NULL, event TEXT NOT NULL,
+        text TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1
+    ) STRICT""",
+        "CREATE INDEX logs_of_event ON logs (event, number)",
+        # Whether the log says that it stopped reporting.
+        "ALTER TABLE boxes ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0",
+    ),
 )
 
 
@@ -151,6 +167,43 @@ class Store:
     def _save_setting(self, name: str, value: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, value))
 
+    def record(self, severity: str, event: str, text: str, now: float) -> None:
+        """Add an entry to the log of the dashboard. See logs.py for what belongs there."""
+        with self._transaction() as db:
+            _record(db, severity, event, text, now)
+
+    def logs(self, before: int, most: int) -> dict:
+        """Latest first. ``before`` is the number of the last one you have, or 0."""
+        (total,) = self._db.execute("SELECT count(*) FROM logs").fetchone()
+        entries = self._db.execute(
+            "SELECT number, time, severity, event, text, count FROM logs "
+            "WHERE number < ? ORDER BY number DESC LIMIT ?",
+            (before or 2**62, most + 1),
+        ).fetchall()
+        return {
+            "entries": _rows(entries[:most]),
+            "more": len(entries) > most,
+            "total": total,
+        }
+
+    def last_log(self) -> int:
+        """The number of the latest entry, or 0."""
+        return self._db.execute("SELECT max(number) FROM logs").fetchone()[0] or 0
+
+    def note_quiet_boxes(self, now: float, since: float) -> None:
+        """Log which boxes have stopped reporting. ``since`` is when they could start to."""
+        late = now - QUIET_SECONDS
+        if since > late:
+            return
+        with self._transaction() as db:
+            rows = db.execute(
+                "UPDATE boxes SET quiet = 1 WHERE quiet = 0 AND seen < ? RETURNING name",
+                (late,),
+            ).fetchall()
+            for (name,) in rows:
+                text = f"No report from “{name}” for {QUIET_SECONDS // 60} minutes."
+                _record(db, WARNING, "Box silent", text, now)
+
     def password(self) -> str:
         """The hash, or "" if none is set yet."""
         return self._setting("password")
@@ -188,6 +241,11 @@ class Store:
             | {"joined": bool(row["joined"]), "report": json.loads(row["report"])}
             for row in rows
         ]
+
+    def name_of(self, box: int) -> str:
+        """Or how to call it once it is gone."""
+        row = self._db.execute("SELECT name FROM boxes WHERE id = ?", (box,)).fetchone()
+        return row["name"] if row else f"box {box}"
 
     def add_box(self, name: str, way: str, key: str, now: float) -> int:
         """Return its number. It has no join code yet: see ``replace_code``.
@@ -347,8 +405,9 @@ class Store:
     ) -> None:
         """Without a second factor for the login, the details are thrown away."""
         with self._transaction() as db:
+            _record_changes(db, box, now, report)
             row = db.execute(
-                "UPDATE boxes SET seen = ?, report = ?, connections = '[]' "
+                "UPDATE boxes SET seen = ?, report = ?, connections = '[]', quiet = 0 "
                 "WHERE id = ? RETURNING cleared",
                 (now, json.dumps(report), box),
             ).fetchone()
@@ -490,12 +549,26 @@ class Store:
             for row in rows
         ]
 
-    def finish_orders(self, box: int, done: list[tuple[int, str]]) -> None:
-        self._db.executemany(
-            "UPDATE orders SET status = iif(? = '', 'done', 'failed'), error = ? "
-            "WHERE id = ? AND box = ? AND status = 'sent'",
-            [(error, error, number, box) for number, error in done],
-        )
+    def finish_orders(self, box: int, done: list[tuple[int, str]], now: float) -> None:
+        if not done:
+            return
+        with self._transaction() as db:
+            for number, error in done:
+                row = db.execute(
+                    "UPDATE orders SET status = iif(?1 = '', 'done', 'failed'), error = ?1 "
+                    "WHERE id = ?2 AND box = ?3 AND status = 'sent' "
+                    "RETURNING action, (SELECT name FROM boxes WHERE id = ?3) AS name",
+                    (error, number, box),
+                ).fetchone()
+                if not row:
+                    continue
+                what = f"“{row['name']}”: {IN_WORDS[row['action']]}."
+                if error:
+                    # Not the reason, which can have the name of the user.
+                    what += " The page of the box says why it did not."
+                    _record(db, WARNING, "Change failed", what, now)
+                else:
+                    _record(db, INFO, "Change made", what, now)
 
     def _forget_missed_orders(self, now: float) -> None:
         """The values of those that the box never asked for."""
@@ -588,6 +661,52 @@ class Store:
                     f"DELETE FROM {table} WHERE time < ?",
                     (now - TOTALS_DAYS * 24 * 60 * 60,),
                 )
+            db.execute(
+                "DELETE FROM logs WHERE time < ?", (now - LOGS_DAYS * 24 * 60 * 60,)
+            )
+
+
+def _record(
+    db: sqlite3.Connection, severity: str, event: str, text: str, now: float
+) -> None:
+    """Within a transaction."""
+    last = db.execute(
+        "SELECT number, text, time FROM logs WHERE event = ? "
+        "ORDER BY number DESC LIMIT 1",
+        (event,),
+    ).fetchone()
+    if last and last["text"] == text and last["time"] > now - ONE_ENTRY_SECONDS:
+        db.execute(
+            "UPDATE logs SET count = count + 1 WHERE number = ?", (last["number"],)
+        )
+        return
+    db.execute(
+        "INSERT INTO logs (time, severity, event, text) VALUES (?, ?, ?, ?)",
+        (now, severity, event, text),
+    )
+    db.execute(
+        "DELETE FROM logs WHERE event = ?1 AND number <= ("
+        "SELECT number FROM logs WHERE event = ?1 "
+        "ORDER BY number DESC LIMIT 1 OFFSET ?2)",
+        (event, MOST_LOGS),
+    )
+
+
+def _record_changes(db: sqlite3.Connection, box: int, now: float, report: dict) -> None:
+    """Log what is new in a report, before it is stored."""
+    row = db.execute(
+        "SELECT name, quiet, report FROM boxes WHERE id = ?", (box,)
+    ).fetchone()
+    if not row:
+        return
+    if row["quiet"]:
+        _record(db, INFO, "Box is back", f"“{row['name']}” reports again.", now)
+    before = json.loads(row["report"])
+    if before and before["started"] != report["started"]:
+        text = f"The proxy on “{row['name']}” started again"
+        if before["version"] != report["version"]:
+            text += f", with version {report['version']} instead of {before['version']}"
+        _record(db, INFO, "Box restarted", f"{text}.", now)
 
 
 def _sum(what: str) -> str:

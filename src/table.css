@@ -1,0 +1,103 @@
+/* The table, as in the web UI of a box (webui/src/styles/table.css there). Where it gets too
+   narrow for columns, whatever the size of the screen, each row becomes a small block of its
+   own. That takes more than utility classes, so it is written here. */
+
+@layer components {
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+
+    th {
+      padding: 0 1.5rem 0.65rem 0;
+      font-size: 0.875rem;
+      font-weight: 400;
+      color: var(--color-text-muted);
+      text-align: left;
+    }
+    th,
+    td {
+      border-bottom: 1px solid var(--color-border);
+      white-space: nowrap;
+      vertical-align: top;
+    }
+    td {
+      padding: 0.65rem 1.5rem 0.65rem 0;
+      /* As high as with a button, so that all rows are the same. */
+      line-height: 2.25rem;
+    }
+    .main {
+      font-weight: 600;
+    }
+    .time {
+      color: var(--color-text-muted);
+    }
+    /* The room that the others leave, however long the text is. */
+    .line {
+      width: 100%;
+      max-width: 0;
+      white-space: normal;
+    }
+    td:last-child {
+      padding-right: 0;
+    }
+    tbody tr:last-child td {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+  }
+
+  @container (max-width: 45rem) {
+    .data-table {
+      &,
+      tbody {
+        display: block;
+      }
+      thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      tbody tr {
+        display: grid;
+        grid-template: "icon main tools" "icon time tools" "line line line" / auto 1fr auto;
+        gap: 0.1rem 0.75rem;
+        padding: 0.8rem 0;
+        border-bottom: 1px solid var(--color-border);
+      }
+      tbody tr:first-child {
+        border-top: 1px solid var(--color-border);
+      }
+      tbody tr:last-child {
+        border-bottom: 0;
+        padding-bottom: 0;
+      }
+      tbody td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        line-height: 1.5rem;
+      }
+      tbody .icon {
+        grid-area: icon;
+      }
+      tbody .main {
+        grid-area: main;
+      }
+      tbody .time {
+        grid-area: time;
+        font-size: 0.875rem;
+      }
+      tbody .line {
+        grid-area: line;
+        width: auto;
+        max-width: none;
+      }
+      tbody .tools {
+        grid-area: tools;
+        align-self: center;
+      }
+    }
+  }
+}

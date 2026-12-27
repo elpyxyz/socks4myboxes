@@ -36,6 +36,8 @@ your provider. Open UDP port 51820 there, and TCP port 2222 or 7443 only if a bo
   the only part that you can open to the internet. So it cannot see the database or that key: not
   your password's hash, the second factor or the visited sites. [What somebody who takes it over
   could still do](connectivity.md#if-somebody-takes-over-the-gate) is in the guide.
+- **Logs** say who logged in, what was changed and what went wrong. They name no users or sites, and
+  [nobody can delete them](using.md#logs) from the dashboard.
 - **The database is not encrypted.** Keep it on an encrypted disk, and encrypt backups of it.
 
 ## Check it yourself
@@ -54,8 +56,8 @@ Run these on the server, in the folder of the control center, unless it says oth
 | It is the right control center | `docker compose exec authority openssl x509 -in /authority/ca.pem -noout -fingerprint -sha256` | the long part in the middle of the join code, apart from the colons and capitals |
 | Nobody reports without a certificate | `curl -k https://127.0.0.1:7443/v1/report -d '{}'` | `Join first.` |
 | Who is in the WireGuard network | `docker compose exec tunnel wg show` | a `latest handshake` for each one that is switched on |
-| Who tried to log in | `docker compose logs api` | `wrong password from` and an address |
-| Which boxes joined or were refused | `docker compose logs records` | `box 1 joined`, or `refused a join code` |
+| Who tried to log in | [**Logs**](using.md#logs), or `docker compose logs api` | **Wrong password** or **Wrong code**, and an address |
+| Which boxes joined or were refused | **Logs**, or `docker compose logs records` | **Box joined**, or **Join code refused** |
 | Who logged in over SSH | `docker compose logs ssh` | `Accepted publickey`, with the key that the box's page shows |
 | Who looked at visited sites | **Stored details** on the box's page | the last five times |
 | What was changed from here | **Changes made from here** on the box's page | the last ten changes, and what came of each |

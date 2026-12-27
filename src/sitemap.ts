@@ -69,6 +69,16 @@ export const SITE: SitePage[] = [
     ],
   },
   {
+    name: "Logs",
+    hash: "logs",
+    about: "What you and your boxes did, and what went wrong. Without user names and sites.",
+    holds: [
+      "Each event: how serious it is, when it happened and what happened, latest first",
+      "Expand, for a text that does not fit on its line",
+    ],
+    calls: ["GET /api/state", "POST /api/logs"],
+  },
+  {
     name: "Settings",
     hash: "settings",
     about: "What the control center itself can be set to.",
