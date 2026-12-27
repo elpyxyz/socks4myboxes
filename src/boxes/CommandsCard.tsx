@@ -13,8 +13,8 @@ import { Card } from "../components/Card";
 import { valueOf } from "../components/Dialog";
 import { Line } from "../components/Line";
 import { CodeField } from "../components/TextField";
-import { ToCopy } from "../components/ToCopy";
 import { clock } from "../format";
+import { mayRunCommands } from "./PermissionsCard";
 
 interface Props {
   box: Box;
@@ -24,20 +24,19 @@ interface Props {
   reload: () => Promise<void>;
 }
 
-/** Runs commands as root on the machine of a box, if somebody has allowed that there. */
+/** Runs commands as root on the machine of a box, and shows what came of those before. */
 export function CommandsCard({ box, details, now, reload }: Props) {
   const { commands } = details;
   return (
-    <Card title="Commands" icon="command">
-      {!box.report?.allows_commands ? (
-        <SwitchOn box={box} authority={details.authority} />
-      ) : box.way !== "wireguard" ? (
-        <p className="text-text-muted">
-          This box allows commands, but they go through WireGuard only, and it does not use that
-          yet.
-        </p>
-      ) : (
+    <Card
+      title="Commands"
+      icon="command"
+      about={`What you type here runs as root on the machine of ${box.name}. Nothing asks whether you are sure.`}
+    >
+      {mayRunCommands(box, true) ? (
         <Run box={box} details={details} now={now} reload={reload} />
+      ) : (
+        <p>The box does not run commands from here now. These are the ones that it ran before.</p>
       )}
       {commands.length > 0 && (
         <ul className="divide-y divide-border border-t border-border">
@@ -47,20 +46,6 @@ export function CommandsCard({ box, details, now, reload }: Props) {
         </ul>
       )}
     </Card>
-  );
-}
-
-/** The fingerprint is in there so that the box need not ask its proxy for it. */
-function SwitchOn({ box, authority }: { box: Box; authority: string }) {
-  return (
-    <>
-      <p className="text-text-muted">
-        Off. If you switch this on, you can run any command as root on this machine from here. So
-        could whoever takes over this control center. To switch it on, update the box, and run this
-        in the folder of the proxy. This page notices within a minute or so:
-      </p>
-      <ToCopy text={`sudo ./deploy/machine-control.sh on box-${box.id} ${authority}`} />
-    </>
   );
 }
 
@@ -109,14 +94,14 @@ function Run({ box, details, now, reload }: Props) {
       {locked && <CodeField label="Code that your app shows" />}
       <p className="text-new-small text-text-muted">
         {running
-          ? "A command runs. What it printed is here once it has ended, after 30 minutes at the latest."
-          : "Runs as root on this machine. You cannot answer questions that it asks. Do not put passwords in it."}
+          ? "A command is running. What it printed shows up here once it has ended, after 30 minutes at the latest."
+          : "You cannot answer questions that a command asks, so use options such as apt-get -y. Do not put passwords in it, as it is stored for 30 days with what it printed."}
       </p>
       <p className="text-bad empty:hidden" role="alert">
         {error}
       </p>
       <Button type="submit" look="danger" className="self-start phone:self-stretch" busy={busy}>
-        {running ? "Stop" : "Run"}
+        {running ? "Stop command" : "Run command"}
       </Button>
     </form>
   );
@@ -177,16 +162,21 @@ function Ran({ command, now }: { command: Command; now: number }) {
 function outcome({ state, error, exit }: Command): [string, string] {
   switch (state) {
     case "done":
-      return exit ? ["text-warn", `Ended with status ${exit}`] : ["", "Done"];
+      return exit
+        ? ["text-warn", `Ended with status ${exit}, which usually means that something went wrong`]
+        : ["", "Done"];
     case "waiting":
-      return ["", "Waiting for the box"];
+      return ["", "Waiting for the box to pick it up"];
     case "running":
       return ["", "Running"];
     case "failed":
       return ["text-warn", error];
     case "missed":
-      return ["text-warn", "Not run: the box did not ask for it in time"];
+      return ["text-warn", "Not run: the box did not pick it up in time, so it was dropped"];
     case "unknown":
-      return ["text-warn", "Not known: the box took it, but has not said what came of it"];
+      return [
+        "text-warn",
+        "Nobody knows whether it worked: the box picked it up, but did not say what came of it",
+      ];
   }
 }

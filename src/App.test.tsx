@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Box, Center, Command, Details, LogEntry } from "./api";
 import { App } from "./App";
 import { Boundary } from "./components/Boundary";
+import { summaryOf } from "./boxes/status";
+import { ago } from "./format";
 import { monogram } from "./users/UserRow";
 
 // Stands in for center/api.py.
@@ -254,24 +256,64 @@ test("the control center lists its boxes, and what is with each", async () => {
     { ...joined, id: 5, name: "well", seen: NOW - 50, report: REPORT },
   ];
   render(<App />);
-  await screen.findByText("home");
-  const rows = screen.getAllByRole("listitem").map((row) => row.querySelector("p")!.textContent);
-  expect(rows).toEqual([
-    "Waiting for it to join over WireGuard. Its code works for 12 more minutes.",
-    "Waiting for it to join over your SSH tunnel. Its code has run out.",
-    "Has joined over HTTPS. Its first report is on the way.",
-    "No report for 10 min, over HTTPS.",
-    "Connected over HTTPS",
+  await screen.findByRole("heading", { name: "3 of your 5 boxes need you" });
+  screen.getByText(
+    "well is working. new has just joined. quiet has stopped reporting. home and late have not joined yet.",
+  );
+  const list = within(screen.getByRole("region", { name: "Your boxes" }));
+  const headings = list.getAllByRole("heading", { level: 3 });
+  expect(headings.map((heading) => heading.textContent)).toEqual([
+    "home is waiting for you to join it",
+    "late is waiting for you to join it",
+    "new has just joined",
+    "quiet has stopped reporting",
+    "well is working",
   ]);
-  const numbers = [...screen.getAllByRole("listitem")[4]!.querySelectorAll("p")].slice(1);
+  expect(headings.map((heading) => heading.nextElementSibling!.textContent)).toEqual([
+    expect.stringContaining("It works for 12 more minutes."),
+    expect.stringContaining("its join code has run out"),
+    "It joined over HTTPS. Its first report comes within a minute or so.",
+    expect.stringMatching(/^Its last report came 10 minutes ago, over HTTPS\./),
+    "It reported 50 seconds ago, over HTTPS.",
+  ]);
+  list.getByText(/say that quiet was refused/); // what to check, for that one only
+  const numbers = [...document.querySelectorAll("dl")[0]!.children];
   expect(numbers.map((number) => number.textContent)).toEqual([
-    "Running for 2 h 30 min",
-    "Connections 12",
-    "Users 3",
-    "Traffic 74\u00a0MB",
+    "Proxy running for2 h 30 min",
+    "Open connections12",
+    "Users who can log in3",
+    "Traffic since it started74\u00a0MB",
   ]);
-  screen.getByRole("button", { name: "New code for quiet" });
-  expect(screen.queryByRole("button", { name: "New code for well" })).toBeNull();
+  screen.getByRole("button", { name: "New join code for quiet" });
+  expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
+});
+
+test("the overview says in one sentence how all boxes are", () => {
+  const box = (name: string, seen: number | null): Box => ({ ...HOME, name, joined: true, seen });
+  const working = ["a", "b", "c", "d"].map((name) => box(name, NOW - 5));
+  const title = (boxes: Box[]) => summaryOf(boxes, NOW).title;
+  expect(title([])).toBe("You have no boxes yet");
+  expect(title(working.slice(0, 1))).toBe("a is working");
+  expect(title(working)).toBe("All 4 boxes are working");
+  expect(title([box("e", NOW - 180)])).toBe("Your box needs you");
+  expect(title([...working, box("e", null)])).toBe("Nothing needs you right now");
+  expect(summaryOf([...working, HOME], NOW)).toEqual({
+    title: "1 of your 5 boxes needs you",
+    about: "4 are working. home has not joined yet.",
+  });
+});
+
+test("how long ago something was is written out", () => {
+  const hour = 60 * 60;
+  expect([0.4, 1, 59.9, 60, 2 * hour, 47.9 * hour, 48 * hour].map(ago)).toEqual([
+    "just now",
+    "1 second ago",
+    "59 seconds ago",
+    "1 minute ago",
+    "2 hours ago",
+    "47 hours ago",
+    "2 days ago",
+  ]);
 });
 
 test("adding a box shows once what to run on it, and when it has joined", async () => {
@@ -288,7 +330,7 @@ test("adding a box shows once what to run on it, and when it has joined", async 
   ]);
   screen.getByText(/^Waiting for office/);
   center.boxes = center.boxes.map((box) => ({ ...box, code_expires: 0 }));
-  await screen.findByText("office has joined.", {}, { timeout: 3000 });
+  await screen.findByText(/^office has joined\./, {}, { timeout: 3000 });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   screen.getByRole("button", { name: "Remove office" });
@@ -337,7 +379,7 @@ test("a box that is refused keeps the dialog open, and says why", async () => {
 
 test("a new code is asked for first, then shown", async () => {
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "New code for home" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New join code for home" }));
   fireEvent.click(screen.getByRole("button", { name: "Get new code" }));
   await screen.findByText(/s4mb1-CCCC/);
   expect(posted).toEqual([{ path: "/api/boxes/code", body: { id: 1 } }]);
@@ -349,7 +391,7 @@ test("removing asks first", async () => {
   expect(posted).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Remove box" }));
   await screen.findByText("Removed home");
-  await screen.findByText(/^There are no boxes yet/);
+  await screen.findByRole("heading", { name: "Add your first box" });
 });
 
 test("the site map lists every page", async () => {
@@ -465,7 +507,7 @@ test("the login asks for a code once the password is right", async () => {
 test("the second factor is set up with a code, and turned off with one", async () => {
   location.hash = "#settings";
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Set up second factor" }));
   type(screen.getByLabelText("Your password"), "a password");
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await screen.findByText("ABCD EFGH IJ");
@@ -476,7 +518,7 @@ test("the second factor is set up with a code, and turned off with one", async (
   await screen.findByText(/^On\. /);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn off second factor" }));
   const dialog = within(screen.getByRole("dialog"));
   type(dialog.getByLabelText("Code that the app shows"), "654321");
   fireEvent.click(dialog.getByRole("button", { name: "Turn off" }));
@@ -500,31 +542,40 @@ test("a box shows how it connects", async () => {
   center = { ...center, boxes: [reporting()] };
   location.hash = "#box-1";
   render(<App />);
-  const card = within(await screen.findByRole("region", { name: "Connection" }));
-  for (const text of ["WireGuard, with HTTPS inside", "10.77.0.1:7443", "10.77.0.16", "BOX-KEY="])
+  const card = within(await screen.findByRole("region", { name: "How home connects" }));
+  card.getByText(/^Through WireGuard, a private and encrypted network, with HTTPS inside\./);
+  for (const text of [
+    "10.77.0.1:7443",
+    "10.77.0.16",
+    "WireGuard key BOX-KEY=",
+    /^Certificate until/,
+  ])
     card.getByText(text);
-  card.getByText("20 s ago");
-  card.getByText(/^Works until .* renews it by itself\.$/);
+  screen.getByRole("heading", { name: "home is working" });
+  screen.getByText(/^It reported 20 seconds ago/);
+  screen.getByText("12 connections");
 });
 
-test("a box shows its users, and deletes the details of one", async () => {
+test("a box shows its users, and deletes the history of one", async () => {
   center = { ...center, second_factor: true, boxes: [reporting()] };
   render(<App />);
   expect((await screen.findByRole("link", { name: "home" })).getAttribute("href")).toBe("#box-1");
   location.hash = "#box-1";
-  await screen.findByText("1 connection open, 3 MB in the last 30 days");
+  await screen.findByText("Online now with 1 connection. Used 3 MB in the last 30 days.");
   const links = screen.getAllByRole("link", { name: /^Visited sites of/ });
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "#box-1/alice",
     "#box-1/a%2Fb%20%C3%BC",
     "#box-1/",
   ]);
-  screen.getByText(/, alice$/);
-  screen.getByText(/, deleted since$/);
-  fireEvent.click(screen.getByRole("button", { name: "Delete details of alice" }));
+  screen.getByText(/^No longer a user of home\. Not connected now\./);
+  screen.getByRole("heading", { name: "Not a user of home" });
+  screen.getByText(/, those of alice$/);
+  screen.getByText(/, those of a user whose history you deleted since$/);
+  fireEvent.click(screen.getByRole("button", { name: "Delete history of alice" }));
   const dialog = within(screen.getByRole("dialog"));
-  fireEvent.click(dialog.getByRole("button", { name: "Delete details" }));
-  await screen.findByText("Deleted the details of alice");
+  fireEvent.click(dialog.getByRole("button", { name: "Delete history" }));
+  await screen.findByText("Deleted the history of alice");
   await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
   expect(posted.filter(({ path }) => path === "/api/details/delete")).toEqual([
     { path: "/api/details/delete", body: { box: 1, user: "alice" } },
@@ -597,8 +648,8 @@ test("a box that allows it gets its users changed from here", async () => {
   center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
   render(<App />);
   // Only its own users, and not everybody in the records.
-  await screen.findByRole("button", { name: "Remove alice" });
-  expect(screen.queryByRole("button", { name: "Remove a/b ü" })).toBeNull();
+  await screen.findByRole("button", { name: "Remove user alice" });
+  expect(screen.queryByRole("button", { name: "Remove user a/b ü" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Change password of alice" }));
   const dialog = within(screen.getByRole("dialog"));
   type(dialog.getByLabelText("Password"), "correct horse");
@@ -608,8 +659,8 @@ test("a box that allows it gets its users changed from here", async () => {
   refusal = "";
   fireEvent.click(dialog.getByRole("button", { name: "Change password" }));
   await screen.findByText("Changed the password of alice");
-  await screen.findByText("Change the password of alice");
-  screen.getByText("Done");
+  await screen.findByText("You changed the password of alice.");
+  screen.getByText("Done. The box has confirmed it.");
   expect(posted.filter(({ path }) => path === "/api/orders/give").at(-1)!.body).toEqual({
     box: 1,
     action: "change_password",
@@ -643,17 +694,44 @@ test("removing a user asks first, and warns before the last one goes", async () 
   const box = (users: number) => reporting({ allows_orders: true, users });
   center = { ...center, second_factor: true, boxes: [box(2)] };
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Remove alice" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove user alice" }));
   expect(screen.queryByText(/This is the last user/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(posted.some(({ path }) => path === "/api/orders/give")).toBe(false);
 
   center = { ...center, boxes: [box(1)] };
-  fireEvent.click(screen.getByRole("button", { name: "Remove alice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove user alice" }));
   await screen.findByText(/This is the last user/, {}, { timeout: 3000 });
   fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
   await screen.findByText("Removed alice");
+});
+
+test("each change from here says what came of it", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
+  const order = { time: NOW, action: "add_user" as const, user: "tv", error: "" };
+  details.orders = [
+    { ...order, id: 5, state: "waiting" },
+    { ...order, id: 4, state: "failed", error: "There is already a user “tv”." },
+    { ...order, id: 3, state: "missed", action: "remove_user", user: null },
+    { ...order, id: 2, state: "unknown", action: "disconnect", user: "" },
+  ];
+  render(<App />);
+  const card = within(await screen.findByRole("region", { name: "What you changed from here" }));
+  const lines = card.getAllByRole("listitem").map((line) => line.querySelector("div")!);
+  expect(lines.map((line) => [...line.children].map((part) => part.textContent))).toEqual([
+    ["You asked the box to add the user tv.", "Waiting for the box to answer."],
+    ["You tried to add the user tv, but nothing changed.", "There is already a user “tv”."],
+    [
+      "You tried to remove a user whose history you deleted since, but nothing changed.",
+      "The box did not pick it up in time, so it was dropped.",
+    ],
+    [
+      "You tried to end a connection of programs without a user.",
+      expect.stringMatching(/^Nobody knows whether it worked/),
+    ],
+  ]);
 });
 
 test("a user is shown by two letters", () => {
@@ -678,9 +756,9 @@ test("nothing can be changed on a box that does not allow it", async () => {
   location.hash = "#box-1";
   center = { ...center, second_factor: true, boxes: [reporting()] };
   render(<App />);
-  await screen.findByRole("button", { name: "Delete details of alice" });
-  screen.getByText(/choose “Make changes” on the settings page/);
-  for (const name of [/^Add user/, /^Change password/, /^Remove/])
+  await screen.findByRole("button", { name: "Delete history of alice" });
+  screen.getByText(/go to Settings and choose “Make changes”/);
+  for (const name of [/^Add user/, /^Change password/, /^Remove user/])
     expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
@@ -690,13 +768,13 @@ test("a box runs a command after a code, and shows what it printed", async () =>
   render(<App />);
   type(await screen.findByLabelText("Command"), "echo a\nid");
   type(screen.getByLabelText("Code that your app shows"), "000000");
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run command" }));
   await screen.findByText("That code is not right.");
   // What you typed is still there.
   expect(screen.getByLabelText<HTMLTextAreaElement>("Command").value).toBe("echo a\nid");
   type(screen.getByLabelText("Code that your app shows"), "123456");
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  await screen.findByRole("button", { name: "Stop" });
+  fireEvent.click(screen.getByRole("button", { name: "Run command" }));
+  await screen.findByRole("button", { name: "Stop command" });
   expect(posted.filter(({ path }) => path === "/api/commands/run").at(-1)!.body).toEqual({
     box: 1,
     command: "echo a\nid",
@@ -705,7 +783,7 @@ test("a box runs a command after a code, and shows what it printed", async () =>
   // The box remembers the code for a while.
   expect(screen.queryByLabelText("Code that your app shows")).toBeNull();
   expect(screen.queryByLabelText("Command")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop command" }));
   await screen.findByText("Stopped.");
   fireEvent.click(screen.getByRole("button", { name: "Show output" }));
   await screen.findByText(/\[Only the end of it\]\s<b>root<\/b>/);
@@ -724,9 +802,9 @@ test("commands say how they ended", async () => {
   ];
   render(<App />);
   await screen.findByText("Done");
-  screen.getByText("Ended with status 2");
-  screen.getByText(/did not ask for it in time/);
-  screen.getByText(/has not said what came of it/);
+  screen.getByText(/^Ended with status 2,/);
+  screen.getByText(/did not pick it up in time/);
+  screen.getByText(/did not say what came of it/);
 });
 
 test("commands are switched on at the box, and need WireGuard and a second factor", async () => {
@@ -735,25 +813,26 @@ test("commands are switched on at the box, and need WireGuard and a second facto
   center = { ...center, second_factor: true, boxes: [reporting({ allows_orders: true })] };
   const { unmount } = render(<App />);
   await screen.findByText("sudo ./deploy/machine-control.sh on box-1 abcdef");
-  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Run command" })).toBeNull();
   unmount();
   center = { ...center, boxes: [{ ...box, way: "https" }] };
   const second = render(<App />);
-  await screen.findByText(/they go through WireGuard only/);
-  expect(screen.queryByRole("button", { name: "Run" })).toBeNull();
+  await screen.findByText(/commands go through WireGuard only/);
+  expect(screen.queryByRole("button", { name: "Run command" })).toBeNull();
   second.unmount();
   center = { ...center, second_factor: false, boxes: [box] };
   render(<App />);
-  await screen.findByText("Stored details");
-  expect(screen.queryByText("Commands")).toBeNull();
+  await screen.findByRole("region", { name: "What is stored about home" });
+  screen.getByText(/it also takes a second factor/);
+  expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
 });
 
-test("the details of all boxes are deleted in the settings", async () => {
+test("the history of all boxes are deleted in the settings", async () => {
   location.hash = "#settings";
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Delete details of all boxes" }));
-  fireEvent.click(screen.getByRole("button", { name: "Delete details" }));
-  await screen.findByText("Deleted the details of all boxes");
+  fireEvent.click(await screen.findByRole("button", { name: "Delete all history of all boxes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete history" }));
+  await screen.findByText("Deleted the history of all boxes");
   expect(posted).toEqual([{ path: "/api/details/delete", body: {} }]);
 });
 
@@ -831,7 +910,7 @@ test("older logs are on the next pages, which stay as they are", async () => {
 test("without any logs it says so", async () => {
   location.hash = "#logs";
   render(<App />);
-  await screen.findByText("Nothing has happened yet.");
+  await screen.findByText(/^Nothing has happened yet\./);
 });
 
 test("a page that does not come leaves the one before, and can be asked for again", async () => {
@@ -850,19 +929,24 @@ test("a page that does not come leaves the one before, and can be asked for agai
   await screen.findByText("21 to 21 of 21");
 });
 
-test("a box that runs commands is not said to allow nothing else", async () => {
+test("a box says of each thing whether you can do it from here", async () => {
   location.hash = "#box-1";
-  center.boxes = [reporting({ allows_orders: true })];
-  const { unmount } = render(<App />);
-  await screen.findByText(/end connections, but nothing else/);
-  unmount();
-  for (const allows_orders of [true, false]) {
-    center.boxes = [reporting({ allows_orders, allows_commands: true })];
+  const allowed = async (box: Box, second_factor = true) => {
+    center = { ...center, second_factor, boxes: [box] };
     const { unmount } = render(<App />);
-    await screen.findByText(/allows commands from here as root/);
-    expect(screen.queryByText(/nothing else|cannot change anything/)).toBeNull();
+    const card = within(await screen.findByRole("region", { name: "What you can do from here" }));
+    const said = card.getAllByRole("listitem").map((row) => row.firstElementChild!.textContent);
     unmount();
-  }
+    return said.map((words) => words === "Allowed");
+  };
+  // See how it is doing, change its users, run commands.
+  expect(await allowed(reporting())).toEqual([true, false, false]);
+  expect(await allowed(reporting({ allows_orders: true }))).toEqual([true, true, false]);
+  expect(await allowed(reporting({ allows_commands: true }))).toEqual([true, false, true]);
+  const all = reporting({ allows_orders: true, allows_commands: true });
+  expect(await allowed(all)).toEqual([true, true, true]);
+  expect(await allowed({ ...all, way: "https" })).toEqual([true, true, false]);
+  expect(await allowed(all, false)).toEqual([true, false, false]);
 });
 
 test("a box shows no traffic of 0 while its details are missing, and asks again", async () => {
@@ -899,9 +983,9 @@ test("an answer that comes late does not bring back what was deleted", async () 
   held = { path: "/api/details", until: new Promise((resolve) => (release = resolve)) };
   center = { ...center, boxes: [{ ...reporting(), seen: NOW - 1 }] };
   await waitFor(() => expect(held).toBeUndefined(), { timeout: 3000 }); // it was asked for
-  fireEvent.click(screen.getByRole("button", { name: "Delete details of alice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete history of alice" }));
   const dialog = within(screen.getByRole("dialog"));
-  fireEvent.click(dialog.getByRole("button", { name: "Delete details" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete history" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
   release();
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -965,8 +1049,8 @@ test("another page has a title of its own, and gets the keyboard", async () => {
   expect(document.title).toBe("Overview, SOCKS4MyBOXES");
   expect(document.activeElement).toBe(document.body);
   location.hash = "#box-1/alice";
-  await screen.findByText("Visited sites of alice");
-  expect(document.title).toBe("Visited sites of alice, SOCKS4MyBOXES");
+  await screen.findByText("Sites visited by alice");
+  expect(document.title).toBe("Sites visited by alice, SOCKS4MyBOXES");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByLabelText("Password");
@@ -1000,6 +1084,6 @@ test("there being no more pages does not count as being busy", async () => {
 test("the address of a box that is gone says so", async () => {
   location.hash = "#box-99";
   render(<App />);
-  await screen.findByText("The box of this address is not here any more.");
+  await screen.findByText(/^The box of this address is not here any more\./);
   screen.getByText("Your boxes");
 });

@@ -153,7 +153,7 @@ To get rid of them:
    between a box and your server. If you cannot wait, make a new key as below.
 3. Update to a version without the flaw that let them in: `./deploy/install.sh`. That also starts
    the gate again.
-4. If a box cannot get in any more, choose **New code** and let it join again. Do that for every box
+4. If a box cannot get in any more, choose **New join code** and let it join again. Do that for every box
    if the gate was from before boxes proved who they are (December 2026). It ends all certificates
    that were made in their names.
 5. Check the users of every box that allowed orders. One that you removed could still be there, and on
@@ -233,7 +233,7 @@ set. Once all your boxes show **WireGuard**, you can close the other ports until
 that needs one: 7443 with `BOXES_BIND=127.0.0.1` in `.env` and `./deploy/run.sh`, and 2222 in your
 provider's firewall.
 
-**If the tunnel of a box breaks for good,** choose **New code** and run its command on the box. That
+**If the tunnel of a box breaks for good,** choose **New join code** and run its command on the box. That
 works over the way that you added the box with, so open that again first if you closed it. The box may
 then use that way until it moves again. You also need this if:
 
@@ -444,19 +444,19 @@ docker compose logs proxy | grep "control center"
 | --- | --- | --- |
 | nothing at all | the box has no address to call | run the whole command from **Add box** again, in the folder of the proxy |
 | `waiting for a join code` | it has the address, but no code | the same |
-| `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CONTROL_CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New code** |
+| `Connect call failed ('127.0.0.1', 7443)` | the box is calling its own container | on one computer, [use `172.17.0.1`](#both-on-one-computer). On two, set `CONTROL_CENTER_HOST` on the control center to its public name or address, and run `./deploy/run.sh`. Then choose **New join code** |
 | `Connect call failed` with another address | nothing answers there, or the port is not 7443 | for HTTPS, [open port 7443](#https). For SSH, look at `systemctl status socks4mybox-ssh` on the box |
 | `no answer in time` | a firewall drops it, or the tunnel is down | check [the firewalls](#ports-and-firewalls), also ufw on the box for SSH. For WireGuard, [look at the box's end](#wireguard): it should show a `latest handshake` |
 | `WireGuard does not work, so not using it yet: …` | the box reports the way it joined, but could not move. It tries again every hour | open UDP 51820, set `CONTROL_CENTER_HOST`, and [update the control center](server.md#update). To try at once, run `docker compose restart proxy` on the box |
-| `it hung up, …`, after the box moved | the tunnel is down, or the certificate is not accepted | `docker compose logs tunnel` on the box says if the control center does not answer. Then check UDP 51820, or [choose **New code**](#a-box-moves-to-wireguard) |
-| `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New code** |
+| `it hung up, …`, after the box moved | the tunnel is down, or the certificate is not accepted | `docker compose logs tunnel` on the box says if the control center does not answer. Then check UDP 51820, or [choose **New join code**](#a-box-moves-to-wireguard) |
+| `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New join code** |
 | `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/install.sh` |
 | `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](server.md#update) |
-| `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New code** |
-| `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New code** |
+| `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New join code** |
+| `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New join code** |
 | `its certificate is not right` | the box uses a name or address that the certificate does not have | set `CONTROL_CENTER_HOST` to what the box calls, and run `./deploy/run.sh` |
-| `refused /v1/report with status 403` | the box was removed, or it has [moved to WireGuard](#a-box-moves-to-wireguard) and calls another way | if it is still on the overview, **New code**. Otherwise add it again |
-| `certificate has expired` | the box was off for more than 30 days | **New code** |
+| `refused /v1/report with status 403` | the box was removed, or it has [moved to WireGuard](#a-box-moves-to-wireguard) and calls another way | if it is still on the overview, **New join code**. Otherwise add it again |
+| `certificate has expired` | the box was off for more than 30 days | **New join code** |
 
 Then ask the control center, in its folder:
 

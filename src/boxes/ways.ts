@@ -7,10 +7,13 @@ export const FORWARD = `-L 172.17.0.1:${PORT}:127.0.0.1:${PORT}`;
 
 interface Words {
   title: string;
+  /** A few words, next to the others in "Add box". */
   about: string;
-  /** After "connected". */
+  /** The same for somebody who sees these for the first time. */
+  meaning: string;
+  /** After "reported" or "joined". */
   over: string;
-  /** What is inside is the same for all of them. */
+  /** After "Through". What is inside is the same for all of them. */
   through: string;
 }
 
@@ -18,26 +21,33 @@ interface Words {
 export const WAYS: Record<Way, Words> = {
   https: {
     title: "HTTPS",
-    about: "Nothing more to set up on the box.",
+    about: "The simplest. Nothing more to set up on the box.",
+    meaning: `The simplest. The box calls port ${PORT} of this server over the internet, with nothing more to set up on the box.`,
     over: "over HTTPS",
-    through: "HTTPS",
+    through: "HTTPS, straight to this server",
   },
   wireguard: {
     title: "WireGuard",
-    about: "HTTPS inside a private network.",
-    over: "over WireGuard",
-    through: "WireGuard, with HTTPS inside",
+    about: "A private network between the two machines.",
+    meaning:
+      "A private network between the two machines from the start. You first copy a public key from the box.",
+    over: "over WireGuard, a private and encrypted network",
+    through: "WireGuard, a private and encrypted network, with HTTPS inside",
   },
   ssh: {
     title: "SSH",
-    about: "If WireGuard is not possible.",
+    about: "For a box that cannot use WireGuard.",
+    meaning:
+      "For a box that cannot use WireGuard, for example because its network blocks it. You first copy a public key from the box.",
     over: "over SSH",
-    through: "An SSH login, with HTTPS inside",
+    through: "an SSH login on this server, with HTTPS inside",
   },
   tunnel: {
     title: "My own SSH tunnel",
-    about: "One you already keep running.",
+    about: "One that you already keep running.",
+    meaning:
+      "If you already keep a tunnel running from the box to this server. You add one option to it.",
     over: "over your SSH tunnel",
-    through: "Your own SSH tunnel, with HTTPS inside",
+    through: "your own SSH tunnel, with HTTPS inside",
   },
 };

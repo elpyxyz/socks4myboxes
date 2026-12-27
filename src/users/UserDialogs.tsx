@@ -26,7 +26,10 @@ export function AddDialog({ actions, onDone, onClose }: Props) {
     <Dialog title="Add user" action="Add user" onSubmit={add} onClose={onClose}>
       <TextField label="Username" name="name" {...LOGIN_FIELD} />
       <PasswordField />
-      <p className="text-text-muted">Copy the password before you save. It is not shown again.</p>
+      <p className="text-text-muted">
+        Each person or device that uses the proxy can have a user of its own. Copy the password
+        before you save, as it is not shown again.
+      </p>
     </Dialog>
   );
 }
@@ -45,7 +48,8 @@ export function PasswordDialog({ actions, name, onDone, onClose }: Props & { nam
     >
       <PasswordField />
       <p className="text-text-muted">
-        Copy the password before you save. This user’s open connections end.
+        Copy the password before you save, as it is not shown again. The old one stops working, and
+        this user’s open connections end.
       </p>
     </Dialog>
   );
@@ -74,7 +78,10 @@ export function RemoveDialog({
       onSubmit={remove}
       onClose={onClose}
     >
-      <p>Their login stops working and their open connections end now.</p>
+      <p>
+        They can no longer log in to the proxy, and their open connections end now. What is stored
+        about them here stays until you delete their history or its time is up.
+      </p>
       {last && <p>This is the last user. Without one, nobody can use the proxy.</p>}
     </Dialog>
   );

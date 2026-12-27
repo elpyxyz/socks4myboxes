@@ -7,15 +7,19 @@ import { nameOf } from "../places";
 /** What you had a box change, and what came of it. The box has the same in its log. */
 export function OrdersCard({ orders, now }: { orders: Order[]; now: number }) {
   return (
-    <Card title="Changes made from here" icon="activity">
+    <Card
+      title="What you changed from here"
+      icon="activity"
+      about="The box picks up each change within seconds and says what came of it. Changes that it does not pick up in 30 seconds are dropped."
+    >
       <ul className="divide-y divide-border border-t border-border">
         {orders.map((order) => {
-          const [color, more] = outcome(order);
+          const { color = "", what, more } = inWords(order);
           return (
             <Line
               key={order.id}
               color={color}
-              what={inWords(order)}
+              what={what}
               more={more}
               when={clock(order.time, now)}
             />
@@ -26,31 +30,39 @@ export function OrdersCard({ orders, now }: { orders: Order[]; now: number }) {
   );
 }
 
-function inWords({ action, user }: Order): string {
-  const whom = user === null ? "a user deleted since" : user;
+/** What was to be done: after "You", and after "You tried to". */
+function action({ action, user }: Order): [did: string, todo: string] {
+  const whom = user === null ? "a user whose history you deleted since" : nameOf(user);
+  const theUser = user === null ? whom : `the user ${user}`;
   switch (action) {
     case "add_user":
-      return `Add ${whom}`;
+      return [`added ${theUser}`, `add ${theUser}`];
     case "change_password":
-      return `Change the password of ${whom}`;
+      return [`changed the password of ${whom}`, `change the password of ${whom}`];
     case "remove_user":
-      return `Remove ${whom}`;
+      return [`removed ${theUser}`, `remove ${theUser}`];
     case "disconnect":
-      return `End a connection: ${nameOf(whom)}`;
+      return [`ended a connection of ${whom}`, `end a connection of ${whom}`];
   }
 }
 
-function outcome({ state, error }: Order): [string, string] {
-  switch (state) {
+function inWords(order: Order): { color?: string; what: string; more: string } {
+  const [did, todo] = action(order);
+  const failed = { color: "text-warn", what: `You tried to ${todo}, but nothing changed.` };
+  switch (order.state) {
     case "done":
-      return ["", "Done"];
+      return { what: `You ${did}.`, more: "Done. The box has confirmed it." };
     case "waiting":
-      return ["", "Waiting for the box"];
+      return { what: `You asked the box to ${todo}.`, more: "Waiting for the box to answer." };
     case "failed":
-      return ["text-warn", `Not done: ${error}`];
+      return { ...failed, more: order.error };
     case "missed":
-      return ["text-warn", "Not done: the box did not ask for it in time"];
+      return { ...failed, more: "The box did not pick it up in time, so it was dropped." };
     case "unknown":
-      return ["text-warn", "Not known: the box took it, but did not say what came of it"];
+      return {
+        color: "text-warn",
+        what: `You tried to ${todo}.`,
+        more: "Nobody knows whether it worked: the box picked it up, but did not say what came of it.",
+      };
   }
 }

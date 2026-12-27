@@ -18,14 +18,16 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
   return (
     <Page server={server} title="Logs" page="logs">
       <Tray>
-        <Card title="Logs" icon="logs">
-          <p className="-mt-2 text-text-muted">
-            What you and your boxes did, and what went wrong, for up to a year. Without user names
-            and visited sites.
-          </p>
+        <Card
+          title="Logs"
+          icon="logs"
+          about="What you and your boxes did, and what went wrong, for up to a year, latest first. A warning is worth a look, and an error means that something failed in this server itself. User names and visited sites are never in here."
+        >
           <Problem text={problem} onRetry={retry} />
           {!answer && !problem && <p>Loading</p>}
-          {answer && !entries.length && <p>Nothing has happened yet.</p>}
+          {answer && !entries.length && (
+            <p>Nothing has happened yet. Logins, changes and problems show up here.</p>
+          )}
           {entries.length > 0 && (
             <LogTable
               lines={entries.map(({ number, count, text, ...line }) => ({

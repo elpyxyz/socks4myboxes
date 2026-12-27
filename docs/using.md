@@ -11,14 +11,14 @@
 
 | Page | What you see | What you can do |
 | --- | --- | --- |
-| **Overview** | every box: whether it reports, for how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | how it connects, its users, what you changed, the commands it ran, the latest logs of the box, the last 30 days | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
+| **Overview** | which boxes need you and why, and for each box how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
+| **One box** | what it lets you do, its users, what you changed, the commands it ran, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
 | **Site map** | every page, and which calls it makes | |
 
-Click a box on the overview to get to its page. Its settings are not here but in its own web UI.
+Open a box on the overview to get to its page. Its settings are not here but in its own web UI.
 Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
 This dashboard is red and a box's web UI is purple, so that you always see where you are.
 
@@ -35,7 +35,7 @@ for you:
 Without the web UI, set `CONTROL_CENTER_ORDERS=allow` in the box's `.env` and run
 `./deploy/run.sh` there.
 
-Within a minute the box's page has **Add user**, **Change password** and **Remove**, and the visited
+Within a minute the box's page has **Add user**, **Change password** and **Remove user**, and the visited
 sites have **Disconnect**. Those four are all that a box takes. Its settings stay out of reach.
 
 - **It takes a second or two.** The box asks for orders over the connection that it opened, and the
@@ -76,7 +76,7 @@ sequenceDiagram
 1. Turn on the second factor in **Settings**, if you have not yet.
 2. Update the box. It has to use [WireGuard](connectivity.md#a-box-moves-to-wireguard), and needs
    Docker and systemd.
-3. Copy the command from **Commands** on the box's page, and run it on the box. It names the box and
+3. Copy the command from **What you can do from here** on the box's page, and run it on the box. It names the box and
    this control center, so that the box takes commands from no other.
 
 The page notices within a minute or so. `sudo ./deploy/machine-control.sh off` on the box switches it
@@ -86,13 +86,13 @@ Good to know:
 
 - **It takes a code from your app,** also if you just logged in with one. One code is enough for 15
   minutes, for one box and one browser.
-- **One command at a time,** for at most 30 minutes. **Stop** ends it earlier.
+- **One command at a time,** for at most 30 minutes. **Stop command** ends it earlier.
 - **Whatever a command leaves in the background ends with it.** Start a lasting program with
   `systemctl` or `systemd-run`.
 - **You see the output once the command has ended,** and at most the last 64 KB of it.
 - **It cannot ask you anything,** so use options such as `apt-get -y`.
 - **Do not put passwords in commands.** The command and its output are stored for 30 days, and the
-  gate can read both as they pass. **Delete all details of this box** deletes them sooner.
+  gate can read both as they pass. **Delete all history of this box** deletes them sooner.
 - **Logs** here say that a command was sent, to which box and from which address, but not what it was.
   The box writes the whole command to the log of its machine.
 

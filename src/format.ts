@@ -23,6 +23,15 @@ export function duration(seconds: number): string {
   return `${Math.floor(hours / 24)} days`;
 }
 
+/** How long ago, for a sentence: only the largest unit, but written out. Such as "2 hours ago". */
+export function ago(seconds: number): string {
+  if (seconds < 1) return "just now";
+  if (seconds < 60) return `${counted(Math.floor(seconds), "second")} ago`;
+  if (seconds < 60 * 60) return `${counted(Math.floor(seconds / 60), "minute")} ago`;
+  const hours = Math.floor(seconds / 60 / 60);
+  return `${hours < 48 ? counted(hours, "hour") : counted(Math.floor(hours / 24), "day")} ago`;
+}
+
 /** The time of day, with the date in front if that was not today. Both are in seconds. */
 export function clock(time: number, now: number): string {
   const date = new Date(time * 1000);

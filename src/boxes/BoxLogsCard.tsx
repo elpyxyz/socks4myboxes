@@ -13,10 +13,11 @@ function keyOf(line: BoxLogLine, older: BoxLogLine[]): string {
 /** The latest of a box's own log, newest first. Strangers choose some of the text in it. */
 export function BoxLogsCard({ box, logs }: { box: string; logs: BoxLogLine[] }) {
   return (
-    <Card title={`Latest logs received from: ${box}`} icon="logs">
-      <p className="-mt-2 text-text-muted">
-        Up to 20 entries, as of its last report. The box&rsquo;s own web UI has more.
-      </p>
+    <Card
+      title={`Latest logs received from: ${box}`}
+      icon="logs"
+      about="What the box itself wrote down, up to 20 entries, as of its last report. Its own web UI has more."
+    >
       <LogTable
         users
         lines={logs.map((line, index) => ({

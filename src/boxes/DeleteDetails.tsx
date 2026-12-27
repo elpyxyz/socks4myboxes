@@ -3,6 +3,7 @@ import { deleteDetails } from "../api";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Dialog } from "../components/Dialog";
+import { Meanings } from "../components/Meanings";
 
 interface Props {
   /** Of one user of a box, of all users of a box, or of all boxes if empty. */
@@ -16,8 +17,8 @@ interface Props {
 export function DeleteDialog({ whose, name, onDeleted, onClose }: Props) {
   return (
     <Dialog
-      title={`Delete details of ${name}?`}
-      action="Delete details"
+      title={`Delete the history of ${name}?`}
+      action="Delete history"
       danger
       onSubmit={async () => {
         await deleteDetails(whose);
@@ -25,13 +26,21 @@ export function DeleteDialog({ whose, name, onDeleted, onClose }: Props) {
       }}
       onClose={onClose}
     >
-      <p>
-        This deletes the names, visited sites and daily totals stored here, and all of the box logs
-        shown here, as they can name anybody. You cannot get them back.
-      </p>
+      {whose.user === undefined ? (
+        <p>
+          This deletes the names, visited sites and daily totals of all users that are stored here,
+          the logs of the boxes, and the commands that you ran with what they printed. You cannot
+          get them back.
+        </p>
+      ) : (
+        <p>
+          This deletes the visited sites and daily totals stored here of {name}, and all of the box
+          logs shown here, as they can name anybody. You cannot get them back.
+        </p>
+      )}
       <p className="text-text-muted">
-        A box keeps its own records, and what it reports from now on is stored again. That includes
-        its latest logs.
+        Nobody loses their login. A box keeps its own records, and what it reports from now on is
+        stored here again. That includes its latest logs.
       </p>
     </Dialog>
   );
@@ -41,16 +50,20 @@ export function DeleteDialog({ whose, name, onDeleted, onClose }: Props) {
 export function DeleteAllCard({ say }: { say: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card title="Stored details" icon="activity">
-      <Rules />
+    <Card
+      title="What is stored about your boxes"
+      icon="activity"
+      about="This control center keeps a history of what boxes report, and deletes it by itself after a while."
+    >
+      <Stored />
       <Button look="danger" className="self-start phone:self-stretch" onClick={() => setOpen(true)}>
-        Delete details of all boxes
+        Delete all history of all boxes
       </Button>
       {open && (
         <DeleteDialog
           whose={{}}
           name="all boxes"
-          onDeleted={() => say("Deleted the details of all boxes")}
+          onDeleted={() => say("Deleted the history of all boxes")}
           onClose={() => setOpen(false)}
         />
       )}
@@ -58,15 +71,26 @@ export function DeleteAllCard({ say }: { say: (text: string) => void }) {
   );
 }
 
-export function Rules() {
+/** What is kept for how long. The times are in center/stored_details.py. */
+export function Stored() {
   return (
     <>
-      <p>
-        Visited sites and logs of boxes are deleted after 30 days, and the daily totals of each user
-        after a year.
-      </p>
+      <Meanings
+        className="grid-cols-1"
+        of={[
+          [
+            "For 30 days",
+            "The sites that each user visited, the latest logs of the box, and the commands that you ran with what they printed.",
+          ],
+          [
+            "For a year",
+            "How much each user sent and received per day, without the sites, and what you changed from here.",
+          ],
+        ]}
+      />
       <p className="text-text-muted">
-        New ones are only stored while your second factor is on. Removing a box deletes them too.
+        New history is only stored while your second factor is on. Removing a box deletes its
+        history too.
       </p>
     </>
   );
