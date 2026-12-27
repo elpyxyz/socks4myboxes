@@ -122,7 +122,7 @@ class RecordsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 await self.refused(self.records.join("box-9", self.request, "x")), 403
             )
-        entries = self.store.logs(0, 20)["entries"]
+        entries = self.store.logs.page(0, 20)["entries"]
         self.assertEqual(
             [(entry["event"], entry["count"]) for entry in entries],
             [("Join code refused", 1), ("Box joined", 1)],

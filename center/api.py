@@ -24,7 +24,7 @@ from .boxes import (
 )
 from .logs import INFO, WARNING
 from .network import Network
-from .orders import ACTIONS, IN_WORDS, check_password, check_user
+from .orders import ACTIONS, check_password, check_user
 from .passwords import check_new_password, hash_password, matches
 from .signing import Signer
 from .ssh import Ssh
@@ -115,8 +115,8 @@ class Api:
             case "GET", "/api/state":
                 return self._state(), None
             case "POST", "/api/logout":
-                self._sessions.pop(session, None)
                 self._record("Logged out", f"From {_visitor(headers)}.")
+                self._sessions.pop(session, None)
                 return {}, _cookie("", 0, headers)
             case "POST", "/api/password":
                 await self._change_password(data, headers, session)
@@ -126,31 +126,33 @@ class Api:
                 self._turn_on_second_factor(data, headers, session)
             case "POST", "/api/second-factor/off":
                 self._check_code(text(data, "code"), headers)
-                self._store.save_second_factor("", 0)
+                with self._store.transaction():
+                    self._store.save_second_factor("", 0)
+                    self._record(
+                        "Second factor off",
+                        f"By {_visitor(headers)}. The password is enough to log in now, "
+                        "and names and visited sites are neither stored nor shown.",
+                        WARNING,
+                    )
                 self._keep(session)
                 log.info("second factor turned off")
-                self._record(
-                    "Second factor off",
-                    f"By {_visitor(headers)}. The password is enough to log in now, and "
-                    "names and visited sites are neither stored nor shown.",
-                    WARNING,
-                )
             case "POST", "/api/boxes/add":
                 return self._add_box(data), None
             case "POST", "/api/boxes/code":
                 return self._replace_code(number(data, "id")), None
             case "POST", "/api/boxes/remove":
                 box = number(data, "id")
-                name = self._store.name_of(box)
-                self._store.remove_box(box)
+                with self._store.transaction():
+                    self._record(
+                        "Box removed",
+                        f"“{self._store.name_of(box)}”, with everything that was stored "
+                        "about it.",
+                    )
+                    self._store.remove_box(box)
                 self.let_in()
                 log.info("removed box %d", box)
-                self._record(
-                    "Box removed",
-                    f"“{name}”, with everything that was stored about it.",
-                )
             case "POST", "/api/logs":
-                return self._store.logs(*_page(data)), None
+                return self._store.logs.page(*_page(data)), None
             case "POST", "/api/details":
                 return self._details(number(data, "box")), None
             case "POST", "/api/details/visits":
@@ -169,8 +171,8 @@ class Api:
         return {}, None
 
     def _record(self, event: str, what: str, severity: str = INFO) -> None:
-        """In the log of the dashboard. See logs.py for what must not be in there."""
-        self._store.record(severity, event, what, time.time())
+        """In the log of the dashboard, in one transaction with what was done. See logs.py for what must not be in there."""
+        self._store.logs.record(severity, event, what, time.time())
 
     def _takes(self) -> tuple[str, str]:
         """What a login takes: the password's hash, and the second factor's secret."""
@@ -198,9 +200,9 @@ class Api:
             for token, secret in self._offered.items()
             if token in self._sessions
         }
+        self._record("Logged in", f"From {_visitor(headers)}.")
         token = new_secret()
         self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
-        self._record("Logged in", f"From {_visitor(headers)}.")
         return token
 
     def _check_code(self, code: str, headers: dict[str, str]) -> None:
@@ -253,11 +255,12 @@ class Api:
         if not secret or self._store.has_second_factor():
             raise HTTPError(HTTPStatus.CONFLICT, "Start again with Set up.")
         step = self._step_of(secret, text(data, "code"), 0, headers)
-        self._store.save_second_factor(secret, step)
+        with self._store.transaction():
+            self._store.save_second_factor(secret, step)
+            self._record("Second factor on", f"By {_visitor(headers)}.")
         del self._offered[session]
         self._keep(session)
         log.info("second factor turned on")
-        self._record("Second factor on", f"By {_visitor(headers)}.")
 
     async def _check_password(self, password: str, headers: dict[str, str]) -> None:
         """Raise HTTPError unless it is the right one."""
@@ -292,12 +295,13 @@ class Api:
             check_new_password(new)
         await self._check_password(text(data, "current"), headers)
         hashed = await asyncio.to_thread(hash_password, new)
-        self._store.save_password(hashed)
+        with self._store.transaction():
+            self._store.save_password(hashed)
+            self._record(
+                "Password changed", f"By {_visitor(headers)}. Others are logged out."
+            )
         self._keep(session)
         log.info("password changed")
-        self._record(
-            "Password changed", f"By {_visitor(headers)}. Others are logged out."
-        )
 
     def _state(self) -> dict:
         return {
@@ -305,7 +309,7 @@ class Api:
             "started": self._started,
             "second_factor": self._store.has_second_factor(),
             "boxes": self._store.boxes(),
-            "last_log": self._store.last_log(),
+            "log_changes": self._store.logs.changes(),
         }
 
     def _details(self, box: int) -> dict:
@@ -329,11 +333,14 @@ class Api:
                 "shown without it.",
             )
         box = number(data, "box")
-        answer = self._store.visits(box, text(data, "user"), time.time(), *_page(data))
+        with self._store.transaction():
+            answer = self._store.visits(
+                box, text(data, "user"), time.time(), *_page(data)
+            )
+            self._record(
+                "Visited sites opened", f"Of one user of “{self._store.name_of(box)}”."
+            )
         log.info("visited sites of one user of box %d were looked at", box)
-        self._record(
-            "Visited sites opened", f"Of one user of “{self._store.name_of(box)}”."
-        )
         return answer
 
     async def _give_order(self, data: dict) -> int:
@@ -373,11 +380,13 @@ class Api:
             signed = await self._signer.sign(box, {"action": action} | values)
             # Boxes from before orders were signed look only at the values.
             values |= {"signed": signed}
-            order = self._store.give_order(box, time.time(), action, user, values)
+            with self._store.transaction():
+                order = self._store.give_order(box, time.time(), action, user, values)
+                self._record(
+                    "Change requested",
+                    f"“{self._store.name_of(box)}”: {ACTIONS[action]}.",
+                )
         log.info("order %d for box %d: %s", order, box, action)
-        self._record(
-            "Change requested", f"“{self._store.name_of(box)}”: {IN_WORDS[action]}."
-        )
         return order
 
     def _delete_details(self, data: dict) -> None:
@@ -386,16 +395,17 @@ class Api:
         user = text(data, "user") if "user" in data else None
         if user is not None and box is None:
             raise HTTPError(HTTPStatus.BAD_REQUEST, "Say which box the user is on.")
-        self._store.delete_details(time.time(), box, user)
-        whose = "all" if user is None else "one user's"
         whom = "all users" if user is None else "one user"
+        where = "all boxes" if box is None else f"“{self._store.name_of(box)}”"
+        with self._store.transaction():
+            self._store.delete_details(time.time(), box, user)
+            self._record("Details deleted", f"Those of {whom} on {where}.")
+        whose = "all" if user is None else "one user's"
         log.info(
             "deleted %s details of %s",
             whose,
             "all boxes" if box is None else f"box {box}",
         )
-        where = "all boxes" if box is None else f"“{self._store.name_of(box)}”"
-        self._record("Details deleted", f"Those of {whom} on {where}.")
 
     def _add_box(self, data: dict) -> dict:
         way = text(data, "way")
@@ -404,22 +414,26 @@ class Api:
             key = check_key(way, text(data, "key"))
         self._check_ready(way)
         try:
-            box = self._store.add_box(name, way, key, time.time())
+            with self._store.transaction():
+                box = self._store.add_box(name, way, key, time.time())
+                self._record("Box added", f"“{name}”, which connects {_OVER[way]}.")
+                invitation = self._invitation(box)
         except Taken as error:
             raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
         log.info("added box %r over %s", name, way)
-        self._record("Box added", f"“{name}”, which connects {_OVER[way]}.")
         self.let_in()
-        return self._invitation(box)
+        return invitation
 
     def _replace_code(self, box: int) -> dict:
         connection = self._store.connection(box)
         if not connection:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
         self._check_ready(connection["way"])  # or the old code would stop for nothing
+        with self._store.transaction():
+            self._record("New join code", f"For “{self._store.name_of(box)}”.")
+            invitation = self._invitation(box)
         log.info("new join code for box %d", box)
-        self._record("New join code", f"For “{self._store.name_of(box)}”.")
-        return self._invitation(box)
+        return invitation
 
     def let_in(self) -> None:
         """Tell the parts that boxes connect to who is known now."""

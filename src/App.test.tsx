@@ -185,7 +185,7 @@ beforeEach(() => {
       added: NOW - 9000,
     },
   };
-  center = { now: NOW, started: NOW - 9000, second_factor: false, last_log: 0, boxes: [HOME] };
+  center = { now: NOW, started: NOW - 9000, second_factor: false, log_changes: 0, boxes: [HOME] };
   logs = [];
   vi.stubGlobal("fetch", vi.fn(fakeCenter));
 });
@@ -639,7 +639,6 @@ test("the logs are a table, newest first, that follows what happens", async () =
     entry(2, { severity: "warning", event: "Wrong password", count: 4 }),
     entry(1),
   ];
-  center.last_log = 3;
   render(<App />);
   fireEvent.click((await screen.findAllByRole("link", { name: "Logs" }))[0]!);
   location.hash = "#logs"; // as a browser does
@@ -656,8 +655,11 @@ test("the logs are a table, newest first, that follows what happens", async () =
   ]);
   expect(screen.queryByRole("button", { name: /^Expand/ })).toBeNull(); // all of it fits
   logs = [entry(4), ...logs];
-  center = { ...center, last_log: 4 };
+  center = { ...center, log_changes: 1 };
   await screen.findByText("From 192.0.2.4.", {}, { timeout: 3000 });
+  logs = [entry(4, { count: 2 }), ...logs.slice(1)];
+  center = { ...center, log_changes: 2 };
+  await screen.findByText("From 192.0.2.4. 2 times within 10 minutes.", {}, { timeout: 3000 });
 });
 
 test("a text that does not fit on its line can be expanded", async () => {
@@ -689,7 +691,7 @@ test("older logs are on the next pages, which stay as they are", async () => {
   await screen.findByText("21 to 21 of 21");
   const asked = posted.length;
   const polled = vi.mocked(fetch).mock.calls.length;
-  center = { ...center, last_log: 22 };
+  center = { ...center, log_changes: 1 };
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(polled + 1), {
     timeout: 4000,
   });
@@ -701,4 +703,20 @@ test("without any logs it says so", async () => {
   location.hash = "#logs";
   render(<App />);
   await screen.findByText("Nothing has happened yet.");
+});
+
+test("a page that does not come leaves the one before, and can be asked for again", async () => {
+  location.hash = "#logs";
+  logs = Array.from({ length: 21 }, (_, index) => entry(21 - index));
+  render(<App />);
+  await screen.findByText("1 to 20 of 21");
+  const older = screen.getByRole("button", { name: "Older" });
+  down = true;
+  fireEvent.click(older);
+  await screen.findByText(/^The server is not answering.*running\.$/);
+  screen.getByText("1 to 20 of 21");
+  down = false;
+  await waitFor(() => expect(older.getAttribute("aria-disabled")).toBe("false"));
+  fireEvent.click(older);
+  await screen.findByText("21 to 21 of 21");
 });

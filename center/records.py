@@ -126,12 +126,14 @@ class Records:
             )
         # The code is used up only once there is a certificate.
         certificate = await self._authority.sign_box(request, *box)
-        if self._store.join(*said) != box:
-            raise HTTPError(
-                HTTPStatus.SERVICE_UNAVAILABLE, "Something else came first. Try again."
-            )
+        with self._store.transaction():
+            if self._store.join(*said) != box:
+                raise HTTPError(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "Something else came first. Try again.",
+                )
+            self._record(box[0], "Box joined", "has joined with its code")
         log.info("box %d joined", box[0])
-        self._record(box[0], "Box joined", "has joined with its code")
         return {"certificate": certificate}
 
     def _record_refusal(self) -> None:
@@ -141,11 +143,11 @@ class Records:
             return
         self._next_refusal = time.monotonic() + REFUSAL_SECONDS
         text = "Something tried to join with a code that is wrong, used or too old."
-        self._store.record(WARNING, "Join code refused", text, time.time())
+        self._store.logs.record(WARNING, "Join code refused", text, time.time())
 
     def _record(self, box: int, event: str, what: str) -> None:
         text = f"“{self._store.name_of(box)}” {what}."
-        self._store.record(INFO, event, text, time.time())
+        self._store.logs.record(INFO, event, text, time.time())
 
     def _save_report(self, box: int, data: dict, sent: dict) -> None:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getLogs, messageOf, type Center, type LogEntry, type Logs } from "../api";
+import { useLayoutEffect, useRef, useState } from "react";
+import { getLogs, type Center, type LogEntry } from "../api";
 import { Button } from "../components/Button";
 import { Card, Tray } from "../components/Card";
 import { Icon } from "../components/Icon";
@@ -7,6 +7,7 @@ import { Page } from "../components/Page";
 import { Pager } from "../components/Pager";
 import { Cell, Row, Table } from "../components/Table";
 import { moment } from "../format";
+import { usePages } from "../usePages";
 import type { Server } from "../useServer";
 
 /** Each has a shape of its own too, for those who cannot tell the colors apart. */
@@ -16,47 +17,14 @@ const SEVERITIES = {
   error: { name: "Error", color: "text-bad" },
 };
 
-interface Place {
-  /** How many entries a page has. */
-  size: number;
-  /** For each page up to this one, the number of the entry it comes after. 0 is the first. */
-  starts: number[];
-}
-
 /** What the control center noticed, see center/logs.py. */
 export function LogsPage({ server, center }: { server: Server; center: Center }) {
-  const [shown, setShown] = useState<Logs & Place>();
-  /** What was asked for last. It is shown once it is here. */
-  const [place, setPlace] = useState<Place>({ size: 20, starts: [0] });
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  // The first page follows what happens. The others stay as they are.
-  const newest = place.starts.length === 1 ? center.last_log : 0;
-
-  useEffect(() => {
-    let left = false;
-    getLogs(place.size, place.starts.at(-1))
-      .then(
-        (logs) => {
-          if (left) return;
-          setShown({ ...logs, ...place });
-          setError("");
-        },
-        (error) => left || setError(messageOf(error)),
-      )
-      .finally(() => left || setBusy(false));
-    return () => {
-      left = true;
-    };
-  }, [place, newest]);
-
-  function show(size: number, starts: number[]) {
-    if (busy) return;
-    setBusy(true);
-    setPlace({ size, starts });
-  }
-
-  const { entries = [], more = false, total = 0, size = 20, starts = [0] } = shown ?? {};
+  const { answer, problem, pager } = usePages(
+    getLogs,
+    ({ entries }) => entries,
+    center.log_changes,
+  );
+  const { entries = [] } = answer ?? {};
   return (
     <Page server={server} page="logs">
       <Tray>
@@ -66,9 +34,9 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
             and visited sites.
           </p>
           <p className="text-bad empty:hidden" role="alert">
-            {error}
+            {problem}
           </p>
-          {shown && !entries.length && <p>Nothing has happened yet.</p>}
+          {answer && !entries.length && <p>Nothing has happened yet.</p>}
           {entries.length > 0 && (
             <Table columns={["Severity", "Event", "Date and time", "What happened"]}>
               {entries.map((entry) => (
@@ -76,16 +44,7 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
               ))}
             </Table>
           )}
-          <Pager
-            shown={entries.length}
-            skipped={(starts.length - 1) * size}
-            total={total}
-            size={size}
-            busy={busy}
-            onSize={(size) => show(size, [0])}
-            onNewer={starts.length > 1 && (() => show(size, starts.slice(0, -1)))}
-            onOlder={more && (() => show(size, [...starts, entries.at(-1)!.number]))}
-          />
+          <Pager {...pager} />
         </Card>
       </Tray>
     </Page>

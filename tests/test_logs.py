@@ -1,20 +1,25 @@
 """The log that the dashboard shows: what gets in, what does not, and for how long."""
 
+import asyncio
+import contextlib
+import io
 import json
 import logging
+import os
+import sqlite3
 import time
 from unittest import mock
 
-from center.logs import MOST_LOGS, ONE_ENTRY_SECONDS, LogHandler
-from center.store import QUIET_SECONDS
-from tests.test_center import PASSWORD, WIREGUARD_KEY
+from center import __main__ as program
+from center.logs import MOST_LOGS, ONE_ENTRY_SECONDS, QUIET_SECONDS, LogHandler
+from tests.test_center import PASSWORD, WIREGUARD_KEY, other_key
 from tests.test_details import DAY, NOW, DetailsCase, event
 
 
 class LogsTest(DetailsCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
-        with self.store._transaction() as db:
+        with self.store.transaction() as db:
             db.execute("DELETE FROM logs")  # of logging in and adding the boxes
 
     async def logs(self, before=0, most=100):
@@ -28,7 +33,7 @@ class LogsTest(DetailsCase):
         return [(entry["severity"], entry["event"]) for entry in reversed(entries)]
 
     def record(self, text="x", now=NOW, event="Test"):
-        self.store.record("info", event, text, now)
+        self.store.logs.record("info", event, text, now)
 
     async def test_it_takes_a_login(self):
         self.cookie = ""
@@ -101,12 +106,12 @@ class LogsTest(DetailsCase):
 
     async def test_a_box_that_goes_silent_is_noticed_once(self):
         self.report(now=NOW)
-        self.store.note_quiet_boxes(NOW + QUIET_SECONDS - 1, NOW - DAY)
+        self.store.logs.note_quiet_boxes(NOW + QUIET_SECONDS - 1, NOW - DAY)
         # Nobody could report while the control center was off.
-        self.store.note_quiet_boxes(NOW + DAY, NOW + DAY - 1)
+        self.store.logs.note_quiet_boxes(NOW + DAY, NOW + DAY - 1)
         self.assertEqual(await self.events(), [])
         for more in (1, 60):
-            self.store.note_quiet_boxes(NOW + QUIET_SECONDS + more, NOW - DAY)
+            self.store.logs.note_quiet_boxes(NOW + QUIET_SECONDS + more, NOW - DAY)
         self.report(now=NOW + 600)
         self.report(now=NOW + 660)
         self.assertEqual(
@@ -156,8 +161,6 @@ class LogsTest(DetailsCase):
         self.assertEqual(
             (await self.call("logs", {"before": 0, "most": 10**9}))[0], 400
         )
-        newest = (await self.call("state"))[1]["last_log"]
-        self.assertEqual(newest, first["entries"][0]["number"])
 
     async def test_it_is_kept_for_a_year(self):
         self.record(now=NOW - 366 * DAY)
@@ -167,8 +170,8 @@ class LogsTest(DetailsCase):
         self.assertEqual(entry["text"], "y")
 
     async def test_errors_of_the_server_get_in_and_nothing_less(self):
-        log = logging.Logger("test")
-        log.addHandler(LogHandler(self.store))
+        log = logging.Logger("center.test")
+        log.addHandler(LogHandler(self.store.logs))
         log.warning("not this")
         log.error("cannot store: %s", "disk\u202e full" + "x" * 5000)
         try:
@@ -182,13 +185,124 @@ class LogsTest(DetailsCase):
         self.assertEqual(failed["text"], "request failed (KeyError)")
 
     async def test_a_log_that_cannot_be_written_stops_nothing(self):
-        handler = LogHandler(self.store)
+        handler = LogHandler(self.store.logs)
         self.store.close()
         with mock.patch.object(handler, "handleError") as complained:
-            handler.handle(logging.makeLogRecord({"msg": "x"}))
+            handler.handle(logging.makeLogRecord({"name": "center", "msg": "x"}))
         complained.assert_called_once()
 
     async def test_adding_a_box_says_how_it_connects(self):
         await self.call("boxes/remove", {"id": 1})
         await self.add("garage", "wireguard", WIREGUARD_KEY)
-        self.assertIn("garage", (await self.logs())["entries"][0]["text"])
+        text = (await self.logs())["entries"][0]["text"]
+        self.assertEqual(text, "“garage”, which connects over WireGuard.")
+
+    async def test_the_page_can_tell_that_there_is_something_new(self):
+        async def changes():
+            return (await self.call("state"))[1]["log_changes"]
+
+        before = await changes()
+        self.assertEqual(await changes(), before)
+        self.record()
+        added = await changes()
+        self.record()  # only counted
+        self.assertEqual(len({before, added, await changes()}), 3)
+
+    async def test_nothing_is_done_without_its_entry(self):
+        self.report(orders="allow")
+        order = {"box": 1, "user": "bob", "action": "remove_user"}
+        before = await self.boxes()
+        error = sqlite3.OperationalError("disk full")
+        with mock.patch.object(self.store.logs, "record", side_effect=error):
+            for path, data in {
+                "boxes/remove": {"id": 1},
+                "boxes/add": {"name": "garage", "way": "https", "key": ""},
+                "boxes/code": {"id": 1},
+                "password": {"current": PASSWORD, "new": "another password"},
+                "details/delete": {},
+                "orders/give": order,
+                "logout": {},
+            }.items():
+                status, answer = await self.call(path, data)
+                self.assertEqual(status, 500, path)
+                self.assertIn("Nothing changed", answer["error"])
+        # So it is still logged in, too.
+        self.assertEqual(await self.boxes(), before)
+        self.assertEqual(self.names(), ["alice", "bob"])
+        self.assertEqual(self.store.take_orders(1, time.time()), [])
+
+    async def test_nobody_logs_in_without_an_entry(self):
+        self.store.save_second_factor("", 0)
+        self.cookie = ""
+        error = sqlite3.OperationalError("disk full")
+        with mock.patch.object(self.store.logs, "record", side_effect=error):
+            status, _ = await self.call("login", {"password": PASSWORD})
+        self.assertEqual((status, self.cookie), (500, ""))
+
+    async def test_words_that_are_not_ours_stay_out(self):
+        handler = LogHandler(self.store.logs)
+        try:
+            raise KeyError("alice")
+        except KeyError as error:
+            info = (KeyError, error, None)
+        message = "exception=KeyError('alice')"
+        record = {"name": "asyncio", "msg": message, "exc_info": info}
+        handler.handle(logging.makeLogRecord(record))
+        (entry,) = (await self.logs())["entries"]
+        self.assertEqual(entry["text"], "unexpected error in asyncio (KeyError)")
+
+    async def test_an_error_does_not_wait_for_a_locked_database(self):
+        handler = LogHandler(self.store.logs)
+        with contextlib.closing(sqlite3.connect(self.path)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            started = time.monotonic()
+            with mock.patch.object(handler, "handleError") as complained:
+                handler.handle(logging.makeLogRecord({"name": "center", "msg": "x"}))
+            self.assertLess(time.monotonic() - started, 1)
+            complained.assert_called_once()
+        # Everything else still waits.
+        (usual,) = self.store._db.execute("PRAGMA busy_timeout").fetchone()
+        self.assertEqual(usual, 5000)
+
+    async def test_the_program_keeps_looking_for_silent_boxes(self):
+        self.report(now=NOW - 5)
+        with (
+            mock.patch("center.logs.QUIET_SECONDS", 0),
+            mock.patch.object(program, "LOOK_SECONDS", 0.01),
+        ):
+            watching = asyncio.create_task(program.watch_boxes(self.store))
+            await asyncio.sleep(0.1)
+            watching.cancel()
+        self.assertEqual(await self.events(), [("warning", "Box silent")])
+
+    def run_command(self, *arguments):
+        """As `python -m center` with these."""
+        with (
+            mock.patch.object(program, "DATABASE", self.path),
+            mock.patch.object(program, "NETWORK", os.path.dirname(self.path)),
+            mock.patch.dict(program.HOSTS, https="control.example.com"),
+            mock.patch("sys.argv", ["center", *arguments]),
+            mock.patch("getpass.getpass", return_value="set on the server"),
+            mock.patch("logging.basicConfig"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            program.main()
+
+    async def test_what_is_done_on_the_server_is_logged(self):
+        self.run_command("device", "add", "laptop", other_key(1))
+        self.run_command("device", "remove", "laptop")
+        with self.assertRaises(SystemExit):
+            self.run_command("device", "remove", "laptop")
+        self.run_command("second-factor", "off")
+        self.run_command("password")
+        await self.call("login", {"password": "set on the server"})
+        self.assertEqual(
+            await self.events(),
+            [
+                ("info", "Device added"),
+                ("info", "Device removed"),
+                ("warning", "Second factor off"),
+                ("info", "Password changed"),
+                ("info", "Logged in"),
+            ],
+        )

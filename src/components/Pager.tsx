@@ -3,7 +3,7 @@ import { Button } from "./Button";
 /** How many entries a page can have. The server takes no others. */
 const SIZES = [20, 50, 100];
 
-interface Props {
+export interface PagerProps {
   /** How many entries are on this page, on those before it, and on all. */
   shown: number;
   skipped: number;
@@ -19,7 +19,7 @@ interface Props {
 }
 
 /** The way to the other pages of a long list. */
-export function Pager({ shown, skipped, total, size, busy, onSize, onNewer, onOlder }: Props) {
+export function Pager({ shown, skipped, total, size, busy, onSize, onNewer, onOlder }: PagerProps) {
   if (total === 0) return null;
   return (
     <nav aria-label="Pages of this list" className="flex flex-wrap items-center gap-x-4 gap-y-3">

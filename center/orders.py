@@ -16,10 +16,8 @@ MOST_ORDERS = 10
 # As agreed with the boxes.
 _MOST_DONE = 20
 
-ACTIONS = ("disconnect", "add_user", "change_password", "remove_user")
-
-# For the log of the dashboard, which names no users.
-IN_WORDS = {
+# With words for the log of the dashboard, which names no users.
+ACTIONS = {
     "disconnect": "end a connection",
     "add_user": "add a user",
     "change_password": "change the password of a user",

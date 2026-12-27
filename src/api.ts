@@ -45,8 +45,8 @@ export interface Center {
   started: number;
   /** Whether logging in also takes a code from a phone. */
   second_factor: boolean;
-  /** The number of the newest entry in the logs, or 0. */
-  last_log: number;
+  /** Another number whenever something was added to the logs. */
+  log_changes: number;
   /** By name. */
   boxes: Box[];
 }
