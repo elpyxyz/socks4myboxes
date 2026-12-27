@@ -1,123 +1,20 @@
-"""What the control center remembers, in one SQLite file."""
+"""What the control center remembers, in one SQLite file.
+
+The boxes, devices and settings are here. The logs, the orders and the details of what boxes
+report are parts of their own.
+"""
 
 import contextlib
 import json
 import os
 import sqlite3
-from collections.abc import Iterable, Iterator
 
-from .details import (
-    MOST_TOTALS,
-    MOST_VISITS,
-    TOTALS_DAYS,
-    VISITS_DAYS,
-    day_before,
-    day_of,
-)
-from .logs import INFO, WARNING, Logs
+from .copies import Copies
+from .database import connect, set_up, transaction
+from .logs import Logs
 from .network import BOXES, DEVICES
-from .orders import ACTIONS, MOST_ORDERS, ORDER_SECONDS, state_of
-
-# How long you can go on looking at one user's visited sites before it counts as another look.
-ONE_LOOK_SECONDS = 10 * 60
-
-# Each entry brings the database from one version to the next.
-_VERSIONS = (
-    (
-        "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT",
-        # AUTOINCREMENT, so that a new box never gets the number of a removed one.
-        # Of the join code only the hash is kept, so a stolen file lets nobody join.
-        """CREATE TABLE boxes (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE,
-        way TEXT NOT NULL, key TEXT NOT NULL,
-        added REAL NOT NULL,
-        code_hash TEXT NOT NULL, code_expires REAL NOT NULL
-    ) STRICT""",
-        "CREATE UNIQUE INDEX box_keys ON boxes (key) WHERE key != ''",
-    ),
-    (
-        # The hash of the certificate request that the join code was used with.
-        "ALTER TABLE boxes ADD COLUMN used_with TEXT NOT NULL DEFAULT ''",
-        # How many certificates it got, and the oldest that still lets it in.
-        "ALTER TABLE boxes ADD COLUMN certificates INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE boxes ADD COLUMN oldest INTEGER NOT NULL DEFAULT 1",
-        "ALTER TABLE boxes ADD COLUMN seen REAL",
-        "ALTER TABLE boxes ADD COLUMN report TEXT NOT NULL DEFAULT 'null'",
-    ),
-    (
-        # The last part of its address in the WireGuard network, if it is in there.
-        "ALTER TABLE boxes ADD COLUMN host INTEGER",
-        """UPDATE boxes SET host = 15 + (
-            SELECT count(*) FROM boxes AS other
-            WHERE other.way = 'wireguard' AND other.id <= boxes.id
-        ) WHERE way = 'wireguard'""",
-        # What you open the dashboard with.
-        """CREATE TABLE devices (
-        name TEXT NOT NULL, folded TEXT NOT NULL UNIQUE,
-        key TEXT NOT NULL UNIQUE, host INTEGER NOT NULL UNIQUE
-    ) STRICT""",
-    ),
-    (
-        # Who visited what. The user is "" if there was no login, or an unknown name.
-        """CREATE TABLE visits (
-        number INTEGER PRIMARY KEY,
-        box INTEGER NOT NULL, started INTEGER NOT NULL, id INTEGER NOT NULL,
-        user TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
-        client TEXT NOT NULL, detail TEXT NOT NULL,
-        sent INTEGER NOT NULL, received INTEGER NOT NULL,
-        seconds REAL NOT NULL, time REAL NOT NULL,
-        UNIQUE (box, started, id)
-    ) STRICT""",
-        "CREATE INDEX visits_of_user ON visits (box, user, number)",
-        "CREATE INDEX visits_by_time ON visits (time)",
-        # Without sites.
-        """CREATE TABLE totals (
-        box INTEGER NOT NULL, day TEXT NOT NULL, user TEXT NOT NULL,
-        opened INTEGER NOT NULL, sent INTEGER NOT NULL, received INTEGER NOT NULL,
-        PRIMARY KEY (box, day, user)
-    ) STRICT, WITHOUT ROWID""",
-        # Where its last report came from, or "" if that cannot be told, and when the
-        # certificate that it used runs out.
-        "ALTER TABLE boxes ADD COLUMN address TEXT NOT NULL DEFAULT ''",
-        "ALTER TABLE boxes ADD COLUMN certificate_ends REAL",
-        # Who the box knew and what was open when it reported last.
-        "ALTER TABLE boxes ADD COLUMN users TEXT NOT NULL DEFAULT '[]'",
-        "ALTER TABLE boxes ADD COLUMN connections TEXT NOT NULL DEFAULT '[]'",
-        # The day on which you last deleted details of it.
-        "ALTER TABLE boxes ADD COLUMN cleared TEXT NOT NULL DEFAULT ''",
-        # When you looked at the visited sites of whom. The user is NULL once deleted.
-        """CREATE TABLE looks (
-        time REAL NOT NULL, box INTEGER NOT NULL, user TEXT
-    ) STRICT""",
-    ),
-    (
-        # What you had boxes change. The user is "" if it was about none, and NULL once
-        # deleted. The values are for the box, and gone once it has them.
-        """CREATE TABLE orders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        time REAL NOT NULL, box INTEGER NOT NULL,
-        action TEXT NOT NULL, user TEXT, "values" TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'waiting', error TEXT NOT NULL DEFAULT ''
-    ) STRICT""",
-        "CREATE INDEX orders_of_box ON orders (box, id)",
-    ),
-    (
-        # See logs.py. The time is that of the first, if the same happened several times.
-        """CREATE TABLE logs (
-        number INTEGER PRIMARY KEY,
-        time REAL NOT NULL, severity TEXT NOT NULL, event TEXT NOT NULL,
-        text TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1
-    ) STRICT""",
-        "CREATE INDEX logs_of_event ON logs (event, number)",
-        # Whether the log says that it stopped reporting.
-        "ALTER TABLE boxes ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0",
-    ),
-    (
-        # The latest of the box's own log when it reported last, oldest first.
-        "ALTER TABLE boxes ADD COLUMN latest_logs TEXT NOT NULL DEFAULT '[]'",
-    ),
-)
+from .orders import Orders
+from .stored_details import StoredDetails
 
 
 class Taken(Exception):
@@ -128,11 +25,11 @@ class Store:
     def __init__(self, path: str) -> None:
         # Created here so that nobody else can read it, not even briefly.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
-        self._db = sqlite3.connect(path, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        # What is deleted is overwritten, and not only marked as free.
-        self._db.execute("PRAGMA secure_delete = ON")
+        self._db = connect(path)
         self.logs = Logs(self._db, self.transaction)
+        self.orders = Orders(self._db, self.transaction, self.logs)
+        self.details = StoredDetails(self._db, self.transaction)
+        self.copies = Copies(os.path.dirname(path))
         try:
             self._set_up()
         except BaseException:
@@ -141,24 +38,11 @@ class Store:
 
     def _set_up(self) -> None:
         with self.transaction() as db:
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > len(_VERSIONS):
-                raise ValueError("The database was made by a newer version.")
-            for statements in _VERSIONS[version:]:
-                for statement in statements:
-                    db.execute(statement)
-            db.execute(f"PRAGMA user_version = {len(_VERSIONS)}")
+            set_up(db)
 
-    @contextlib.contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Everything in the block is saved, or nothing is. One inside another is part of
-        that. Never await in the block: others would write into it."""
-        if self._db.in_transaction:
-            yield self._db
-            return
-        with self._db:  # commits, or rolls back after an error
-            self._db.execute("BEGIN IMMEDIATE")
-            yield self._db
+    def transaction(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        """See ``transaction`` in database.py."""
+        return transaction(self._db)
 
     def close(self) -> None:
         self._db.close()
@@ -379,295 +263,20 @@ class Store:
             if before:
                 name, quiet, last = before
                 self.logs.note_report(name, bool(quiet), json.loads(last), report, now)
-            row = db.execute(
+            known = db.execute(
                 "UPDATE boxes SET seen = ?, report = ?, connections = '[]', "
-                "latest_logs = '[]', quiet = 0 WHERE id = ? RETURNING cleared",
+                "latest_logs = '[]', quiet = 0 WHERE id = ?",
                 (now, json.dumps(report), box),
-            ).fetchone()
-            if not row or not details or not self.has_second_factor():
-                return
-            db.execute(
-                "UPDATE boxes SET users = ?, connections = ?, latest_logs = ? "
-                "WHERE id = ?",
-                (
-                    json.dumps(details["users"]),
-                    json.dumps(details["connections"]),
-                    json.dumps(details["logs"]),
-                    box,
-                ),
-            )
-            if details["visits"] and _count(db, "visits", box) < MOST_VISITS:
-                # The same one can come twice, if our answer got lost.
-                db.executemany(
-                    "INSERT OR IGNORE INTO visits (box, started, id, user, kind, target, "
-                    "client, detail, sent, received, seconds, time) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [(box, details["started"], *visit) for visit in details["visits"]],
-                )
-            room = _count(db, "totals", box) < MOST_TOTALS
-            for day, user, *counts in details["traffic"]:
-                changed = db.execute(
-                    "UPDATE totals SET opened = ?, sent = ?, received = ? "
-                    "WHERE box = ? AND day = ? AND user = ?",
-                    (*counts, box, day, user),
-                )
-                # A box sends the last 30 days again when it starts. That must not bring
-                # back what you deleted.
-                if not changed.rowcount and room and day > row["cleared"]:
-                    db.execute(
-                        "INSERT INTO totals VALUES (?, ?, ?, ?, ?, ?)",
-                        (box, day, user, *counts),
-                    )
-
-    def details(self, box: int, now: float) -> dict | None:
-        """The users of a box and their totals, and the latest of its log, but no list of
-        visited sites. None if there is no box."""
-        row = self._db.execute(
-            "SELECT users, connections, latest_logs FROM boxes WHERE id = ?", (box,)
-        ).fetchone()
-        if not row:
-            return None
-        since = day_before(now, VISITS_DAYS - 1)
-        known = set(json.loads(row["users"]))
-        users = {name: _nothing() for name in known}
-        for connection in json.loads(row["connections"]):
-            users.setdefault(connection["user"], _nothing())["open"] += 1
-        for name, sent, received in self._db.execute(
-            "SELECT user, "
-            f"{_sum('iif(day >= ?, sent, 0)')}, {_sum('iif(day >= ?, received, 0)')} "
-            "FROM totals WHERE box = ? GROUP BY user",
-            (since, since, box),
-        ):
-            users.setdefault(name, _nothing()).update(sent=sent, received=received)
-        for (name,) in self._db.execute(
-            "SELECT DISTINCT user FROM visits WHERE box = ?", (box,)
-        ):
-            users.setdefault(name, _nothing())
-        return {
-            # Those without a login last.
-            "users": [
-                {"name": name, "known": name in known} | users[name]
-                for name in sorted(
-                    users, key=lambda name: (not name, name.casefold(), name)
-                )
-            ],
-            "days": _rows(
-                self._db.execute(
-                    f"SELECT day, {_sum('opened')} AS opened, {_sum('sent')} AS sent, "
-                    f"{_sum('received')} AS received FROM totals WHERE box = ? AND day >= ? "
-                    "GROUP BY day ORDER BY day",
-                    (box, since),
-                )
-            ),
-            "looks": _rows(
-                self._db.execute(
-                    "SELECT time, user FROM looks WHERE box = ? "
-                    "ORDER BY time DESC LIMIT 5",
-                    (box,),
-                )
-            ),
-            "orders": [
-                {
-                    "id": order["id"],
-                    "time": order["time"],
-                    "action": order["action"],
-                    "user": order["user"],
-                    "state": state_of(order["status"], order["time"], now),
-                    "error": order["error"],
-                }
-                for order in self._db.execute(
-                    "SELECT * FROM orders WHERE box = ? ORDER BY id DESC LIMIT 10",
-                    (box,),
-                )
-            ],
-            "logs": json.loads(row["latest_logs"])[::-1],
-        }
-
-    def give_order(
-        self, box: int, now: float, action: str, user: str, values: dict
-    ) -> int:
-        """Return its number. ``user`` is only for the log, ``values`` go to the box."""
-        return self._db.execute(
-            'INSERT INTO orders (time, box, action, user, "values") '
-            "VALUES (?, ?, ?, ?, ?)",
-            (now, box, action, user, json.dumps(values)),
-        ).lastrowid
-
-    def order(self, number: int, now: float) -> tuple[str, str] | None:
-        """Its state, and what went wrong."""
-        row = self._db.execute(
-            "SELECT status, time, error FROM orders WHERE id = ?", (number,)
-        ).fetchone()
-        if not row:
-            return None
-        state = state_of(row["status"], row["time"], now)
-        if state == "missed":
-            self._forget_missed_orders(now)
-        return state, row["error"]
-
-    def take_orders(self, box: int, now: float) -> list[dict]:
-        """For the box, which gets each one only once: better never than twice."""
-        waiting = "FROM orders WHERE box = ? AND status = 'waiting' AND time >= ?"
-        which = (box, now - ORDER_SECONDS)
-        # Asked for all the time, so without a transaction as long as there are none.
-        if not self._db.execute(f"SELECT 1 {waiting}", which).fetchone():
-            return []
-        with self.transaction() as db:
-            rows = db.execute(
-                f'SELECT id, action, "values" {waiting} ORDER BY id LIMIT ?',
-                (*which, MOST_ORDERS),
-            ).fetchall()
-            db.executemany(
-                "UPDATE orders SET status = 'sent', \"values\" = '{}' WHERE id = ?",
-                [(row["id"],) for row in rows],
-            )
-        return [
-            {"id": row["id"], "action": row["action"]} | json.loads(row["values"])
-            for row in rows
-        ]
-
-    def finish_orders(self, box: int, done: list[tuple[int, str]], now: float) -> None:
-        if not done:
-            return
-        with self.transaction() as db:
-            for number, error in done:
-                row = db.execute(
-                    "UPDATE orders SET status = iif(?1 = '', 'done', 'failed'), error = ?1 "
-                    "WHERE id = ?2 AND box = ?3 AND status = 'sent' "
-                    "RETURNING action, (SELECT name FROM boxes WHERE id = ?3) AS name",
-                    (error, number, box),
-                ).fetchone()
-                if not row:
-                    continue
-                what = f"“{row['name']}”: {ACTIONS[row['action']]}."
-                if error:
-                    # Not the reason, which can have the name of the user.
-                    what += " The page of the box says why it did not."
-                    self.logs.record(WARNING, "Change failed", what, now)
-                else:
-                    self.logs.record(INFO, "Change made", what, now)
-
-    def _forget_missed_orders(self, now: float) -> None:
-        """The values of those that the box never asked for."""
-        self._db.execute(
-            "UPDATE orders SET \"values\" = '{}' WHERE status = 'waiting' AND time < ?",
-            (now - ORDER_SECONDS,),
-        )
-
-    def visits(self, box: int, user: str, now: float, before: int, most: int) -> dict:
-        """What one user visited, latest first, and what they have open.
-
-        ``before`` is the number of the last one you have, or 0 for the latest. That
-        you looked is written down, once for a few minutes.
-        """
-        with self.transaction() as db:
-            row = db.execute(
-                "SELECT connections FROM boxes WHERE id = ?", (box,)
-            ).fetchone()
-            if row:
-                db.execute(
-                    "INSERT INTO looks SELECT ?1, ?2, ?3 WHERE NOT EXISTS ("
-                    "SELECT 1 FROM looks WHERE box = ?2 AND user = ?3 AND time > ?4)",
-                    (now, box, user, now - ONE_LOOK_SECONDS),
-                )
-        since = now - VISITS_DAYS * 24 * 60 * 60
-        (total,) = self._db.execute(
-            "SELECT count(*) FROM visits WHERE box = ? AND user = ? AND time >= ?",
-            (box, user, since),
-        ).fetchone()
-        visits = self._db.execute(
-            "SELECT number, kind, target, client, detail, sent, received, seconds, time "
-            "FROM visits WHERE box = ? AND user = ? AND number < ? AND time >= ? "
-            "ORDER BY number DESC LIMIT ?",
-            (box, user, before or 2**62, since, most + 1),
-        ).fetchall()
-        return {
-            "connections": [
-                connection
-                for connection in (json.loads(row["connections"]) if row else [])
-                if connection["user"] == user
-            ],
-            "visits": _rows(visits[:most]),
-            "more": len(visits) > most,
-            "total": total,
-        }
-
-    def delete_details(self, now: float, box: int | None, user: str | None) -> None:
-        """Of one user of a box, or of all of its users, or of all boxes."""
-        where, values = ("TRUE", []) if box is None else ("box = ?", [box])
-        whose, names = (" AND user = ?", [user]) if user is not None else ("", [])
-        with self.transaction() as db:
-            for table in ("visits", "totals"):
-                db.execute(f"DELETE FROM {table} WHERE {where}{whose}", values + names)
-            # That you looked or changed something stays, but not whom it was about.
-            for table in ("looks", "orders"):
-                db.execute(
-                    f"UPDATE {table} SET user = NULL WHERE {where}{whose}",
-                    values + names,
-                )
-            for row in db.execute(
-                "SELECT id, users, connections FROM boxes WHERE id = ?1 OR ?1 IS NULL",
-                (box,),
-            ).fetchall():
-                users = json.loads(row["users"])
-                connections = json.loads(row["connections"])
-                db.execute(
-                    # All of the logs, as their text can name anybody.
-                    "UPDATE boxes SET cleared = ?, users = ?, connections = ?, "
-                    "latest_logs = '[]' WHERE id = ?",
-                    (
-                        day_of(now),
-                        json.dumps([n for n in users if user not in (None, n)]),
-                        json.dumps(
-                            [c for c in connections if user not in (None, c["user"])]
-                        ),
-                        row["id"],
-                    ),
-                )
+            ).rowcount
+            if known and details and self.has_second_factor():
+                self.details.save(box, details)
 
     def delete_old(self, now: float) -> None:
         """What has been kept for as long as it may."""
-        self._forget_missed_orders(now)
-        with self.transaction() as db:
-            db.execute(
-                "DELETE FROM visits WHERE time < ?", (now - VISITS_DAYS * 24 * 60 * 60,)
-            )
-            # Of a box that no longer reports. Each report replaces them.
-            db.execute(
-                "UPDATE boxes SET latest_logs = (SELECT json_group_array(json(value)) "
-                "FROM json_each(latest_logs) WHERE value ->> 'time' >= ?) "
-                "WHERE latest_logs != '[]'",
-                (now - VISITS_DAYS * 24 * 60 * 60,),
-            )
-            db.execute(
-                "DELETE FROM totals WHERE day < ?", (day_before(now, TOTALS_DAYS),)
-            )
-            for table in ("looks", "orders"):
-                db.execute(
-                    f"DELETE FROM {table} WHERE time < ?",
-                    (now - TOTALS_DAYS * 24 * 60 * 60,),
-                )
+        self.orders.forget_missed(now)
+        with self.transaction():
+            self.details.delete_old(now)
             self.logs.delete_old(now)
-
-
-def _sum(what: str) -> str:
-    """In SQL. sum() fails if a box claims more than fits, and this one does not."""
-    return f"CAST(total({what}) AS INTEGER)"
-
-
-def _nothing() -> dict:
-    return {"open": 0, "sent": 0, "received": 0}
-
-
-def _rows(rows: Iterable[sqlite3.Row]) -> list[dict]:
-    return [dict(row) for row in rows]
-
-
-def _count(db: sqlite3.Connection, table: str, box: int) -> int:
-    (count,) = db.execute(
-        f"SELECT count(*) FROM {table} WHERE box = ?", (box,)
-    ).fetchone()
-    return count
 
 
 def _refuse_known(db: sqlite3.Connection, key: str) -> None:

@@ -95,6 +95,7 @@ async def delete_old(store: Store) -> None:
     while True:
         try:
             store.delete_old(time.time())
+            store.copies.delete_old(time.time())
         except sqlite3.Error as error:
             logging.error("cannot delete old details: %s", error)
         await asyncio.sleep(60 * 60)

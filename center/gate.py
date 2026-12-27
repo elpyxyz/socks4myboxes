@@ -7,6 +7,7 @@ docs/control-center.md of the socks4mybox repository.
 """
 
 import asyncio
+import collections
 import contextlib
 import functools
 import logging
@@ -19,7 +20,7 @@ from .certificates import OpensslError, box_of, end_of, server_tls
 from .network import seen_address
 from .records import MAX_REPORT, RecordsClient
 from .throttle import network
-from .web import HTTPError, answer_one, json_object, text
+from .web import HTTPError, Route, answer_one, json_object, text
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +30,9 @@ PLACES = 200
 # Of those, for strangers from one address. Boxes do not count once they have shown their
 # certificate, so many can share an address.
 MOST_STRANGERS = 20
+# Of those, for one box, or one that was taken over could keep out all others. It needs one,
+# and another when it starts again before the last one has ended.
+MOST_OF_ONE_BOX = 3
 HANDSHAKE_TIMEOUT = 10
 SHUTDOWN_TIMEOUT = 5
 # For a request without the certificate of a box, which is small.
@@ -54,8 +58,9 @@ class Gate:
         self._renew_at = 0.0
         # Every connection takes memory, also before it has said who it is.
         self._places = asyncio.Semaphore(PLACES)
-        # The boxes that are being answered.
+        # The boxes that are being answered, and how many connections each one has.
         self._busy: set[int] = set()
+        self._held: collections.Counter[int] = collections.Counter()
         self._waiting = 0
         self._open: set[asyncio.Task] = set()
         # Those of them that are not from a box, as far as we know, and their address.
@@ -171,18 +176,34 @@ class Gate:
                 known = await self._records.knows(*box)
             except HTTPError:
                 known = True  # maybe, but ``route`` asks them again and says so
-        if known:
-            self._strangers.pop(asyncio.current_task(), None)
         if not known:
             await answer_one(reader, writer, route, seconds=STRANGER_TIMEOUT)
-        elif await self._is_busy(box[0]):
+            return
+        self._strangers.pop(asyncio.current_task(), None)
+        if self._held[box[0]] >= MOST_OF_ONE_BOX:
+            writer.transport.abort()  # without waiting for it to say goodbye
+            return
+        self._held[box[0]] += 1
+        try:
+            await self._serve_box(box[0], reader, writer, route)
+        finally:
+            self._held[box[0]] -= 1
+
+    async def _serve_box(
+        self,
+        box: int,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        route: Route,
+    ) -> None:
+        if await self._is_busy(box):
             await answer_one(reader, writer, _busy, seconds=STRANGER_TIMEOUT)
-        else:
-            self._busy.add(box[0])
-            try:
-                await answer_one(reader, writer, route, max_body=MAX_REPORT)
-            finally:
-                self._busy.discard(box[0])
+            return
+        self._busy.add(box)
+        try:
+            await answer_one(reader, writer, route, max_body=MAX_REPORT)
+        finally:
+            self._busy.discard(box)
 
     async def _is_busy(self, box: int) -> bool:
         until = time.monotonic() + BUSY_SECONDS

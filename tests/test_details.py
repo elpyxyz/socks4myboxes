@@ -1,7 +1,9 @@
 """Who visited what: what is stored, for how long, and how it is deleted."""
 
 import asyncio
+import contextlib
 import json
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -146,9 +148,9 @@ class DetailsCase(CenterCase):
         await self.add("office", "https", "")
         self.store.save_second_factor("SECRET", 0)
         # The login from before took no second factor.
-        self.api._sessions = {
-            token: (ends, self.api._takes())
-            for token, (ends, _) in self.api._sessions.items()
+        self.api._login._sessions = {
+            token: (ends, self.api._login._takes())
+            for token, (ends, _) in self.api._login._sessions.items()
         }
 
     def report(self, box=1, now=NOW, **changed):
@@ -156,7 +158,7 @@ class DetailsCase(CenterCase):
         self.store.save_report(box, now, check_report(data), check_details(data, now))
 
     def names(self, box=1):
-        return [user["name"] for user in self.store.details(box, NOW)["users"]]
+        return [user["name"] for user in self.store.details.of(box, NOW)["users"]]
 
     async def visits(self, user="alice", before=0, box=1, most=100):
         status, answer = await self.call(
@@ -264,14 +266,14 @@ class DetailsTest(DetailsCase):
     async def test_a_look_is_kept_wherever_it_starts(self):
         self.report(events=[event(1)])
         self.assertEqual(len((await self.visits(before=2**62))["visits"]), 1)
-        looks = self.store.details(1, NOW)["looks"]
+        looks = self.store.details.of(1, NOW)["looks"]
         self.assertEqual([look["user"] for look in looks], ["alice"])
 
     async def test_looks_within_a_few_minutes_are_one(self):
         for minutes in (0, 5, 11):
-            self.store.visits(1, "alice", NOW + minutes * 60, 0, 1)
-        self.store.visits(1, "bob", NOW, 0, 1)
-        looks = [look["user"] for look in self.store.details(1, NOW)["looks"]]
+            self.store.details.visits(1, "alice", NOW + minutes * 60, 0, 1)
+        self.store.details.visits(1, "bob", NOW, 0, 1)
+        looks = [look["user"] for look in self.store.details.of(1, NOW)["looks"]]
         self.assertEqual(sorted(looks), ["alice", "alice", "bob"])
 
     async def test_totals_that_no_number_can_hold_break_nothing(self):
@@ -289,14 +291,14 @@ class DetailsTest(DetailsCase):
     async def test_nothing_is_shown_or_stored_without_a_second_factor(self):
         self.report(events=[event(1)], logs=[entry()])
         self.store.save_second_factor("", 0)
-        self.assertEqual(len(self.store.details(1, NOW)["logs"]), 1)
-        self.api._sessions = {
-            token: (ends, self.api._takes())
-            for token, (ends, _) in self.api._sessions.items()
+        self.assertEqual(len(self.store.details.of(1, NOW)["logs"]), 1)
+        self.api._login._sessions = {
+            token: (ends, self.api._login._takes())
+            for token, (ends, _) in self.api._login._sessions.items()
         }
         self.assertEqual(await self.logs(), [])
         self.report(events=[event(2)], users=["carol"], logs=[entry()])
-        self.assertEqual(self.store.details(1, NOW)["logs"], [])
+        self.assertEqual(self.store.details.of(1, NOW)["logs"], [])
         self.cookie = ""
         await self.log_in()
         answer = (await self.call("details", {"box": 1}))[1]
@@ -328,10 +330,10 @@ class DetailsTest(DetailsCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.names(), ["bob"])
         self.assertEqual(self.names(2), ["alice", "bob"])
-        self.assertIsNone(self.store.details(1, NOW)["looks"][0]["user"])
+        self.assertIsNone(self.store.details.of(1, NOW)["looks"][0]["user"])
         # The box starts again and sends its last 30 days.
         self.report(traffic=[total(2), total(), total(2, user="bob", sent=99)])
-        alice, bob = self.store.details(1, NOW)["users"]
+        alice, bob = self.store.details.of(1, NOW)["users"]
         self.assertEqual((alice["sent"], bob["sent"]), (0, 99))
 
     async def test_deleting_all(self):
@@ -361,15 +363,54 @@ class DetailsTest(DetailsCase):
             rows = self.store._db.execute(f"SELECT count(*) FROM {table}").fetchone()
             self.assertEqual(rows[0], 0, table)
 
+    def copies(self):
+        """What an update and a rollback leave, see deploy/."""
+        self.report(events=[event(1), event(2, user="bob")], traffic=[total()])
+        folder = Path(self.path).parent
+        paths = [folder / "before-update.db", folder / "undone-update.db"]
+        for path in paths:
+            with contextlib.closing(sqlite3.connect(path)) as copy:
+                self.store._db.backup(copy)
+        return paths
+
+    def visited(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as copy:
+            return [user for (user,) in copy.execute("SELECT user FROM visits")]
+
+    async def test_details_are_deleted_from_copies_too(self):
+        paths = self.copies()
+        await self.call("details/delete", {"box": 1, "user": "bob"})
+        for path in paths:
+            self.assertEqual(self.visited(path), ["alice"])
+        await self.call("boxes/remove", {"id": 1})
+        for path in paths:
+            self.assertEqual(self.visited(path), [])
+            self.assertNotIn(b"site1.example", path.read_bytes())
+
+    async def test_old_ones_are_deleted_from_copies_too(self):
+        paths = self.copies()
+        self.store.copies.delete_old(NOW + 31 * DAY)
+        for path in paths:
+            self.assertEqual(self.visited(path), [])
+
+    async def test_a_copy_that_cannot_be_read_is_no_secret(self):
+        (path, _) = self.copies()
+        path.write_bytes(b"not a database" * 1000)
+        with self.assertLogs("center.api", "ERROR"):
+            status, answer = await self.call("details/delete", {})
+        self.assertEqual(status, 500)
+        self.assertIn("copy", answer["error"])
+        self.assertEqual(self.names(), [])
+
     async def test_old_ones_are_deleted(self):
         self.report(events=[event(1), event(2, user="bob")], traffic=[total()])
         self.store.delete_old(NOW + 29 * DAY)
         self.assertEqual(len((await self.visits())["visits"]), 1)
         self.store.delete_old(NOW + 31 * DAY)
         self.assertEqual((await self.visits())["visits"], [])
-        self.assertEqual(len(self.store.details(1, NOW)["days"]), 1)
+        self.assertEqual(len(self.store.details.of(1, NOW)["days"]), 1)
         self.store.delete_old(NOW + 367 * DAY)
-        self.assertEqual(self.store.details(1, NOW)["days"], [])
+        self.assertEqual(self.store.details.of(1, NOW)["days"], [])
 
 
 class OrdersTest(DetailsCase):
@@ -387,7 +428,7 @@ class OrdersTest(DetailsCase):
     async def test_a_password_is_never_stored_and_its_hash_not_for_long(self):
         status, answer = await self.give(password="correct horse")
         self.assertEqual(status, 200)
-        (order,) = self.store.take_orders(1, time.time())
+        (order,) = self.store.orders.take(1, time.time())
         self.assertEqual(set(order), {"id", "action", "user", "hash", "signed"})
         self.assertTrue(matches("correct horse", order["hash"]))
         self.store.close()
@@ -401,7 +442,7 @@ class OrdersTest(DetailsCase):
         given = [self.give("remove_user", user=name) for name in ("bob", "dora", "eve")]
         for status, _ in await asyncio.gather(*given):
             self.assertEqual(status, 200)
-        orders = self.store.take_orders(1, time.time())
+        orders = self.store.orders.take(1, time.time())
         opened = [json.loads(self.open(order["signed"])) for order in orders]
         self.assertEqual({order["user"] for order in opened}, {"bob", "dora", "eve"})
         for order, inside in zip(orders, opened, strict=True):
@@ -466,14 +507,14 @@ class OrdersTest(DetailsCase):
         for _ in range(20):
             self.assertEqual((await self.give(user=user, password="x"))[0], 200)
         for _ in range(2):
-            orders = self.store.take_orders(1, time.time())
+            orders = self.store.orders.take(1, time.time())
             self.assertEqual(len(orders), 10)
             self.assertLess(len(json.dumps({"orders": orders})), 60_000)
 
     async def test_without_the_authority_no_order_is_given(self):
         self.authority.close()
         self.assertEqual((await self.give("remove_user", user="bob"))[0], 503)
-        self.assertEqual(self.store.take_orders(1, time.time()), [])
+        self.assertEqual(self.store.orders.take(1, time.time()), [])
 
     async def test_the_log_says_what_came_of_it(self):
         _, answer = await self.give("remove_user", user="bob")
@@ -481,15 +522,15 @@ class OrdersTest(DetailsCase):
             await self.call("orders/state", answer),
             (200, {"state": "waiting", "error": ""}),
         )
-        self.store.take_orders(1, time.time())
-        self.store.finish_orders(1, [(answer["id"], "")], time.time())
+        self.store.orders.take(1, time.time())
+        self.store.orders.finish(1, [(answer["id"], "")], time.time())
         self.assertEqual((await self.call("orders/state", answer))[1]["state"], "done")
         (order,) = await self.log()
         self.assertEqual(
             (order["action"], order["user"], order["state"]),
             ("remove_user", "bob", "done"),
         )
-        self.store.delete_details(time.time(), 1, "bob")
+        self.store.details.delete(time.time(), 1, "bob")
         self.assertIsNone((await self.log())[0]["user"])
         self.store.delete_old(time.time() + 366 * DAY)
         self.assertEqual(await self.log(), [])
@@ -498,7 +539,7 @@ class OrdersTest(DetailsCase):
         self.assertEqual((await self.visits())["connections"][0]["id"], 7)
         status, _ = await self.give("disconnect", user="alice", connection=7)
         self.assertEqual(status, 200)
-        (order,) = self.store.take_orders(1, time.time())
+        (order,) = self.store.orders.take(1, time.time())
         self.assertEqual((order["connection"], order["started"]), (7, int(NOW) - 1000))
 
     async def test_what_is_refused(self):
@@ -524,8 +565,8 @@ class OrdersTest(DetailsCase):
 
     async def test_not_without_a_second_factor(self):
         self.store.save_second_factor("", 0)
-        self.api._sessions = {
-            token: (ends, self.api._takes())
-            for token, (ends, _) in self.api._sessions.items()
+        self.api._login._sessions = {
+            token: (ends, self.api._login._takes())
+            for token, (ends, _) in self.api._login._sessions.items()
         }
         self.assertEqual((await self.give(password="x"))[0], 403)

@@ -8,19 +8,22 @@ import os
 import sqlite3
 import stat
 import tempfile
+import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from center import second_factor
 from center.api import Api
 from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
-from center.network import Network
-from center.passwords import hash_password
+from center.database import VERSIONS
+from center.network import Network, replace_file
+from center.passwords import hash_password, matches
 from center.signing import Signer
 from center.ssh import Ssh, authorized
-from center.store import _VERSIONS, Store, Taken
+from center.store import Store, Taken
 from center.tunnel import on_the_machines_network, settings
 
 FINGERPRINT = "0f" * 32
@@ -37,6 +40,11 @@ CENTER_KEY = base64.b64encode(bytes(32)).decode()
 SSH_KEY = "ssh-ed25519 " + (
     base64.b64encode(
         b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
+    ).decode()
+)
+HOST_KEY = "ssh-ed25519 " + (
+    base64.b64encode(
+        b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(32)
     ).decode()
 )
 
@@ -62,7 +70,7 @@ class CenterCase(unittest.IsolatedAsyncioTestCase):
         self.network = Network(HOSTS["wireguard"], HOSTS["https"], folder.name)
         self.network.save_public_key(CENTER_KEY)
         self.ssh = Ssh(HOSTS["https"], 2222, folder.name)
-        self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
+        self.ssh.save_host_key(HOST_KEY)
         self.signing = signing = os.path.join(folder.name, "authority.sock")
         await self.authority.start(signing)
         self.addCleanup(self.authority.close)
@@ -157,6 +165,37 @@ class CenterTest(CenterCase):
         self.cookie = other
         self.assertEqual((await self.call("state"))[0], 401)
 
+    async def test_the_old_password_lets_nobody_in_while_it_is_changed(self):
+        for path, field in (("login", "password"), ("password", "current")):
+            self.store.save_password(HASHED)
+            await self.log_in()
+            checking, go_on = threading.Event(), threading.Event()
+
+            def slow(*what):
+                checking.set()
+                go_on.wait(3)
+                return matches(*what)
+
+            with mock.patch("center.login.matches", slow):
+                data = {field: PASSWORD, "new": "of somebody else"}
+                asked = asyncio.create_task(self.call(path, data))
+                await asyncio.to_thread(checking.wait, 3)
+                changed = hash_password("another password")
+                self.store.save_password(changed)
+                go_on.set()
+                self.assertEqual((await asked)[0], 403, path)
+            self.assertEqual(self.store.password(), changed)
+            self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_a_failure_after_the_change_is_said_and_logged(self):
+        await self.log_in()
+        full = OSError(28, "No space left on device")
+        with (
+            mock.patch.object(self.network, "save_peers", side_effect=full),
+            self.assertLogs("center.web", "ERROR"),
+        ):
+            self.assertEqual((await self.add())[0], 500)
+
     async def test_a_password_set_on_the_server_logs_everyone_out(self):
         await self.log_in()
         self.store.save_password(hash_password("set on the server"))
@@ -213,6 +252,18 @@ class CenterTest(CenterCase):
         )
         self.assertFalse((await self.call("state"))[1]["second_factor"])
         await self.log_in()
+
+    async def test_a_login_that_ended_does_not_come_back(self):
+        step = self.stop_the_clock()
+        await self.log_in()
+        other = self.cookie
+        await self.log_in()
+        secret = await self.turn_on(step)
+        code = second_factor.code_at(secret, step + 1)
+        await self.call("second-factor/off", {"code": code})
+        self.assertEqual((await self.call("state"))[0], 200)
+        self.cookie = other
+        self.assertEqual((await self.call("state"))[0], 401)
 
     async def test_the_second_factor_needs_the_password_and_a_code_to_start(self):
         step = self.stop_the_clock()
@@ -349,7 +400,7 @@ class CenterTest(CenterCase):
         login = {
             "server": "control.example.com",
             "port": 2222,
-            "host_key": "ssh-ed25519 HOSTKEY",
+            "host_key": HOST_KEY,
         }
         self.assertEqual(answer["ssh"], login)
         self.assertNotIn("tunnel", answer)
@@ -361,11 +412,34 @@ class CenterTest(CenterCase):
         await self.call("boxes/remove", {"id": box})
         self.assertEqual(self.ssh.keys(), [])
 
+    async def test_nothing_but_keys_gets_from_the_other_parts_into_commands(self):
+        await self.log_in()
+        bad = "\nEND\ntouch /tmp/x #"
+        self.ssh.save_host_key(HOST_KEY + bad)
+        self.network.save_public_key(CENTER_KEY + bad)
+        _, answer = await self.add(way="ssh", key=SSH_KEY)
+        self.assertEqual(answer["ssh"]["host_key"], HOST_KEY)
+        with self.assertLogs("center.web", "ERROR"):
+            self.assertEqual((await self.add("office"))[0], 500)
+        self.assertEqual(len(await self.boxes()), 1)
+
+    def test_a_shared_file_is_never_written_through_a_link(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "center.db"
+            database.write_text("precious")
+            os.symlink(database, Path(folder) / "peers.json.new")
+            shared = Path(folder) / "peers.json"
+            replace_file(str(shared), "{}")
+            self.assertEqual(database.read_text(), "precious")
+            self.assertEqual(shared.read_text(), "{}")
+            self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o644)
+            self.assertEqual(len(os.listdir(folder)), 3)
+
     async def test_ssh_needs_its_part_and_the_servers_name(self):
         await self.log_in()
         self.ssh.save_host_key("")
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 503)
-        self.ssh.save_host_key("ssh-ed25519 HOSTKEY")
+        self.ssh.save_host_key(HOST_KEY)
         self.api._hosts["https"] = ""
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 409)
         self.assertEqual(await self.boxes(), [])
@@ -415,7 +489,7 @@ class CenterTest(CenterCase):
     async def test_a_database_from_the_first_version_is_brought_up_to_date(self):
         path = self.path + ".old"
         with opened(path) as db:
-            for statement in _VERSIONS[0]:
+            for statement in VERSIONS[0]:
                 db.execute(statement)
             db.execute(
                 "INSERT INTO boxes (name, folded, way, key, added, code_hash, code_expires) "

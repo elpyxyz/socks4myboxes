@@ -5,7 +5,11 @@ allow them does ask. What the box knows of a password is its hash, so that is al
 ever stored here, and only until the box has it.
 """
 
+import json
+import sqlite3
+
 from .details import clean
+from .logs import INFO, WARNING, Logs, Transaction
 
 # A box asks at once if it is there at all. By then you have given up on it.
 ORDER_SECONDS = 30
@@ -77,3 +81,100 @@ def state_of(status: str, given: float, now: float) -> str:
     if status == "sent":
         return "waiting" if now <= given + ANSWER_SECONDS else "unknown"
     return status
+
+
+class Orders:
+    """The part of the database with them. Its tables are in database.py."""
+
+    def __init__(
+        self, db: sqlite3.Connection, transaction: Transaction, logs: Logs
+    ) -> None:
+        self._db = db
+        self._transaction = transaction
+        self._logs = logs
+
+    def give(self, box: int, now: float, action: str, user: str, values: dict) -> int:
+        """Return its number. ``user`` is only for the log, ``values`` go to the box."""
+        return self._db.execute(
+            'INSERT INTO orders (time, box, action, user, "values") '
+            "VALUES (?, ?, ?, ?, ?)",
+            (now, box, action, user, json.dumps(values)),
+        ).lastrowid
+
+    def latest(self, box: int, now: float) -> list[dict]:
+        """The last ten for a box, newest first."""
+        return [
+            {
+                "id": order["id"],
+                "time": order["time"],
+                "action": order["action"],
+                "user": order["user"],
+                "state": state_of(order["status"], order["time"], now),
+                "error": order["error"],
+            }
+            for order in self._db.execute(
+                "SELECT * FROM orders WHERE box = ? ORDER BY id DESC LIMIT 10",
+                (box,),
+            )
+        ]
+
+    def state(self, number: int, now: float) -> tuple[str, str] | None:
+        """Its state, and what went wrong."""
+        row = self._db.execute(
+            "SELECT status, time, error FROM orders WHERE id = ?", (number,)
+        ).fetchone()
+        if not row:
+            return None
+        state = state_of(row["status"], row["time"], now)
+        if state == "missed":
+            self.forget_missed(now)
+        return state, row["error"]
+
+    def take(self, box: int, now: float) -> list[dict]:
+        """For the box, which gets each one only once: better never than twice."""
+        waiting = "FROM orders WHERE box = ? AND status = 'waiting' AND time >= ?"
+        which = (box, now - ORDER_SECONDS)
+        # Asked for all the time, so without a transaction as long as there are none.
+        if not self._db.execute(f"SELECT 1 {waiting}", which).fetchone():
+            return []
+        with self._transaction() as db:
+            rows = db.execute(
+                f'SELECT id, action, "values" {waiting} ORDER BY id LIMIT ?',
+                (*which, MOST_ORDERS),
+            ).fetchall()
+            db.executemany(
+                "UPDATE orders SET status = 'sent', \"values\" = '{}' WHERE id = ?",
+                [(row["id"],) for row in rows],
+            )
+        return [
+            {"id": row["id"], "action": row["action"]} | json.loads(row["values"])
+            for row in rows
+        ]
+
+    def finish(self, box: int, done: list[tuple[int, str]], now: float) -> None:
+        if not done:
+            return
+        with self._transaction() as db:
+            for number, error in done:
+                row = db.execute(
+                    "UPDATE orders SET status = iif(?1 = '', 'done', 'failed'), error = ?1 "
+                    "WHERE id = ?2 AND box = ?3 AND status = 'sent' "
+                    "RETURNING action, (SELECT name FROM boxes WHERE id = ?3) AS name",
+                    (error, number, box),
+                ).fetchone()
+                if not row:
+                    continue
+                what = f"“{row['name']}”: {ACTIONS[row['action']]}."
+                if error:
+                    # Not the reason, which can have the name of the user.
+                    what += " The page of the box says why it did not."
+                    self._logs.record(WARNING, "Change failed", what, now)
+                else:
+                    self._logs.record(INFO, "Change made", what, now)
+
+    def forget_missed(self, now: float) -> None:
+        """The values of those that the box never asked for."""
+        self._db.execute(
+            "UPDATE orders SET \"values\" = '{}' WHERE status = 'waiting' AND time < ?",
+            (now - ORDER_SECONDS,),
+        )

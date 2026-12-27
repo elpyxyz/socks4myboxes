@@ -1,6 +1,7 @@
 """What boxes connect to, over real TLS and with real certificates."""
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -181,12 +182,12 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             self.store.boxes()[0]["report"],
             KEPT | {"users": 2, "open": 0, "detailed": True},
         )
-        self.assertEqual(self.store.details(1, now)["users"], [])
+        self.assertEqual(self.store.details.of(1, now)["users"], [])
         self.store.save_second_factor("SECRET", 0)
         self.assertEqual((await self.ask("report", report, self.box))[0], 200)
-        names = [user["name"] for user in self.store.details(1, now)["users"]]
+        names = [user["name"] for user in self.store.details.of(1, now)["users"]]
         self.assertEqual(names, ["alice", "bob"])
-        (visit,) = self.store.visits(1, "alice", now, 0, 10)["visits"]
+        (visit,) = self.store.details.visits(1, "alice", now, 0, 10)["visits"]
         self.assertEqual(visit["target"], "example.org:443")
 
     async def test_reports_may_count_the_users_and_name_none(self):
@@ -214,7 +215,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
     def order(self, seconds_ago=0):
         values = {"user": "bob"}
         when = time.time() - seconds_ago
-        return self.store.give_order(1, when, "remove_user", "bob", values)
+        return self.store.orders.give(1, when, "remove_user", "bob", values)
 
     async def orders(self):
         status, body = await self.ask("orders", {}, self.box)
@@ -234,7 +235,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         )
         with mock.patch("center.gate.WAIT_SECONDS", 0):
             self.assertEqual(await self.orders(), [])
-        self.assertEqual(self.store.order(number, time.time()), ("waiting", ""))
+        self.assertEqual(self.store.orders.state(number, time.time()), ("waiting", ""))
         done = [
             {"id": number, "error": "No\nuser."},
             {"id": "x"},
@@ -242,9 +243,9 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         ]
         await self.report(self.box, done=done)
         self.assertEqual(
-            self.store.order(number, time.time()), ("failed", "No\ufffduser.")
+            self.store.orders.state(number, time.time()), ("failed", "No\ufffduser.")
         )
-        self.assertEqual(self.store.order(1, time.time()), ("missed", ""))
+        self.assertEqual(self.store.orders.state(1, time.time()), ("missed", ""))
 
     async def test_a_box_cannot_answer_for_another(self):
         await self.allow_orders()
@@ -253,8 +254,8 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.add("other", "t" * 43)
         await self.join(self.other, "t" * 43)
         await self.report(self.other, done=[{"id": number, "error": ""}])
-        self.assertEqual(self.store.order(number, time.time())[0], "waiting")
-        self.assertEqual(self.store.order(number, time.time() + 90)[0], "unknown")
+        self.assertEqual(self.store.orders.state(number, time.time())[0], "waiting")
+        self.assertEqual(self.store.orders.state(number, time.time() + 90)[0], "unknown")
 
     async def test_a_box_that_hung_up_leaves_the_orders_and_can_come_back(self):
         await self.allow_orders()
@@ -374,6 +375,19 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.report(self.box), 429)
         writer.write(body)
         self.assertIn(b" 200 ", await reader.readline())
+        self.assertEqual(await self.report(self.box), 200)
+
+    async def test_a_box_can_hold_only_a_few_connections(self):
+        await self.join(self.box)
+        held = [await self.connect(self.box) for _ in range(3)]
+        await asyncio.sleep(0.2)
+        reader, writer = await self.connect(self.box)
+        async with asyncio.timeout(1):
+            with contextlib.suppress(ConnectionError):  # it is cut off
+                self.assertEqual(await reader.read(), b"")
+        for _, each in [*held, (reader, writer)]:
+            each.close()
+        await asyncio.sleep(0.2)
         self.assertEqual(await self.report(self.box), 200)
 
     async def test_silent_strangers_take_up_only_so_many_places(self):

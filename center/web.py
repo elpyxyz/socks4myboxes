@@ -39,15 +39,16 @@ async def answer_one(
     """Answer one request, which has to be here within ``seconds``, then hang up."""
     cookie = None
     try:
-        async with asyncio.timeout(seconds):
-            request = await _read_request(reader, max_body)
+        try:
+            async with asyncio.timeout(seconds):
+                request = await _read_request(reader, max_body)
+        except (TimeoutError, asyncio.IncompleteReadError, OSError):
+            writer.close()
+            return
         answer, cookie = await route(*request)
         status = HTTPStatus.OK
     except HTTPError as error:
         status, answer = error.status, {"error": str(error)}
-    except (TimeoutError, asyncio.IncompleteReadError, OSError):
-        writer.close()
-        return
     except sqlite3.Error as error:
         log.error("database: %s", error)
         status = HTTPStatus.INTERNAL_SERVER_ERROR

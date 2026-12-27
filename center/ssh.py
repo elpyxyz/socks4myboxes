@@ -42,8 +42,10 @@ class Ssh:
         replace_file(self._host_key, key + "\n")
 
     def host_key(self) -> str:
-        """Which the box knows the server by, or "" if this part has never started."""
-        return read_file(self._host_key).strip()
+        """Which the box knows the server by, or "" if this part has never started. Raises
+        ValueError for anything else, as it ends up in a command that you run on a box."""
+        key = read_file(self._host_key).strip()
+        return check_key("ssh", key) if key else ""
 
     def way_in(self) -> dict[str, str | int]:
         return {"server": self.server, "port": self.port, "host_key": self.host_key()}
