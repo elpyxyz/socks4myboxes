@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { LogLine } from "../api";
+import type { BoxLogLine } from "../api";
 import { moment } from "../format";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -14,26 +14,29 @@ const SEVERITIES = {
 
 interface Props {
   /** In order, each with a key that stays the same when others come. */
-  lines: (LogLine & { key: string | number })[];
+  lines: (BoxLogLine & { key: string | number })[];
+  /** Whether to show whom each one is about. */
+  users?: boolean;
 }
 
 /** For the logs of the control center, and those of a box. */
-export function LogTable({ lines }: Props) {
+export function LogTable({ lines, users }: Props) {
+  const who = users ? ["User"] : [];
   return (
-    <Table columns={["Severity", "Event", "Date and time", "What happened"]}>
+    <Table columns={["Severity", "Event", ...who, "Date and time", "What happened"]}>
       {lines.map(({ key, ...line }) => (
-        <Entry key={key} {...line} />
+        <Entry key={key} users={users} {...line} />
       ))}
     </Table>
   );
 }
 
-function Entry({ time, severity, event, text }: LogLine) {
+function Entry({ time, severity, event, user, text, users }: BoxLogLine & { users?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const { name, color } = SEVERITIES[severity];
   const [line, isCut] = useIsCut(text, expanded);
   return (
-    <Row>
+    <Row missing={!text}>
       <Cell kind="icon">
         <span className={`inline-flex align-middle ${color}`} title={name}>
           <Icon name={severity} />
@@ -41,13 +44,20 @@ function Entry({ time, severity, event, text }: LogLine) {
         </span>
       </Cell>
       <Cell kind="main">{event}</Cell>
+      {users && (
+        <Cell kind="user">
+          <span className="block" title={user ?? undefined}>
+            {user}
+          </span>
+        </Cell>
+      )}
       <Cell kind="time">{moment(time)}</Cell>
       <Cell kind="line">
         <p
           ref={line}
           className={expanded ? "py-1.5 leading-6 wrap-anywhere text-pretty" : "truncate"}
         >
-          {text}
+          {text || "No message"}
         </p>
       </Cell>
       <Cell kind="tools">

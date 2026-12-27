@@ -498,21 +498,19 @@ test("a box shows its latest logs as text, in the table of the logs page", async
   expect(screen.queryByRole("table")).toBeNull(); // a box that sends none
   unmount();
   details.logs = [
-    {
-      time: NOW - 5,
-      severity: "warning",
-      event: "Login refused",
-      text: "<b>bob</b>",
-    },
-    { time: NOW - 9, severity: "info", event: "Started", text: "ready" },
+    { time: NOW - 5, severity: "warning", event: "Login refused", user: "<i>al</i>", text: "<b>" },
+    { time: NOW - 9, severity: "info", event: "Started", user: null, text: "" },
   ];
   render(<App />);
-  await screen.findByText("<b>bob</b>");
-  expect(cells().map((row) => [row[0], row[1], row[3]])).toEqual([
-    ["Severity", "Event", "What happened"],
-    ["Warning", "Login refused", "<b>bob</b>"],
-    ["Information", "Started", "ready"],
+  await screen.findByText("<b>");
+  screen.getByRole("heading", { name: "Latest logs received from: home" });
+  expect(cells().map((row) => [row[0], row[1], row[2], row[4]])).toEqual([
+    ["Severity", "Event", "User", "What happened"],
+    ["Warning", "Login refused", "<i>al</i>", "<b>"],
+    ["Information", "Started", "", "No message"],
   ]);
+  const marked = screen.getAllByRole("row").map((row) => row.classList.contains("missing"));
+  expect(marked).toEqual([false, false, true]);
 });
 
 test("a box says why it has no names", async () => {
@@ -657,7 +655,7 @@ test("the details of all boxes are deleted in the settings", async () => {
 const cells = () =>
   screen
     .getAllByRole("row")
-    .map((row) => [...row.children].slice(0, 4).map((cell) => cell.textContent));
+    .map((row) => [...row.children].slice(0, -1).map((cell) => cell.textContent));
 
 test("the logs are a table, newest first, that follows what happens", async () => {
   logs = [

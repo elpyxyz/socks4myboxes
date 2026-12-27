@@ -106,7 +106,7 @@ class CheckTest(unittest.TestCase):
     def test_of_the_logs_only_what_makes_sense_is_kept(self):
         bad = [
             None, "x", {}, entry(severity="fatal"), entry(severity=[]), entry(event=5),
-            entry(message=None), entry(time="now"), entry(time=NOW - 31 * DAY),
+            entry(message=5), entry(user=5), entry(time="now"), entry(time=NOW - 31 * DAY),
         ]  # fmt: skip
         good = entry(
             event="e" * 500, message="a\n b\u202ec" + "x" * 9000, time=NOW + DAY
@@ -116,6 +116,14 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(kept["event"]), 40)
         self.assertTrue(kept["text"].startswith("a b\ufffdcx"))
         self.assertLessEqual(len(kept["text"].encode()), 4000)
+        rows = [
+            entry(message=None, user="alice"), entry(message=" "), entry(user="b\u202e" * 300)
+        ]  # fmt: skip
+        named, blank, long = check_details(report(logs=rows), NOW)["logs"]
+        self.assertEqual((named["text"], named["user"]), ("", "alice"))
+        self.assertEqual((blank["text"], blank["user"]), ("", None))  # an older box
+        self.assertTrue(long["user"].startswith("b\ufffdb"))
+        self.assertLessEqual(len(long["user"].encode()), 255)
         many = [entry(message=str(n)) for n in range(50)]
         self.assertEqual(len(check_details(report(logs=many), NOW)["logs"]), 20)
         self.assertEqual(check_details(report(logs="x"), NOW)["logs"], [])

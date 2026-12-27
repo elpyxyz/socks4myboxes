@@ -100,7 +100,7 @@ export interface Details {
   /** What you had it change last, newest first. */
   orders: Order[];
   /** The latest of its own log when it reported last, newest first. Empty if it sends none. */
-  logs: LogLine[];
+  logs: BoxLogLine[];
   connection: BoxConnection;
 }
 /** How a box reaches the control center. */
@@ -179,7 +179,13 @@ export interface LogLine {
   severity: "info" | "warning" | "error";
   /** A few words, such as "Wrong password". */
   event: string;
+  /** "" if a box sent none. */
   text: string;
+}
+/** The user is the one of the proxy that it is about, or null. Missing if an older version
+    stored it. */
+export interface BoxLogLine extends LogLine {
+  user?: string | null;
 }
 /** The time is that of the first, if the same happened several times within 10 minutes. */
 export interface LogEntry extends LogLine {

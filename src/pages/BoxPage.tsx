@@ -143,7 +143,7 @@ export function BoxPage({ server, center, box }: Props) {
       )}
       {!!details?.logs.length && (
         <Tray>
-          <BoxLogsCard logs={details.logs} />
+          <BoxLogsCard box={name} logs={details.logs} />
         </Tray>
       )}
       <Tray>
