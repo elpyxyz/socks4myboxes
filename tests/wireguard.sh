@@ -135,7 +135,8 @@ inside wg set wg0 peer "$(value PublicKey)" remove
 add_server
 connect "$(told address)"
 sleep 3
-docker cp -q "$folder" "$client:/tmp/box"
+# Not docker cp: it keeps the owner, and root in there may not read the files of others.
+tar -C "$folder" -c . | inside sh -c 'mkdir /tmp/box && tar -x --no-same-owner -C /tmp/box'
 through=$(
     inside python - "$(told center_address)" "$(told center_port)" <<'END'
 import json, ssl, sys, urllib.request
