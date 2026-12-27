@@ -1,10 +1,11 @@
 #!/bin/sh
-# Builds the images of the control center, without starting or restarting anything. Use
-# run.sh afterwards. It needs no .env, so a CI job can use it as a check.
+# Builds the images, without starting or restarting anything. Use run.sh afterwards. It
+# needs no .env, so a CI job can use it as a check.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 need_docker
-[ ! -e .env ] || need_env
+need_env_or_none
 docker compose build

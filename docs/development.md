@@ -63,6 +63,10 @@ on GitHub with a new tag such as `v0.2.0`. Servers with [automatic
 updates](server.md#update-by-itself) install it in the next night. Never move a tag that is out: they
 would stop updating.
 
+**The scripts in `deploy/`** are the same here and in
+[SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox), except `project.sh`, which has all that differs.
+Change the others in both repositories; GitHub's checks warn if they are not the same.
+
 Where things are:
 
 | | |

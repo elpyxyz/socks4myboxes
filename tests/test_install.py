@@ -47,7 +47,7 @@ class InstallTests(unittest.TestCase):
 
         self.origin = self.folder / "origin"
         (self.origin / "deploy").mkdir(parents=True)
-        for name in ("install.sh", "common.sh"):
+        for name in ("install.sh", "common.sh", "project.sh", "auto-update.sh"):
             shutil.copy(ROOT / "deploy" / name, self.origin / "deploy")
         shutil.copy(ROOT / ".env.example", self.origin)
         (self.origin / ".gitignore").write_text(".env\n")
@@ -66,9 +66,9 @@ class InstallTests(unittest.TestCase):
             capture_output=True,
         )
 
-    def release(self, version):
+    def release(self, version, status=3):
         run = self.origin / "deploy" / "run.sh"
-        run.write_text(f"#!/bin/sh\necho building {version}\nexit 3\n")
+        run.write_text(f"#!/bin/sh\necho building {version}\nexit {status}\n")
         run.chmod(0o755)
         self.git("add", ".")
         self.git("commit", "-q", "-m", version)
@@ -249,6 +249,73 @@ class InstallTests(unittest.TestCase):
         os.close(terminal)
         lines = self.env.read_text().splitlines()
         self.assertIn("CONTROL_CENTER_HOST=control.example.com", lines)
+
+    def test_sets_the_first_password_and_says_how_it_is_updated(self):
+        # Not root, and nobody to ask, so it cannot switch automatic updates on.
+        user = self.folder / "bin" / "id"
+        user.write_text("#!/bin/sh\necho 1000\n")
+        user.chmod(0o755)
+        given = self.folder / "given"
+        self.release("new", status=0)
+
+        for has_password, settings, options, said, stored, updates in (
+            (0, {"UI_PASSWORD": "from the environment"}, (), "the one you set", None, 1),
+            (3, {}, (), "none yet", None, 1),
+            (3, {"UI_PASSWORD": "from the environment"}, (), "the one in UI_PASSWORD",
+             "from the environment\n", 1),
+            (3, {}, ("--without-auto-update",), "none yet", None, 0),
+        ):  # fmt: skip
+            with self.subTest(said=said, options=options):
+                self.env.unlink(missing_ok=True)
+                given.unlink(missing_ok=True)
+                (self.folder / "bin" / "docker").write_text(
+                    "#!/bin/sh\ncase $* in\n"
+                    f"*--is-set) exit {has_password} ;;\n"
+                    f"*--first) cat >'{given}' ;;\n"
+                    "esac\n"
+                )
+                status, output = self.install(*options, **settings)
+                self.assertEqual(status, 0, output)
+                self.assertIn(f"Password: {said}", output)
+                self.assertNotIn("from the environment", output + self.env.read_text())
+                self.assertEqual(given.read_text() if given.exists() else None, stored)
+                self.assertIn(f"\nAUTO_UPDATE={updates}\n", self.env.read_text())
+                self.assertIn("Updates:  by hand", output)
+                self.assertEqual("auto-update.sh on" in output, updates == 1)
+
+    def test_shows_a_random_password_once_in_a_terminal(self):
+        self.release("new", status=0)
+        given = self.folder / "given"
+        (self.folder / "bin" / "docker").write_text(
+            f"#!/bin/sh\ncase $* in\n*--is-set) exit 3 ;;\n*--first) cat >'{given}' ;;\nesac\n"
+        )
+        ours, terminal = pty.openpty()
+        self.addCleanup(os.close, ours)
+        subprocess.run(
+            ("./deploy/install.sh", "--without-auto-update"),
+            cwd=self.checkout,
+            env=self.environment | {"CONTROL_CENTER_HOST": "control.example.com"},
+            stdin=terminal,
+            stdout=terminal,
+            stderr=terminal,
+            timeout=30,
+            check=True,
+        )
+        os.close(terminal)
+        output = b""
+        while b"Updates:" not in output:
+            output += os.read(ours, 65536)
+        password = given.read_text().strip()
+        self.assertRegex(password, "^[0-9a-f]{32}$")
+        self.assertEqual(output.decode().count(password), 1)
+        self.assertNotIn(password, self.env.read_text())
+
+    def test_stops_at_a_short_password(self):
+        status, output = self.install(UI_PASSWORD="eleven-long")
+        self.assertEqual(status, 1, output)
+        self.assertIn("at least 12", output)
+        self.assertNotIn("eleven-long", output)
+        self.assertNotIn("building", output)
 
     def test_unknown_option(self):
         status, output = self.install("--without-help")

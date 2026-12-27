@@ -1,18 +1,19 @@
 #!/bin/sh
-# Goes back to the version from before the last update.sh, and starts it. You have to
-# log in again:
+# Goes back to the version from before the last update.sh, and starts it. This ends all
+# open connections:
 #
 #   ./deploy/rollback.sh
 #
 # It uses the images kept by update.sh, so it needs no internet. It goes back one update,
 # not more. update.sh then gets the newest version again.
 #
-# .env, the boxes and the rest of the data stay as they are now. Only if the update
+# .env and the rest of the data stay as they are now. Only if the update
 # changed the format of the database, the copy from before the update comes back, and the
 # script says so.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 [ $# = 0 ] || fail "there are no options"
 need_docker

@@ -77,11 +77,13 @@ machine, so you cannot spread them over several.
 git clone https://github.com/elpyxyz/socks4myboxes.git
 cd socks4myboxes
 sudo ./deploy/setup.sh   # installs Docker, if it is missing, and checks WireGuard
-./deploy/install.sh      # asks for the server's address, and for a password to log in with
+./deploy/install.sh      # asks for the server's address, and shows your password
 ```
 
 [`setup.sh`](docs/server.md#a-fresh-server) works on Debian, Ubuntu, Fedora, RHEL and systems made
-from them. If Docker needs `sudo`, run `sudo ./deploy/install.sh`.
+from them. If Docker needs `sudo`, run `sudo ./deploy/install.sh`. **Write the password down:** it is
+shown only once. The server also [installs new releases by itself](docs/server.md#update-by-itself),
+every night, unless you add `--without-auto-update`.
 
 Then open **UDP port 51820** in your provider's firewall, if it has one. Boxes use it for WireGuard.
 
@@ -171,7 +173,7 @@ same names in its own folder.
 ./deploy/update.sh
 ```
 
-It can also [install new releases by itself](docs/server.md#update-by-itself).
+A new installation also [installs new releases by itself](docs/server.md#update-by-itself).
 
 **Stop it, and start it again.** `run.sh` also applies what you changed in `.env`:
 

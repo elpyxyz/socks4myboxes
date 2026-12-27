@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the control center with Docker Compose, from this checkout. Run it again after
-# changing .env. To update, update.sh is better, as it can be undone:
+# Installs what is in this checkout with Docker Compose. Run it again after changing .env.
+# To update, update.sh is better, as it can be undone:
 #
 #   ./deploy/install.sh
 #
@@ -9,34 +9,40 @@
 #
 #   ./deploy/install.sh --without-pull
 #
-# The first run creates .env. In a terminal, it asks for this server's name or address and
-# for the password that you will log in with. Later runs keep both, the boxes and the rest
-# of the data, and rebuild and restart what has changed.
+# The first run creates .env. Later runs keep it, the password and the rest of the data, and
+# rebuild and restart what has changed.
 #
 # In a CI job, or another script, give the settings in the environment, by their names in
 # .env.example. They go into .env, and replace what is there:
 #
-#   CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
+#   UI_PORT=9000 ./deploy/install.sh --without-pull
 #
-# There it asks nothing, and ends with a status other than 0 if anything fails. The
-# password is not a setting: set it once on the server, as the last lines then say.
+# There it asks nothing, ends with a status other than 0 if anything fails, and shows no
+# password, as somebody may read the log.
+#
+# A new installation also installs new releases by itself, every night. That takes root,
+# systemd and a git checkout from GitHub; without them, the last lines say what to do. Whoever
+# can publish a release then controls this machine. To do without, now and later:
+#
+#   ./deploy/install.sh --without-auto-update
+#
+# project.sh may add options.
 set -eu
 
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 pull=yes
+auto_update=yes
 for option in "$@"; do
     case $option in
     --without-pull) pull=no ;;
-    *) fail "the only option is --without-pull" ;;
+    --without-auto-update) auto_update=no ;;
+    *) take_option "$option" ||
+        fail "the only options are --without-pull --without-auto-update$more_options" ;;
     esac
 done
-
-# It would put the box's settings in the control center's .env.
-[ -z "${CONTROL_CENTER_JOIN_CODE:-}" ] ||
-    fail "this is the folder of the control center, and that command is for a box. Run it on
-the box, in the folder of the proxy. Nothing has changed here."
 
 # Get the newest version. Fails if there may be one that we could not get.
 update() {
@@ -54,29 +60,53 @@ update() {
     as_owner git pull --ff-only
 }
 
-# Whether somebody is there to answer.
-can_ask() {
-    [ -t 0 ] && [ -t 1 ]
+# Switch automatic updates $1, on or off, if that can be done from here. It asks for a sudo
+# password on the first run only: Ctrl+C there would have update.sh undo an update.
+switch_updates() {
+    if [ "$(id -u)" = 0 ]; then
+        output=$(./deploy/auto-update.sh "$1" 2>&1) || printf '%s\n' "$output" >&2
+    elif [ -n "$new" ] && can_ask && [ -d /run/systemd/system ] && command -v sudo >/dev/null; then
+        echo "Switching automatic updates $1 takes root, so sudo may ask for your own password."
+        sudo ./deploy/auto-update.sh "$1" >/dev/null || true
+    fi
 }
 
-has_password() {
-    docker compose exec -T api python -c '
-import sys
-from center.__main__ import DATABASE
-from center.store import Store
-sys.exit(0 if Store(DATABASE).password() else 3)' </dev/null
+# Do what AUTO_UPDATE in .env says, and say how it is now. An .env from before there was that
+# setting has no such line, and then nothing changes.
+set_updates() {
+    wanted=$(value_now AUTO_UPDATE)
+    if [ "$wanted" = 1 ] && ! updates_on; then
+        switch_updates on
+    elif [ "$wanted" = 0 ] && updates_on; then
+        switch_updates off
+    fi
+
+    if ! updates_on; then
+        echo "Updates:  by hand, with ./deploy/update.sh"
+        [ "$wanted" = 0 ] ||
+            echo "          To have new releases installed every night: sudo ./deploy/auto-update.sh on"
+    elif [ "$wanted" = 0 ]; then
+        echo "Updates:  still by itself. To switch that off: sudo ./deploy/auto-update.sh off"
+    else
+        echo "Updates:  by itself. It looks for a new release every night after $updates_at."
+        echo "          To switch that off: sudo ./deploy/auto-update.sh off"
+    fi
 }
 
+before_install
 need_docker
 
 if [ "$pull" = yes ]; then
     update || fail "could not update, so nothing has changed. Solve what git says above, or
 install the version that is already here: ./deploy/install.sh --without-pull"
     # Go on with the new version of this script.
-    exec ./deploy/install.sh --without-pull
+    exec ./deploy/install.sh --without-pull "$@"
 fi
 
+new=
 if [ ! -e .env ]; then
+    new=yes
+    # Only the owner may read it, because of what may be in it.
     (umask 077 && cp .env.example .env)
     # With sudo, let the person who ran it still edit the file.
     [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" .env
@@ -84,64 +114,15 @@ if [ ! -e .env ]; then
 fi
 
 need_env
-check_host
+check_settings
 take_environment
-
-if [ -z "$(value_now CONTROL_CENTER_HOST)" ] && can_ask; then
-    echo "This server's name or address, as the internet knows it, such as control.example.com."
-    echo "Leave it empty if boxes only come through an SSH tunnel of your own."
-    while :; do
-        printf 'CONTROL_CENTER_HOST: '
-        read -r host || fail "no answer, so nothing was started"
-        if ! is_host "$host"; then
-            echo "Only a name or an address, without https:// or a port."
-        elif is_itself "$host"; then
-            echo "$not_itself"
-        else
-            break
-        fi
-    done
-    [ -z "$host" ] || set_value CONTROL_CENTER_HOST "$host" || fail "could not write .env"
+if [ "$auto_update" = no ]; then
+    set_value AUTO_UPDATE 0 || fail "could not write .env"
 fi
+before_start
 
 ./deploy/run.sh
 
-password=yes
-has_password || {
-    [ $? = 3 ] || fail "could not look for the password. See: docker compose logs api"
-    password=
-}
-if [ -z "$password" ] && can_ask; then
-    echo
-    echo "Choose the password that you will log in to the control center with."
-    if docker compose exec api python -m center password; then password=yes; fi
-fi
-
-page=$(docker compose port center 8089)
-boxes=$(docker compose port center 7443)
-port=${page##*:}
-host=$(value_now CONTROL_CENTER_HOST)
-
-echo
-echo "The control center is running."
-echo "Page:     http://localhost:$port, on this server only. To open it on your own computer,"
-echo "          first run this there, and leave it running:"
-echo "          ssh -L $port:127.0.0.1:$port ${SUDO_USER:-$(id -un)}@${host:-your-server}"
-case $boxes in
-127.*) echo "Boxes:    come through WireGuard, SSH or a tunnel. For HTTPS, see BOXES_BIND in .env." ;;
-*) echo "Boxes:    can also come over HTTPS, on TCP port 7443." ;;
-esac
-[ -n "$host" ] ||
-    echo "Warning:  CONTROL_CENTER_HOST in .env is empty, so only boxes with a tunnel of your own can join."
-if [ -n "$password" ]; then
-    echo "Password: the one you set."
-else
-    echo "Password: none yet, so nobody can log in. Set it on this server, in this folder:"
-    echo "          docker compose exec api python -m center password"
-fi
-if [ "$(id -u)" = 0 ] &&
-    [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ]; then
-    echo "Warning:  this folder does not belong to root, but root runs its scripts and"
-    echo "          containers. Whoever can change its files can become root. To prevent"
-    echo "          that: sudo chown -R root: '$PWD'"
-fi
+after_start
+[ "$(id -u)" != 0 ] || warn_of_other_owners
+set_updates

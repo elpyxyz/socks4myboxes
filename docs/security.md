@@ -50,8 +50,9 @@ move to WireGuard.
 
 ## Automatic updates
 
-Off unless you [switch them on](server.md#update-by-itself). Then **whoever can publish a release in
-the GitHub repository controls this server** the night after, because the new version runs here with
+On in new installations made with `install.sh`, unless you [leave them out or switch them
+off](server.md#update-by-itself). With them, **whoever can publish a release in the
+GitHub repository controls this server** the night after, because the new version runs here with
 access to Docker. The server checks that the release is on the main branch and that its tests passed,
 but somebody who took over the GitHub account could arrange both. So use a second factor there, and
 let nobody push to the main branch without a pull request. The same goes for updates by hand, only
