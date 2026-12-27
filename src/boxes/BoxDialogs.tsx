@@ -9,8 +9,9 @@ import { joinCommand } from "./join";
 import { MAKE_KEY } from "./ssh";
 import { FORWARD, PORT, WAYS } from "./ways";
 
-/** For a box that has no proxy yet. */
-const GET_PROXY = "git clone https://github.com/elpyxyz/socks4mybox && cd socks4mybox";
+/** For a box that has no proxy yet. Also installs Docker and WireGuard, if they are missing. */
+const GET_PROXY =
+  "git clone https://github.com/elpyxyz/socks4mybox && cd socks4mybox && sudo ./deploy/setup.sh";
 /** Run on the box. Makes its key, or shows the one it has. */
 const WIREGUARD_KEY = "sudo ./deploy/wireguard.sh";
 

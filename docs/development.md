@@ -51,6 +51,7 @@ npm run dev      # the page, updated as you type
 npm test         # the tests
 npm run build    # checks the types, then builds into dist/
 
+./tests/setup.sh debian:13  # deploy/setup.sh on a fresh system, in a container
 ./tests/update.sh        # updates and rolls back real installations, next to one that is there
 python3 -m unittest      # the tests of the control center's server, with Python and openssl
 sh tests/wireguard.sh    # real tunnels to a running control center, also of a box that moves there

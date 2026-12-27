@@ -4,6 +4,7 @@ Run these in the folder of the control center. If Docker needs `sudo`, put `sudo
 
 | To | Run |
 | --- | --- |
+| [get a fresh server ready](#a-fresh-server) | `sudo ./deploy/setup.sh` |
 | update it | `./deploy/update.sh` |
 | have it [update itself](#update-by-itself) | `sudo ./deploy/auto-update.sh on` |
 | go back to the version before the last update | `./deploy/rollback.sh` |
@@ -22,6 +23,26 @@ to be right.
 If the start fails with "address already in use", something else on that machine has the port. For
 51820 that is often a WireGuard connection of its own. Choose another one in `.env` with
 `WIREGUARD_PORT`, `BOXES_SSH_PORT` or `UI_PORT`, then run `./deploy/run.sh`.
+
+## A fresh server
+
+```sh
+sudo ./deploy/setup.sh
+```
+
+Run this once, before the first `install.sh`. It installs only what is missing: `git`, `curl` and
+Docker with Compose. Then it checks whether the server can do WireGuard, which the control center
+runs in a container, so the server itself needs no WireGuard tools.
+
+- It works on **Debian, Ubuntu, Fedora, RHEL** and systems made from them.
+- Docker comes from Docker's own packages, and only if their key is the one written in the script.
+- **A Docker that is there already stays as it is.** If it is too old or has no Compose, the script
+  says so and changes nothing.
+- It gives no user the right to use Docker, because that is as good as root.
+- It changes no firewall. Your provider's has to let in
+  [UDP 51820](connectivity.md#ports-and-firewalls), or no box gets through with WireGuard.
+
+A box has the same script in the folder of the proxy, which also installs the WireGuard tools.
 
 ## Update
 
