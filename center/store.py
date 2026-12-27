@@ -113,6 +113,10 @@ _VERSIONS = (
         # Whether the log says that it stopped reporting.
         "ALTER TABLE boxes ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0",
     ),
+    (
+        # The latest of the box's own log when it reported last, oldest first.
+        "ALTER TABLE boxes ADD COLUMN latest_logs TEXT NOT NULL DEFAULT '[]'",
+    ),
 )
 
 
@@ -376,17 +380,19 @@ class Store:
                 name, quiet, last = before
                 self.logs.note_report(name, bool(quiet), json.loads(last), report, now)
             row = db.execute(
-                "UPDATE boxes SET seen = ?, report = ?, connections = '[]', quiet = 0 "
-                "WHERE id = ? RETURNING cleared",
+                "UPDATE boxes SET seen = ?, report = ?, connections = '[]', "
+                "latest_logs = '[]', quiet = 0 WHERE id = ? RETURNING cleared",
                 (now, json.dumps(report), box),
             ).fetchone()
             if not row or not details or not self.has_second_factor():
                 return
             db.execute(
-                "UPDATE boxes SET users = ?, connections = ? WHERE id = ?",
+                "UPDATE boxes SET users = ?, connections = ?, latest_logs = ? "
+                "WHERE id = ?",
                 (
                     json.dumps(details["users"]),
                     json.dumps(details["connections"]),
+                    json.dumps(details["logs"]),
                     box,
                 ),
             )
@@ -414,9 +420,10 @@ class Store:
                     )
 
     def details(self, box: int, now: float) -> dict | None:
-        """The users of a box and their totals, but no sites. None if there is no box."""
+        """The users of a box and their totals, and the latest of its log, but no list of
+        visited sites. None if there is no box."""
         row = self._db.execute(
-            "SELECT users, connections FROM boxes WHERE id = ?", (box,)
+            "SELECT users, connections, latest_logs FROM boxes WHERE id = ?", (box,)
         ).fetchone()
         if not row:
             return None
@@ -473,6 +480,7 @@ class Store:
                     (box,),
                 )
             ],
+            "logs": json.loads(row["latest_logs"])[::-1],
         }
 
     def give_order(
@@ -604,7 +612,9 @@ class Store:
                 users = json.loads(row["users"])
                 connections = json.loads(row["connections"])
                 db.execute(
-                    "UPDATE boxes SET cleared = ?, users = ?, connections = ? WHERE id = ?",
+                    # All of the logs, as their text can name anybody.
+                    "UPDATE boxes SET cleared = ?, users = ?, connections = ?, "
+                    "latest_logs = '[]' WHERE id = ?",
                     (
                         day_of(now),
                         json.dumps([n for n in users if user not in (None, n)]),
@@ -621,6 +631,13 @@ class Store:
         with self.transaction() as db:
             db.execute(
                 "DELETE FROM visits WHERE time < ?", (now - VISITS_DAYS * 24 * 60 * 60,)
+            )
+            # Of a box that no longer reports. Each report replaces them.
+            db.execute(
+                "UPDATE boxes SET latest_logs = (SELECT json_group_array(json(value)) "
+                "FROM json_each(latest_logs) WHERE value ->> 'time' >= ?) "
+                "WHERE latest_logs != '[]'",
+                (now - VISITS_DAYS * 24 * 60 * 60,),
             )
             db.execute(
                 "DELETE FROM totals WHERE day < ?", (day_before(now, TOTALS_DAYS),)

@@ -18,11 +18,15 @@ MOST_TOTALS = 200_000
 _LONGEST_TARGET = 261
 _LONGEST_USER = 255
 _LONGEST_TEXT = 100
+_LONGEST_EVENT = 40
+_LONGEST_MESSAGE = 4000  # a box cuts its own after 2000 characters
 _MOST_USERS = 1000
 _MOST_CONNECTIONS = 10_000
 _MOST_EVENTS = 2000  # as agreed with the boxes
+_MOST_LOGS = 20  # as agreed, too
 _MOST_DAYS = 50_000
 _KINDS = ("closed", "failed", "login")
+_SEVERITIES = ("info", "warning", "error")
 
 
 def day_of(moment: float) -> str:
@@ -59,6 +63,7 @@ def check_details(data: dict, now: float | None = None) -> dict | None:
             data, "events", _MOST_EVENTS, lambda event: _visit(event, known, now)
         ),
         "traffic": _each(data, "traffic", _MOST_DAYS, lambda row: _traffic(row, now)),
+        "logs": _each(data, "logs", _MOST_LOGS, lambda entry: _log_entry(entry, now)),
     }
 
 
@@ -95,9 +100,6 @@ def _visit(entry: dict, known: set[str], now: float) -> tuple:
         raise ValueError
     if kind == "login" and user not in known:
         user = ""  # it may be a password, typed in the wrong field
-    when = _seconds(entry["time"])
-    if when < now - VISITS_DAYS * 24 * 60 * 60:
-        raise ValueError
     return (
         _count(entry["id"]),
         user,
@@ -108,8 +110,32 @@ def _visit(entry: dict, known: set[str], now: float) -> tuple:
         _count(entry["sent"]),
         _count(entry["received"]),
         _seconds(entry["seconds"]),
-        min(when, now),  # one from the future would never be deleted
+        _recent(entry["time"], now),
     )
+
+
+def _log_entry(entry: dict, now: float) -> dict:
+    """From the log of the box itself, which names users and sites as well."""
+    if entry["severity"] not in _SEVERITIES:
+        raise ValueError
+    message = entry["message"]
+    if not isinstance(message, str):
+        raise TypeError
+    return {
+        "time": _recent(entry["time"], now),
+        "severity": entry["severity"],
+        "event": clean(entry["event"], _LONGEST_EVENT),
+        # On one line. ``clean`` would put a sign for each line break.
+        "text": clean(" ".join(message.split()), _LONGEST_MESSAGE),
+    }
+
+
+def _recent(value: float, now: float) -> float:
+    """When something happened, if that is not too long ago to be stored."""
+    when = _seconds(value)
+    if when < now - VISITS_DAYS * 24 * 60 * 60:
+        raise ValueError
+    return min(when, now)  # one from the future would never be deleted
 
 
 def _traffic(entry: dict, now: float) -> tuple:

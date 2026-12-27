@@ -176,6 +176,7 @@ beforeEach(() => {
       { time: NOW - 9, user: null },
     ],
     orders: [],
+    logs: [],
     connection: {
       way: "wireguard",
       host: "10.77.0.1",
@@ -486,6 +487,31 @@ test("a box shows its users, and deletes the details of one", async () => {
   await waitFor(() => expect(screen.queryByRole("heading", { name: "alice" })).toBeNull());
   expect(posted.filter(({ path }) => path === "/api/details/delete")).toEqual([
     { path: "/api/details/delete", body: { box: 1, user: "alice" } },
+  ]);
+});
+
+test("a box shows its latest logs as text, in the table of the logs page", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  const { unmount } = render(<App />);
+  await screen.findByRole("link", { name: "Visited sites of alice" });
+  expect(screen.queryByRole("table")).toBeNull(); // a box that sends none
+  unmount();
+  details.logs = [
+    {
+      time: NOW - 5,
+      severity: "warning",
+      event: "Login refused",
+      text: "<b>bob</b>",
+    },
+    { time: NOW - 9, severity: "info", event: "Started", text: "ready" },
+  ];
+  render(<App />);
+  await screen.findByText("<b>bob</b>");
+  expect(cells().map((row) => [row[0], row[1], row[3]])).toEqual([
+    ["Severity", "Event", "What happened"],
+    ["Warning", "Login refused", "<b>bob</b>"],
+    ["Information", "Started", "ready"],
   ]);
 });
 

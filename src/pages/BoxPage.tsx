@@ -8,6 +8,7 @@ import {
   type Center,
   type Details,
 } from "../api";
+import { BoxLogsCard } from "../boxes/BoxLogsCard";
 import { ConnectionCard } from "../boxes/ConnectionCard";
 import { Days } from "../boxes/Days";
 import { DeleteDialog, Rules } from "../boxes/DeleteDetails";
@@ -138,6 +139,11 @@ export function BoxPage({ server, center, box }: Props) {
       {!!details?.orders.length && (
         <Tray>
           <OrdersCard orders={details.orders} now={now} />
+        </Tray>
+      )}
+      {!!details?.logs.length && (
+        <Tray>
+          <BoxLogsCard logs={details.logs} />
         </Tray>
       )}
       <Tray>

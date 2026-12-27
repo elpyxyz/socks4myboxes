@@ -44,6 +44,13 @@ def total(days_ago=0, **changed):
     } | changed  # fmt: skip
 
 
+def entry(**changed):
+    return {
+        "severity": "warning", "event": "Login refused", "time": NOW - 60,
+        "message": "192.0.2.7:50310: login failed for 'alice'",
+    } | changed  # fmt: skip
+
+
 def report(**changed):
     return {
         "report": "all", "version": "0.1.0", "started": int(NOW) - 1000, "opened": 9,
@@ -95,6 +102,23 @@ class CheckTest(unittest.TestCase):
         )
         self.assertEqual((bob[1], secret[1], closed[1]), ("bob", "", "removed since"))
         self.assertNotIn("my password", str(secret))
+
+    def test_of_the_logs_only_what_makes_sense_is_kept(self):
+        bad = [
+            None, "x", {}, entry(severity="fatal"), entry(severity=[]), entry(event=5),
+            entry(message=None), entry(time="now"), entry(time=NOW - 31 * DAY),
+        ]  # fmt: skip
+        good = entry(
+            event="e" * 500, message="a\n b\u202ec" + "x" * 9000, time=NOW + DAY
+        )
+        (kept,) = check_details(report(logs=[*bad, good]), NOW)["logs"]
+        self.assertEqual(kept["time"], NOW)
+        self.assertEqual(len(kept["event"]), 40)
+        self.assertTrue(kept["text"].startswith("a b\ufffdcx"))
+        self.assertLessEqual(len(kept["text"].encode()), 4000)
+        many = [entry(message=str(n)) for n in range(50)]
+        self.assertEqual(len(check_details(report(logs=many), NOW)["logs"]), 20)
+        self.assertEqual(check_details(report(logs="x"), NOW)["logs"], [])
 
     def test_the_future_does_not_count(self):
         (visit,) = self.visits(event(1, time=NOW + 900 * DAY))
@@ -154,6 +178,42 @@ class DetailsTest(DetailsCase):
         self.assertEqual([day["sent"] for day in answer["days"]], [10, 20])
         self.assertNotIn("example", str(answer))  # no sites
         self.assertEqual((await self.call("details", {"box": 99}))[0], 404)
+
+    async def logs(self, box=1):
+        answer = (await self.call("details", {"box": box}))[1]
+        return [kept["text"] for kept in answer["logs"]]
+
+    async def test_each_report_replaces_the_latest_logs(self):
+        self.report(logs=[entry(message="older"), entry(message="newer")])
+        self.assertEqual(await self.logs(), ["newer", "older"])
+        self.report(logs=[entry(message="newest")])
+        self.assertEqual(await self.logs(), ["newest"])
+        self.report()  # from a box that does not send them
+        self.assertEqual(await self.logs(), [])
+        self.report(logs=[entry()])
+        self.report(report="totals", logs=[entry()])
+        self.assertEqual(await self.logs(), [])
+
+    async def test_the_latest_logs_are_deleted_as_they_can_name_users(self):
+        for whose in ({"box": 1, "user": "bob"}, {"box": 1}, {}):
+            with self.subTest(whose):
+                for box in (1, 2):
+                    self.report(box=box, users=[], logs=[entry(message="secret")])
+                self.assertTrue((await self.call("details", {"box": 1}))[1]["stored"])
+                await self.call("details/delete", whose)
+                self.assertEqual(await self.logs(), [])
+                self.assertEqual(await self.logs(2), ["secret"] if whose else [])
+        with open(self.path, "rb") as file:
+            self.assertNotIn(b"secret", file.read())
+
+    async def test_the_latest_logs_of_a_box_that_went_silent_get_old(self):
+        self.report(
+            logs=[entry(message="old", time=NOW - 9 * DAY), entry(message="new")]
+        )
+        self.store.delete_old(NOW + 22 * DAY)
+        self.assertEqual(await self.logs(), ["new"])
+        self.store.delete_old(NOW + 31 * DAY)
+        self.assertEqual(await self.logs(), [])
 
     async def test_how_a_box_connects(self):
         self.store.save_connection(1, "10.77.0.16", NOW)
@@ -219,16 +279,27 @@ class DetailsTest(DetailsCase):
         self.assertEqual(len((await self.visits())["visits"]), 2)
 
     async def test_nothing_is_shown_or_stored_without_a_second_factor(self):
-        self.report(events=[event(1)])
+        self.report(events=[event(1)], logs=[entry()])
         self.store.save_second_factor("", 0)
-        self.report(events=[event(2)], users=["carol"])
+        self.assertEqual(len(self.store.details(1, NOW)["logs"]), 1)
+        self.api._sessions = {
+            token: (ends, self.api._takes())
+            for token, (ends, _) in self.api._sessions.items()
+        }
+        self.assertEqual(await self.logs(), [])
+        self.report(events=[event(2)], users=["carol"], logs=[entry()])
+        self.assertEqual(self.store.details(1, NOW)["logs"], [])
         self.cookie = ""
         await self.log_in()
         answer = (await self.call("details", {"box": 1}))[1]
         del answer["connection"]
         self.assertEqual(
-            answer, {"users": [], "days": [], "looks": [], "orders": [], "stored": True}
-        )
+            answer,
+            {
+                "users": [], "days": [], "looks": [], "orders": [], "logs": [],
+                "stored": True,
+            },
+        )  # fmt: skip
         look = {"box": 1, "user": "alice", "before": 0}
         self.assertEqual((await self.call("details/visits", look))[0], 403)
         self.assertEqual(self.names(), ["alice", "bob"])

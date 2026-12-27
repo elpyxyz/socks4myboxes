@@ -99,6 +99,8 @@ export interface Details {
   looks: { time: number; user: string | null }[];
   /** What you had it change last, newest first. */
   orders: Order[];
+  /** The latest of its own log when it reported last, newest first. Empty if it sends none. */
+  logs: LogLine[];
   connection: BoxConnection;
 }
 /** How a box reaches the control center. */
@@ -171,14 +173,17 @@ export interface Logs {
   /** How many are stored, on all pages. */
   total: number;
 }
-export interface LogEntry {
-  number: number;
-  /** When it happened, or the first time if it did so several times within 10 minutes. */
+/** Something that happened, on the control center or on a box. */
+export interface LogLine {
   time: number;
   severity: "info" | "warning" | "error";
   /** A few words, such as "Wrong password". */
   event: string;
   text: string;
+}
+/** The time is that of the first, if the same happened several times within 10 minutes. */
+export interface LogEntry extends LogLine {
+  number: number;
   /** How often. */
   count: number;
 }

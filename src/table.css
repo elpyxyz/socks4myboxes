@@ -84,6 +84,8 @@
       }
       tbody .main {
         grid-area: main;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
       tbody .time {
         grid-area: time;
