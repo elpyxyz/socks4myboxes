@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { logOut, messageOf } from "../api";
+import { openOf, usersOf } from "../boxes/status";
 import { duration } from "../format";
 import type { Server } from "../useServer";
 import { useTitle } from "../useTitle";
@@ -49,7 +50,9 @@ export function Page({ server, title, page, head, cards, toast = "", children }:
     <div className="mx-auto flex max-w-[104rem] phone:flex-col">
       <Menu
         page={page}
-        boxes={state?.boxes.length ?? 0}
+        counts={
+          state ? { connections: openOf(state.boxes, state.now), users: usersOf(state.boxes) } : {}
+        }
         onPhone={cards ? "top" : "bottom"}
         leaving={busy}
         onLeave={() => void leave()}

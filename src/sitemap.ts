@@ -80,6 +80,43 @@ export const SITE: SitePage[] = [
     ],
   },
   {
+    name: "Connections",
+    hash: "connections",
+    about: "Who is connected through which box. To where is on the page of each user.",
+    holds: [
+      "Each box: how many connections were open when it last reported",
+      "Each user who is connected, with a link to their visited sites",
+    ],
+    calls: ["GET /api/state", "POST /api/details"],
+  },
+  {
+    name: "Users",
+    hash: "users",
+    about: "The users of all boxes, one box after the other.",
+    holds: [
+      "Each user, their open connections and their traffic",
+      "Dialogs to add a user, change a password and remove a user, if the box allows it",
+      "A dialog to delete the history of one user",
+    ],
+    calls: [
+      "GET /api/state",
+      "POST /api/details",
+      "POST /api/details/delete",
+      "POST /api/orders/give",
+      "POST /api/orders/state",
+    ],
+  },
+  {
+    name: "Connect a box",
+    hash: "connect",
+    about: "How another box gets here.",
+    holds: [
+      "The three steps, and the ways a box can connect",
+      "Dialogs to add a box, with the command to run on it",
+    ],
+    calls: ["GET /api/state", "POST /api/boxes/add"],
+  },
+  {
     name: "Logs",
     hash: "logs",
     about: "What you and your boxes did, and what went wrong. Without user names and sites.",

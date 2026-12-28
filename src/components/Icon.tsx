@@ -12,6 +12,7 @@ export type IconName =
   | "leave"
   | "lock"
   | "logs"
+  | "now"
   | "settings"
   | "stored"
   | "total"

@@ -462,7 +462,15 @@ test("the site map lists every page", async () => {
   const map = within(await screen.findByRole("region", { name: "Site map" }));
   map.getByRole("heading", { name: "Visited sites" });
   const links = map.getAllByRole("link").map((link) => link.getAttribute("href"));
-  expect(links).toEqual(["#", "#logs", "#settings", "#sitemap"]);
+  expect(links).toEqual([
+    "#",
+    "#connections",
+    "#users",
+    "#connect",
+    "#logs",
+    "#settings",
+    "#sitemap",
+  ]);
 });
 
 async function tryPassword(password: string) {
@@ -918,9 +926,12 @@ test("the menu is on every page, and marks where you are", async () => {
       .map((link) => link.textContent);
   await screen.findByText("Your boxes");
   for (const [hash, name] of [
-    ["", "Overview1"], // with how many boxes there are
-    ["#box-1", "Overview1"], // where it was opened
-    ["#box-1/alice", "Overview1"],
+    ["", "Overview"],
+    ["#box-1", "Overview"], // where it was opened
+    ["#box-1/alice", "Overview"],
+    ["#connections", "Connections12"], // with how many are open
+    ["#users", "Users3"],
+    ["#connect", "Connect a box"],
     ["#logs", "Logs"],
     ["#settings", "Settings"],
     ["#sitemap", "Site map"],
@@ -1227,4 +1238,63 @@ test("the address of a box that is gone says so", async () => {
   render(<App />);
   await screen.findByText(/^The box of this address is not here any more\./);
   screen.getByText("Your boxes");
+});
+
+test("the connections of all boxes are counted while they report, without the sites", async () => {
+  location.hash = "#connections";
+  const silent = { ...reporting({ open: 5 }), id: 2, name: "office", seen: NOW - 7200 };
+  center = { ...center, second_factor: true, boxes: [reporting(), silent, { ...HOME, id: 3 }] };
+  render(<App />);
+  await screen.findByRole("heading", { name: "12 connections open" });
+  const home = within(screen.getByRole("region", { name: "Through home" }));
+  const link = await home.findByRole("link", { name: "Visited sites of alice on home" });
+  expect(link.getAttribute("href")).toBe("#box-1/alice");
+  screen.getByText(/^office has stopped reporting\. This is what it said last, 2 hours ago\.$/);
+  expect(screen.getAllByRole("region")).toHaveLength(2); // not one that never reported
+  // Looking at visited sites is written down, so this page must not do it by itself.
+  expect(posted.every(({ path }) => path === "/api/details")).toBe(true);
+});
+
+test("the users of each box are changed on that box", async () => {
+  location.hash = "#users";
+  const office = { ...reporting({ allows_orders: true }), id: 2, name: "office" };
+  center = { ...center, second_factor: true, boxes: [reporting(), office] };
+  render(<App />);
+  await screen.findByRole("heading", { name: "6 users can log in" });
+  const home = within(screen.getByRole("region", { name: "Users of home" }));
+  await home.findByRole("heading", { name: "alice" });
+  expect(home.queryByRole("button", { name: "Add user" })).toBeNull(); // it does not allow it
+  const card = within(screen.getByRole("region", { name: "Users of office" }));
+  fireEvent.click(await card.findByRole("button", { name: "Remove user alice" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
+  await screen.findByText("Removed alice");
+  expect(posted.find(({ path }) => path === "/api/orders/give")!.body).toEqual({
+    box: 2,
+    action: "remove_user",
+    user: "alice",
+  });
+});
+
+test("the pages for all boxes say what is missing", async () => {
+  location.hash = "#users";
+  center = { ...center, boxes: [] };
+  const { unmount } = render(<App />);
+  await screen.findByRole("heading", { name: "There are no users yet" });
+  screen.getByText(/^You have no boxes yet\./);
+  unmount();
+  location.hash = "#connections";
+  center = { ...center, boxes: [reporting()] };
+  render(<App />);
+  await screen.findByText(/not stored or shown while your second factor is off/);
+  expect(posted).toEqual([]);
+});
+
+test("a box is added from the page for that too", async () => {
+  location.hash = "#connect";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add box" }));
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Name"), "office");
+  fireEvent.click(dialog.getByRole("button", { name: "Next" }));
+  await screen.findByRole("heading", { name: "Connect office" });
 });

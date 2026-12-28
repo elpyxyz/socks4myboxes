@@ -61,6 +61,15 @@ export function stateOf({ seen, joined }: Box, now: number): State {
   return joined ? "joined" : "waiting";
 }
 
+/** How many connections are open on all boxes. What a silent one said last is too old. */
+export const openOf = (boxes: Box[], now: number) =>
+  sum(boxes.map((box) => (stateOf(box, now) === "working" ? box.report!.open : 0)));
+
+/** How many users all boxes have. Somebody with a login on two boxes counts twice. */
+export const usersOf = (boxes: Box[]) => sum(boxes.map(({ report }) => report?.users ?? 0));
+
+const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0);
+
 /** The color of its dot and of its words, and the words that come after its name. */
 const LOOKS: Record<State, { dot: string; color: string; is: string }> = {
   working: { dot: "bg-good", color: "text-good", is: "is working" },

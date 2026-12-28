@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getDetails, messageOf, type Box, type Center, type Details } from "../api";
+import { useState } from "react";
+import type { Box, Center } from "../api";
 import { BoxLogsCard } from "../boxes/BoxLogsCard";
 import { CARDS } from "../boxes/cards";
 import { Checks } from "../boxes/Checks";
@@ -18,6 +18,7 @@ import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
 import { clock } from "../format";
 import { nameOf } from "../places";
+import { useDetails } from "../useDetails";
 import type { Server } from "../useServer";
 import { UsersCard } from "../users/UsersCard";
 
@@ -29,29 +30,12 @@ interface Props {
 
 /** One box and its users. What they visited is on a page of its own. */
 export function BoxPage({ server, center, box }: Props) {
-  const [details, setDetails] = useState<Details>();
-  const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [toast, say] = useToast();
   const { id, name, report, seen } = box;
   const { now, second_factor } = center;
   const { state, is, about } = statusOf(box, now);
-
-  const latest = useRef(0);
-  const load = useCallback(async () => {
-    // A later question, such as after deleting, makes the answer to this one outdated.
-    const mine = ++latest.current;
-    try {
-      const answer = await getDetails(id);
-      if (mine !== latest.current) return;
-      setDetails(answer);
-      setError("");
-    } catch (error) {
-      if (mine === latest.current) setError(messageOf(error));
-    }
-  }, [id]);
-  // Again after each report.
-  useEffect(() => void load(), [load, seen, second_factor]);
+  const { details, problem, reload } = useDetails(box, second_factor);
 
   const showsCommands =
     details && (mayRunCommands(box, second_factor) || details.commands.length > 0);
@@ -107,14 +91,18 @@ export function BoxPage({ server, center, box }: Props) {
                 authority={details?.authority}
               />
             )}
-            {showsCommands && <CommandsCard box={box} details={details} now={now} reload={load} />}
+            {showsCommands && (
+              <CommandsCard box={box} details={details} now={now} reload={reload} />
+            )}
             <UsersCard
+              id={CARDS.users.id}
+              title="Users"
               center={center}
               box={box}
               details={details}
-              problem={error}
+              problem={problem}
               say={say}
-              reload={load}
+              reload={reload}
             />
             {showsOrders && <OrdersCard orders={details.orders} now={now} />}
             {showsLogs && <BoxLogsCard box={name} logs={details.logs} />}
@@ -156,7 +144,7 @@ export function BoxPage({ server, center, box }: Props) {
           name={name}
           onDeleted={async () => {
             say(`Deleted the history of ${name}`);
-            await load();
+            await reload();
           }}
           onClose={() => setDeleting(false)}
         />
