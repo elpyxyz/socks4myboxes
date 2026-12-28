@@ -28,7 +28,7 @@ from .certificates import check_request, fingerprint
 from .commands import check_results
 from .details import check_details, clean, count_left_out
 from .inside import ask, serve
-from .logs import INFO, WARNING
+from .logs import WARNING
 from .network import Network
 from .orders import check_done
 from .signing import Signer
@@ -212,7 +212,7 @@ class Records:
         self._next_refusal = time.monotonic() + REFUSAL_SECONDS
         log.warning("refused a join code")
         text = "Something tried to join with a code that is wrong, used or too old."
-        self._store.logs.record(WARNING, "Join code refused", text, time.time())
+        self._store.logs.note("Join code refused", text, WARNING)
 
     def _record_refused_box(self, box: int, why: HTTPError) -> None:
         """It asks again every few minutes, also long after it was removed. The log of the
@@ -221,11 +221,11 @@ class Records:
         ours = why.status == HTTPStatus.SERVICE_UNAVAILABLE
         if said and not ours and self._store.connection(box):
             text = f"What “{self._store.name_of(box)}” sent was refused: {why}"
-            self._store.logs.record(WARNING, "Box refused", text, time.time())
+            self._store.logs.note("Box refused", text, WARNING)
 
     def _record(self, box: int, event: str, what: str) -> None:
         text = f"“{self._store.name_of(box)}” {what}."
-        self._store.logs.record(INFO, event, text, time.time())
+        self._store.logs.note(event, text)
 
     def _save_report(self, box: int, data: dict, sent: dict) -> None:
         address, ends = clean(text(data, "address")), number(data, "certificate_ends")

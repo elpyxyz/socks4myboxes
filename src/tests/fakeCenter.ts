@@ -3,7 +3,7 @@
 
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import type { Center, Details, LogEntry } from "../types";
+import type { Box, Center, Details, LogEntry } from "../types";
 import { command, HOME, NOW, OPEN, SSH, TUNNEL, visit } from "./samples";
 
 interface Fake {
@@ -22,6 +22,11 @@ interface Fake {
 }
 /** What it knows and does. A test changes what it needs. */
 export const fake = {} as Fake;
+
+/** The second factor is on, and these are the boxes. */
+export function haveBoxes(...boxes: Box[]) {
+  fake.center = { ...fake.center, second_factor: true, boxes };
+}
 
 export const answer = (status: number, body: object) =>
   new Response(JSON.stringify(body), { status });

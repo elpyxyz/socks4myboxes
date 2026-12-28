@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../App";
-import { fake, type } from "./fakeCenter";
+import { fake, haveBoxes, type } from "./fakeCenter";
 import { HOME, NOW, reporting } from "./samples";
 
 test("visited sites are asked for once, and shown as text", async () => {
   location.hash = "#box-1/a%2Fb%20%C3%BC";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   await screen.findByText("<b>example.org</b>:443, open for 5 s");
   screen.getByText("example.net:443, open for 1 min");
@@ -32,11 +32,7 @@ test("visited sites are asked for once, and shown as text", async () => {
 
 test("an open connection is ended from the visited sites", async () => {
   location.hash = "#box-1/alice";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_orders: true })],
-  };
+  haveBoxes(reporting({ allows_orders: true }));
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Disconnect example.net" }));
   await screen.findByText("Disconnected example.net");
@@ -51,11 +47,7 @@ test("an open connection is ended from the visited sites", async () => {
 test("the connections of all boxes are counted while they report, without the sites", async () => {
   location.hash = "#connections";
   const silent = { ...reporting({ open: 5 }), id: 2, name: "office", seen: NOW - 7200 };
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting(), silent, { ...HOME, id: 3 }],
-  };
+  haveBoxes(reporting(), silent, { ...HOME, id: 3 });
   render(<App />);
   await screen.findByRole("heading", { name: "12 connections open" });
   const home = within(screen.getByRole("region", { name: "Through home" }));

@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../App";
-import { fake, type } from "./fakeCenter";
+import { fake, haveBoxes, type } from "./fakeCenter";
 import { NOW, reporting } from "./samples";
 
 test("a box shows its users, and deletes the history of one", async () => {
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   expect((await screen.findByRole("link", { name: "home" })).getAttribute("href")).toBe("#box-1");
   location.hash = "#box-1";
@@ -32,11 +32,7 @@ test("a box shows its users, and deletes the history of one", async () => {
 
 test("a box that allows it gets its users changed from here", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_orders: true })],
-  };
+  haveBoxes(reporting({ allows_orders: true }));
   render(<App />);
   // Only its own users, and not everybody in the records.
   await screen.findByRole("button", { name: "Remove user alice" });
@@ -62,11 +58,7 @@ test("a box that allows it gets its users changed from here", async () => {
 
 test("adding a user sends the password that was generated", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_orders: true })],
-  };
+  haveBoxes(reporting({ allows_orders: true }));
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
   const dialog = within(screen.getByRole("dialog"));
@@ -87,7 +79,7 @@ test("adding a user sends the password that was generated", async () => {
 test("removing a user asks first, and warns before the last one goes", async () => {
   location.hash = "#box-1";
   const box = (users: number) => reporting({ allows_orders: true, users });
-  fake.center = { ...fake.center, second_factor: true, boxes: [box(2)] };
+  haveBoxes(box(2));
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Remove user alice" }));
   expect(screen.queryByText(/This is the last user/)).toBeNull();
@@ -104,11 +96,7 @@ test("removing a user asks first, and warns before the last one goes", async () 
 
 test("each change from here says what came of it", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_orders: true })],
-  };
+  haveBoxes(reporting({ allows_orders: true }));
   const order = { time: NOW, action: "add_user" as const, user: "tv", error: "" };
   fake.details.orders = [
     { ...order, id: 5, state: "waiting" },
@@ -135,7 +123,7 @@ test("each change from here says what came of it", async () => {
 
 test("nothing can be changed on a box that does not allow it", async () => {
   location.hash = "#box-1";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   await screen.findByRole("button", { name: "Delete history of alice" });
   screen.getByText(/go to Settings and choose “Make changes”/);
@@ -146,7 +134,7 @@ test("nothing can be changed on a box that does not allow it", async () => {
 test("the users of each box are changed on that box", async () => {
   location.hash = "#users";
   const office = { ...reporting({ allows_orders: true }), id: 2, name: "office" };
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting(), office] };
+  haveBoxes(reporting(), office);
   render(<App />);
   await screen.findByRole("heading", { name: "6 users can log in" });
   const home = within(screen.getByRole("region", { name: "Users of home" }));

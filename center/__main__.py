@@ -30,7 +30,7 @@ from .api import Api
 from .authority import Authority, AuthorityClient
 from .boxes import check_key, check_name
 from .gate import Gate
-from .logs import INFO, WARNING, LogHandler
+from .logs import WARNING, LogHandler
 from .network import PORT, Network
 from .passwords import check_new_password, hash_password
 from .records import Records, RecordsClient
@@ -85,7 +85,7 @@ async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     logging.info("ready")
     if not store.password():
         logging.warning("nobody can log in until you set a password; see README.md")
-    store.logs.record(INFO, "Control center started", "It is ready.", time.time())
+    store.logs.note("Control center started", "It is ready.")
     tasks = [
         asyncio.create_task(delete_old(store)),
         asyncio.create_task(watch_boxes(store)),
@@ -166,7 +166,7 @@ def set_password(store: Store) -> None:
     with store.transaction():
         store.save_password(hashed)
         text = "On the server. All are logged out."
-        store.logs.record(INFO, "Password changed", text, time.time())
+        store.logs.note("Password changed", text)
     print("Password set. All browsers are logged out.")
 
 
@@ -180,7 +180,7 @@ def set_first_password(store: Store) -> None:
             raise ValueError("There is a password already.")
         store.save_password(hashed)
         text = "The first one, by install.sh."
-        store.logs.record(INFO, "Password changed", text, time.time())
+        store.logs.note("Password changed", text)
 
 
 def note_failed_update(store: Store, version: str) -> None:
@@ -191,7 +191,7 @@ def note_failed_update(store: Store, version: str) -> None:
         else "The server could not look for a new release."
     )
     text = f"{what} To see why, run on the server: journalctl -u socks4myboxes-update"
-    store.logs.record(WARNING, "Update failed", text, time.time())
+    store.logs.note("Update failed", text, WARNING)
 
 
 def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
@@ -203,7 +203,7 @@ def add_device(store: Store, wireguard: Network, name: str, key: str) -> None:
     with store.transaction():
         way_in = wireguard.way_in(store.add_device(name, key))
         text = f"“{name}” may open the dashboard over WireGuard."
-        store.logs.record(INFO, "Device added", text, time.time())
+        store.logs.note("Device added", text)
     wireguard.save_peers(store.peers())
     print(f"""Add this to the tunnel on {name}, below its PrivateKey:
 
@@ -221,7 +221,7 @@ def remove_device(store: Store, wireguard: Network, name: str) -> None:
     with store.transaction():
         if not store.remove_device(name):
             raise ValueError(f"There is no device “{name}”.")
-        store.logs.record(INFO, "Device removed", f"“{name}”.", time.time())
+        store.logs.note("Device removed", f"“{name}”.")
     wireguard.save_peers(store.peers())
     print(f"Removed {name}.")
 
@@ -272,7 +272,7 @@ def main() -> None:
                 with store.transaction():
                     store.save_second_factor("", 0)
                     text = "On the server. The password is enough to log in now."
-                    store.logs.record(WARNING, "Second factor off", text, time.time())
+                    store.logs.note("Second factor off", text, WARNING)
                 print("Turned off. The password is enough now. Log in again.")
             case ["devices"]:
                 list_devices(store, wireguard)

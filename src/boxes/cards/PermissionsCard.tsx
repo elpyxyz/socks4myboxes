@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Box, Report } from "../../types";
 import { Card } from "../../components/page/Card";
 import { ToCopy } from "../../components/text/ToCopy";
+import { mayChangeUsers, mayRunCommands } from "../status";
 import { CARDS } from "./cards";
 
 interface Props {
@@ -31,7 +32,7 @@ export function PermissionsCard({ box, report, secondFactor, authority }: Props)
         </Permission>
         <Permission
           title="Change users and end connections"
-          allowed={secondFactor && !!allows_orders}
+          allowed={mayChangeUsers(box, secondFactor)}
         >
           {!allows_orders ? (
             <p>
@@ -84,10 +85,6 @@ export function PermissionsCard({ box, report, secondFactor, authority }: Props)
     </Card>
   );
 }
-
-/** Whether the box runs commands from here. They go through WireGuard only. */
-export const mayRunCommands = ({ way, report }: Box, secondFactor: boolean) =>
-  secondFactor && !!report?.allows_commands && way === "wireguard";
 
 interface PermissionProps {
   title: string;

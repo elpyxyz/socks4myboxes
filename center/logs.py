@@ -68,7 +68,7 @@ class Logs:
             )
 
     def note(self, event: str, text: str, severity: str = INFO) -> None:
-        """Record what somebody did on the dashboard just now."""
+        """Record what happened just now."""
         self.record(severity, event, text, time.time())
 
     def page(self, before: int, most: int) -> dict:

@@ -1,16 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { App } from "../App";
-import { answer, fake, fakeCenter, type } from "./fakeCenter";
+import { answer, fake, fakeCenter, haveBoxes, type } from "./fakeCenter";
 import { NOW, command, reporting } from "./samples";
 
 test("a box runs a command after a code, and shows what it printed", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   render(<App />);
   type(await screen.findByLabelText("Command"), "echo a\nid");
   type(screen.getByLabelText("Code that your app shows:"), "000000");
@@ -46,11 +42,7 @@ test("a box runs a command after a code, and shows what it printed", async () =>
 
 test("a command that the box could not stop says why", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   fake.details.unlocked_until = NOW + 900;
   fake.details.commands = [command({ state: "running" })];
   fake.refusal = "The machine could not stop the command.";
@@ -62,11 +54,7 @@ test("a command that the box could not stop says why", async () => {
 
 test("the console runs a command on Enter, and is the second card", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   fake.details.unlocked_until = NOW + 900;
   fake.details.commands = [command({ id: 2, command: "before", has_output: true })];
   render(<App />);
@@ -94,11 +82,7 @@ test("the console runs a command on Enter, and is the second card", async () => 
 
 test("commands say how they ended", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   fake.details.commands = [
     command({ id: 4, exit: 0 }),
     command({ id: 3, exit: 2 }),
@@ -115,11 +99,7 @@ test("commands say how they ended", async () => {
 test("commands are switched on at the box, and need WireGuard and a second factor", async () => {
   location.hash = "#box-1";
   const box = reporting({ allows_commands: true });
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_orders: true })],
-  };
+  haveBoxes(reporting({ allows_orders: true }));
   const { unmount } = render(<App />);
   await screen.findByText("sudo ./deploy/machine-control.sh on box-1 abcdef");
   expect(screen.queryByRole("button", { name: "Run command" })).toBeNull();
@@ -138,11 +118,7 @@ test("commands are switched on at the box, and need WireGuard and a second facto
 
 test("an output that does not come is not shown as one", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   fake.details.commands = [command({ has_output: true })];
   render(<App />);
   const show = await screen.findByRole("button", { name: "Show output" });
