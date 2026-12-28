@@ -12,7 +12,7 @@
 | Page | What you see | What you can do |
 | --- | --- | --- |
 | **Overview** | which boxes need you and why, and for each box how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | what it lets you do, its users, what you changed, the commands it ran, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
+| **One box** | what it lets you do, a console for commands, its users, what you changed, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
@@ -55,7 +55,7 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
 
 ## Run commands on a box
 
-**Commands** on a box's page runs anything as root on its machine: updates, restarts, a look at a
+**Commands** on a box's page is a console that runs anything as root on its machine: updates, restarts, a look at a
 file. This is off until you switch it on **on the box**. Allowing changes, as above, does not switch
 it on, and neither does an update.
 
@@ -89,7 +89,10 @@ Good to know:
 - **One command at a time,** for at most 30 minutes. **Stop command** ends it earlier.
 - **Whatever a command leaves in the background ends with it.** Start a lasting program with
   `systemctl` or `systemd-run`.
-- **You see the output once the command has ended,** and at most the last 64 KB of it.
+- **Enter runs the command.** Shift and Enter start a new line.
+- **You see the output once the command has ended,** and at most the last 64 KB of it. The
+  console starts empty each time you open the page. Below it are the latest twenty commands, with
+  **Show output** for each.
 - **It cannot ask you anything,** so use options such as `apt-get -y`.
 - **Do not put passwords in commands.** The command and its output are stored for 30 days, and the
   gate can read both as they pass. **Delete all history of this box** deletes them sooner.

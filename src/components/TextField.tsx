@@ -13,17 +13,16 @@ export const PLAIN = {
 };
 
 /** For the 6 digits of the second factor. Phones offer a keyboard with digits. */
+export const CODE = {
+  name: "code",
+  inputMode: "numeric",
+  autoComplete: "one-time-code",
+  maxLength: 20,
+  required: true,
+} as const;
+
 export function CodeField(props: Props) {
-  return (
-    <TextField
-      name="code"
-      inputMode="numeric"
-      autoComplete="one-time-code"
-      maxLength={20}
-      required
-      {...props}
-    />
-  );
+  return <TextField {...CODE} {...props} />;
 }
 
 export function TextField({ label, ...rest }: Props) {

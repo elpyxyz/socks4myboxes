@@ -42,10 +42,10 @@ export const SITE: SitePage[] = [
     holds: [
       "How the box is doing, and what to check if it has stopped reporting",
       "What the box lets you do from here, and how to change that",
+      "A console for commands that the box runs as root, if that is allowed on the box, and the ones that it ran before",
       "Each user, their open connections and their traffic",
       "Dialogs to add a user, change a password and remove a user, if the box allows it",
       "What you changed from here, and what came of it",
-      "Commands that the box runs as root, if that is allowed on the box, and what they printed",
       "The latest logs of the box and whom each is about, if it sends them and the second factor is on",
       "The last 30 days",
       "What is stored about the box for how long, and when you last looked at whose visited sites",

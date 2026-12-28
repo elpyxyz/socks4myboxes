@@ -90,6 +90,11 @@ export function BoxPage({ server, center, box }: Props) {
           />
         </Tray>
       )}
+      {details && (mayRunCommands(box, second_factor) || details.commands.length > 0) && (
+        <Tray>
+          <CommandsCard box={box} details={details} now={now} reload={load} />
+        </Tray>
+      )}
       <Tray>
         <UsersCard
           center={center}
@@ -100,11 +105,6 @@ export function BoxPage({ server, center, box }: Props) {
           reload={load}
         />
       </Tray>
-      {details && (mayRunCommands(box, second_factor) || details.commands.length > 0) && (
-        <Tray>
-          <CommandsCard box={box} details={details} now={now} reload={load} />
-        </Tray>
-      )}
       {!!details?.orders.length && (
         <Tray>
           <OrdersCard orders={details.orders} now={now} />
