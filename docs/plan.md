@@ -45,7 +45,8 @@ Seeing comes before changing, so that the riskiest part is last. All eight steps
 then, the port for boxes has lost its access to the database and to the key that signs certificates,
 orders are signed, and boxes prove who they are when they join and renew. See [Inside the control
 center](#inside-the-control-center). Boxes move to WireGuard by themselves after joining, and can run
-[commands](#commands-on-the-machine) if you switch that on.
+[commands](#commands-on-the-machine) if you switch that on. The dashboard shows the machine of each
+box, and has the same menu as a box's own web UI.
 
 ## How boxes connect back
 
@@ -261,6 +262,9 @@ of this was the proposal for handling it, and is built this way:
 - **The latest logs of a box.** Up to 20 entries of its own log, which can name users and sites.
   Each report replaces them, and the same rules hold: only with the second factor on, for at most
   30 days, and gone when you delete details.
+- **The machine of a box.** Its operating system, its architecture and when it started. This says
+  nothing about any user, so it is kept with the second factor off and from boxes that send only
+  totals, too.
 - **How a box connects.** Its page shows the way it comes, the address it last reported from, its key
   and until when its certificate is valid. This is kept with the second factor off, too.
 - **How long. Decided:** single entries for 30 days. Older ones are deleted automatically
@@ -271,8 +275,9 @@ of this was the proposal for handling it, and is built this way:
   sends the name of a refused login only if one of its users has it. The control center checks
   this again and otherwise stores "unknown name", because older boxes still send it.
 - **Where.** In the control center's database, readable only by its own system user, and not by the
-  gate. None of it goes into the logs, neither those on the **Logs** page nor those of the containers. It is not encrypted by itself, so the disk and backups should
-  be. That is up to you on the server.
+  gate. None of it goes into the logs, neither those on the **Logs** page nor those of the
+  containers. It is not encrypted by itself, so the disk and backups should be. That is up to you on
+  the server.
 - **Who sees it.** Only you, after logging in through WireGuard. Overviews show totals.
   Visited sites are on a page of their own, for one user at a time, and every look at it is
   logged.
