@@ -1,8 +1,7 @@
 """The API of the dashboard: JSON over HTTP on a Unix socket.
 
 Caddy serves the page and passes /api/ on to this socket, as it does for the proxy's
-own web UI. Here is which path does what, and what the pages show. What you have a box do
-is in control.py, and how a box gets in in joining.py.
+own web UI.
 """
 
 import asyncio
@@ -12,32 +11,56 @@ import sqlite3
 import time
 from http import HTTPStatus
 
-from .boxes import fingerprint_of
-from .commands import RUN
-from .control import Control
-from .joining import Joining
-from .login import SESSION_SECONDS, Login, cookie
-from .orders import state_of
+from .boxes import (
+    CODE_SECONDS,
+    check_key,
+    check_name,
+    fingerprint_of,
+    hash_secret,
+    join_code,
+    secret_for,
+)
+from .commands import RUN, STOP, check_command
+from .login import SESSION_SECONDS, Login, cookie, visitor
+from .logs import INFO
+from .network import Network
+from .orders import ACTIONS, check_password, check_user, state_of
+from .passwords import hash_password
 from .signing import Signer
-from .store import Store
-from .web import HTTPError, answer_one, json_object, number, text
+from .ssh import Ssh
+from .store import Store, Taken
+from .web import HTTPError, answer_one, json_object, number, refusing, text
 
 log = logging.getLogger(__name__)
 
 ENTRIES_AT_ONCE = (20, 50, 100)
 
+_OVER = {
+    "https": "over HTTPS",
+    "wireguard": "over WireGuard",
+    "ssh": "over SSH",
+    "tunnel": "over your SSH tunnel",
+}
+
 
 class Api:
     def __init__(
-        self, store: Store, hosts: dict[str, str], joining: Joining, signer: Signer
+        self,
+        store: Store,
+        hosts: dict[str, str],
+        wireguard: Network,
+        ssh: Ssh,
+        signer: Signer,
     ) -> None:
         """``hosts`` says where boxes find the control center, by how they connect."""
         self._store = store
         self._hosts = hosts
-        self._joining = joining
+        self._wireguard = wireguard
+        self._ssh = ssh
+        self._signer = signer
+        self._signing = asyncio.Lock()
         self._started = time.time()
         self._login = Login(store)
-        self._control = Control(store, self._login, signer)
         self._server: asyncio.Server | None = None
 
     async def start(self, path: str) -> None:
@@ -83,12 +106,20 @@ class Api:
             case "POST", "/api/second-factor/off":
                 self._login.turn_off_second_factor(data, headers, session)
             case "POST", "/api/boxes/add":
-                return self._joining.add_box(data), None
+                return self._add_box(data), None
             case "POST", "/api/boxes/code":
-                return self._joining.replace_code(number(data, "id")), None
+                return self._replace_code(number(data, "id")), None
             case "POST", "/api/boxes/remove":
                 box = number(data, "id")
-                self._joining.remove_box(box)
+                with self._store.transaction():
+                    self._record(
+                        "Box removed",
+                        f"“{self._store.name_of(box)}”, with everything that was stored "
+                        "about it.",
+                    )
+                    self._store.remove_box(box)
+                self.let_in()
+                log.info("removed box %d", box)
                 self._delete_in_copies(box, None)
             case "POST", "/api/logs":
                 return self._store.logs.page(*_page(data)), None
@@ -99,22 +130,29 @@ class Api:
             case "POST", "/api/details/delete":
                 self._delete_details(data)
             case "POST", "/api/orders/give":
-                return {"id": await self._control.give_order(data)}, None
+                return {"id": await self._give_order(data)}, None
             case "POST", "/api/commands/run":
-                return {
-                    "id": await self._control.run_command(data, headers, session)
-                }, None
+                return {"id": await self._run_command(data, headers, session)}, None
             case "POST", "/api/commands/stop":
-                return {
-                    "id": await self._control.stop_command(data, headers, session)
-                }, None
+                return {"id": await self._stop_command(data, headers, session)}, None
             case "POST", "/api/commands/output":
                 return self._output(number(data, "id")), None
             case "POST", "/api/orders/state":
-                return self._control.state(number(data, "id")), None
+                self._need_second_factor(
+                    "What came of a change is not shown without it."
+                )
+                order = self._store.orders.state(number(data, "id"), time.time())
+                if not order:
+                    raise HTTPError(HTTPStatus.NOT_FOUND, "There is no such order.")
+                return {"state": order[0], "error": order[1]}, None
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return {}, None
+
+    def _record(self, event: str, what: str, severity: str = INFO) -> None:
+        """In the log of the dashboard, in one transaction with what was done. See logs.py
+        for what must not be in there."""
+        self._store.logs.record(severity, event, what, time.time())
 
     def _state(self) -> dict:
         return {
@@ -169,24 +207,144 @@ class Api:
         ]
 
     def _output(self, command: int) -> dict:
-        self._login.need_second_factor("What commands printed is not shown without it.")
+        self._need_second_factor("What commands printed is not shown without it.")
         output = self._store.commands.output(command)
         if not output:
             raise HTTPError(HTTPStatus.NOT_FOUND, "That has been deleted.")
         return output
 
     def _visits(self, data: dict) -> dict:
-        self._login.need_second_factor("Visited sites are not shown without it.")
+        self._need_second_factor("Visited sites are not shown without it.")
         box = number(data, "box")
         with self._store.transaction():
             answer = self._store.details.visits(
                 box, text(data, "user"), time.time(), *_page(data)
             )
-            self._store.logs.note(
+            self._record(
                 "Visited sites opened", f"Of one user of “{self._store.name_of(box)}”."
             )
         log.info("visited sites of one user of box %d were looked at", box)
         return answer
+
+    async def _give_order(self, data: dict) -> int:
+        """Have a box change something. It has the last word, and says what came of it."""
+        box, action = number(data, "box"), text(data, "action")
+        if action not in ACTIONS:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "There is no such action.")
+        self._need_second_factor("Nothing on a box can be changed without it.")
+        report = self._known(box)["report"]
+        if not report or not report.get("allows_orders"):
+            raise HTTPError(
+                HTTPStatus.CONFLICT, "This box does not allow changes from here."
+            )
+        user = text(data, "user")
+        if action == "disconnect":
+            values = {
+                "connection": number(data, "connection"),
+                "started": report["started"],
+            }
+        else:
+            values = {"user": user}
+            with refusing():
+                check_user(user)
+                if action != "remove_user":
+                    password = text(data, "password")
+                    check_password(password)
+                    values["hash"] = await asyncio.to_thread(hash_password, password)
+        async with self._signing:
+            signed = await self._signer.sign(box, {"action": action} | values)
+            # Boxes from before orders were signed look only at the values.
+            values |= {"signed": signed}
+            with self._store.transaction():
+                order = self._store.orders.give(box, time.time(), action, user, values)
+                self._record(
+                    "Change requested",
+                    f"“{self._store.name_of(box)}”: {ACTIONS[action]}.",
+                )
+        log.info("order %d for box %d: %s", order, box, action)
+        return order
+
+    def _need_second_factor(self, why: str) -> None:
+        if not self._store.has_second_factor():
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                f"Turn on the second factor in Settings first. {why}",
+            )
+
+    def _known(self, box: int) -> dict:
+        """What is known about a box, or HTTPError if there is none."""
+        for known in self._store.boxes():
+            if known["id"] == box:
+                return known
+        raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
+
+    async def _run_command(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> int:
+        """Have a box run something as root. Its result comes with a later report."""
+        box, command = number(data, "box"), text(data, "command")
+        with refusing():
+            check_command(command)
+        async with self._signing:
+            self._may_command(box)
+            if self._store.orders.runs_command(box, time.time()):
+                raise HTTPError(
+                    HTTPStatus.CONFLICT,
+                    "The last command has not ended yet. Wait for it, or stop it.",
+                )
+            self._need_code(box, data, headers, session)
+            return await self._send(box, RUN, headers, command)
+
+    async def _stop_command(
+        self, data: dict, headers: dict[str, str], session: str
+    ) -> int:
+        box = number(data, "box")
+        async with self._signing:
+            self._may_command(box)
+            self._need_code(box, data, headers, session)
+            return await self._send(box, STOP, headers)
+
+    def _may_command(self, box: int) -> None:
+        """Raise HTTPError if this box would not get a command, or not run it."""
+        self._need_second_factor("No command runs without it.")
+        known = self._known(box)
+        if not known["report"] or not known["report"].get("allows_commands"):
+            raise HTTPError(HTTPStatus.CONFLICT, "This box does not allow commands.")
+        if known["way"] != "wireguard":
+            raise HTTPError(
+                HTTPStatus.CONFLICT,
+                "Commands go through WireGuard only, and this box does not use it yet.",
+            )
+
+    def _need_code(
+        self, box: int, data: dict, headers: dict[str, str], session: str
+    ) -> None:
+        """Last of all checks, as a code works only once."""
+        if "code" in data:
+            self._login.unlock(session, box, text(data, "code"), headers)
+        elif not self._login.unlocked_until(session, box):
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN, "Enter a code of your second factor again."
+            )
+
+    async def _send(
+        self, box: int, action: str, headers: dict[str, str], command: str | None = None
+    ) -> int:
+        """Sign it and leave it for the box. Only while holding ``_signing``."""
+        values = {} if command is None else {"command": command}
+        signed = await self._signer.sign(box, {"action": action} | values)
+        now = time.time()
+        with self._store.transaction():
+            # The box needs nothing but what is signed.
+            order = self._store.orders.give(box, now, action, "", {"signed": signed})
+            if command is not None:
+                self._store.commands.add(order, box, now, command)
+            self._record(
+                "Command sent" if action == RUN else "Stop sent",
+                f"“{self._store.name_of(box)}”, by {visitor(headers)}.",
+            )
+        log.info("order %d for box %d: %s", order, box, action)
+        return order
 
     def _delete_details(self, data: dict) -> None:
         """Those of one user need the box too, as each box has its own users."""
@@ -198,7 +356,7 @@ class Api:
         where = "all boxes" if box is None else f"“{self._store.name_of(box)}”"
         with self._store.transaction():
             self._store.details.delete(time.time(), box, user)
-            self._store.logs.note("Details deleted", f"Those of {whom} on {where}.")
+            self._record("Details deleted", f"Those of {whom} on {where}.")
         whose = "all" if user is None else "one user's"
         log.info(
             "deleted %s details of %s",
@@ -217,6 +375,77 @@ class Api:
                 "Deleted, but not in the copy of the database that the last update kept. "
                 "See the log of the API.",
             ) from None
+
+    def _add_box(self, data: dict) -> dict:
+        way = text(data, "way")
+        with refusing():
+            name = check_name(text(data, "name"))
+            key = check_key(way, text(data, "key"))
+        self._check_ready(way)
+        try:
+            with self._store.transaction():
+                box = self._store.add_box(name, way, key, time.time())
+                self._record("Box added", f"“{name}”, which connects {_OVER[way]}.")
+                invitation = self._invitation(box)
+        except Taken as error:
+            raise HTTPError(HTTPStatus.CONFLICT, str(error)) from None
+        log.info("added box %r over %s", name, way)
+        self.let_in()
+        return invitation
+
+    def _replace_code(self, box: int) -> dict:
+        connection = self._store.connection(box)
+        if not connection:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "That box has been removed.")
+        self._check_ready(connection["way"])  # or the old code would stop for nothing
+        with self._store.transaction():
+            self._record("New join code", f"For “{self._store.name_of(box)}”.")
+            invitation = self._invitation(box)
+        log.info("new join code for box %d", box)
+        return invitation
+
+    def let_in(self) -> None:
+        """Tell the parts that boxes connect to who is known now."""
+        self._wireguard.save_peers(self._store.peers())
+        self._ssh.save_keys(self._store.ssh_keys())
+
+    def let_in_moved(self) -> None:
+        """Do so if the records gave a box a place in the WireGuard network. They cannot
+        tell the tunnel themselves."""
+        if self._store.peers() != self._wireguard.peers():
+            self.let_in()
+
+    def _check_ready(self, way: str) -> None:
+        """Raise HTTPError if a box could not join this way."""
+        if (
+            not self._store.fingerprint()
+            or (way == "wireguard" and not self._wireguard.public_key())
+            or (way == "ssh" and not self._ssh.host_key())
+        ):
+            raise HTTPError(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "The part that boxes connect to has not started yet. See its log.",
+            )
+        # All but your own tunnel come over the internet.
+        if way != "tunnel" and not self._hosts["https"]:
+            raise HTTPError(
+                HTTPStatus.CONFLICT,
+                "Set CONTROL_CENTER_HOST on the server first, as the README says.",
+            )
+
+    def _invitation(self, box: int) -> dict:
+        """A new join code to enter on the box, and what to set up on it before."""
+        secret = secret_for(box)
+        way, host = self._store.replace_code(
+            box, hash_secret(secret), time.time() + CODE_SECONDS
+        )
+        code = join_code(self._store.fingerprint(), secret)
+        answer = {"code": code, "host": self._hosts[way]}
+        if way == "wireguard":
+            answer["tunnel"] = self._wireguard.way_in(host)
+        if way == "ssh":
+            answer["ssh"] = self._ssh.way_in()
+        return answer
 
 
 def _page(data: dict) -> tuple[int, int]:

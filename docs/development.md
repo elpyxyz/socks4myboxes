@@ -72,9 +72,6 @@ Where things are:
 | | |
 | --- | --- |
 | `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
-| `center/api.py` | the calls that the page makes: which path does what, and what the pages show |
-| `center/control.py` | what you have a box do from the page: who may, signing it, and leaving it for the box |
-| `center/joining.py` | adding and removing boxes, their join codes, and letting them in |
 | `center/login.py` | who may use the dashboard: the password, the second factor and the logins |
 | `center/store.py`, `center/database.py` | the boxes, devices and settings in the database, and its tables. Logs, orders and details have files of their own |
 | `center/orders.py`, `center/commands.py` | what a box can be told to do: changes to its users, and commands that it runs as root |
