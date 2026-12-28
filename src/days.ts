@@ -1,4 +1,4 @@
-import type { Day } from "./api";
+import type { Day } from "./types";
 
 const DAY = 86400e3; // in milliseconds
 export const DAYS = 30; // DAYS_SHOWN in the proxy's database.py
@@ -15,4 +15,9 @@ export function lastDays(now: number, days: Day[]): Day[] {
 
 /** Such as "Dec 24", in the order of the reader's language. */
 export const dayName = (day: string, more?: Intl.DateTimeFormatOptions) =>
-  new Date(day).toLocaleDateString([], { timeZone: "UTC", day: "numeric", month: "short", ...more });
+  new Date(day).toLocaleDateString([], {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    ...more,
+  });

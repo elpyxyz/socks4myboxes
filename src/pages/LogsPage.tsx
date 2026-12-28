@@ -1,9 +1,10 @@
-import { getLogs, type Center } from "../api";
-import { Sheet, Tray } from "../components/Card";
-import { LogTable } from "../components/LogTable";
-import { Page } from "../components/Page";
-import { Pager } from "../components/Pager";
-import { Problem } from "../components/Problem";
+import { getLogs } from "../api";
+import type { Center } from "../types";
+import { Sheet, Tray } from "../components/page/Card";
+import { LogTable } from "../components/table/LogTable";
+import { Page } from "../components/page/Page";
+import { Pager } from "../components/table/Pager";
+import { Problem } from "../components/text/Problem";
 import { usePages } from "../usePages";
 import type { Server } from "../useServer";
 

@@ -1,13 +1,13 @@
-import type { Center } from "../api";
-import { AddButton } from "../boxes/AddButton";
+import type { Center } from "../types";
+import { AddButton } from "../boxes/joining/AddButton";
 import { BoxList } from "../boxes/BoxList";
-import { HowToConnect } from "../boxes/HowToConnect";
+import { HowToConnect } from "../boxes/joining/HowToConnect";
 import { summaryOf } from "../boxes/status";
-import { useBoxDialogs } from "../boxes/useBoxDialogs";
-import { Card, Tray } from "../components/Card";
-import { Meanings } from "../components/Meanings";
-import { Page } from "../components/Page";
-import { useToast } from "../components/useToast";
+import { useBoxDialogs } from "../boxes/joining/useBoxDialogs";
+import { Card, Tray } from "../components/page/Card";
+import { Meanings } from "../components/text/Meanings";
+import { Page } from "../components/page/Page";
+import { useToast } from "../components/page/useToast";
 import type { Server } from "../useServer";
 
 const WORDS: [string, string][] = [

@@ -1,4 +1,4 @@
-import { Connecting } from "./components/Panel";
+import { Connecting } from "./components/page/Panel";
 import { BoxesPage } from "./pages/BoxesPage";
 import { BoxPage } from "./pages/BoxPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";

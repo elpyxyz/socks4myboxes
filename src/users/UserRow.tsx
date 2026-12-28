@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Monogram } from "../components/Monogram";
+import { Monogram } from "../components/icons/Monogram";
 
 interface Props {
   name: string;

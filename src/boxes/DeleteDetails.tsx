@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { deleteDetails } from "../api";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { Dialog } from "../components/Dialog";
-import { Meanings } from "../components/Meanings";
+import { Button } from "../components/form/Button";
+import { Card } from "../components/page/Card";
+import { Dialog } from "../components/form/Dialog";
+import { Meanings } from "../components/text/Meanings";
 
 interface Props {
   /** Of one user of a box, of all users of a box, or of all boxes if empty. */

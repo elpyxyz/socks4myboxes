@@ -1,9 +1,9 @@
-import type { Center } from "../api";
-import { AddButton } from "../boxes/AddButton";
-import { HowToConnect } from "../boxes/HowToConnect";
-import { useBoxDialogs } from "../boxes/useBoxDialogs";
-import { Page } from "../components/Page";
-import { useToast } from "../components/useToast";
+import type { Center } from "../types";
+import { AddButton } from "../boxes/joining/AddButton";
+import { HowToConnect } from "../boxes/joining/HowToConnect";
+import { useBoxDialogs } from "../boxes/joining/useBoxDialogs";
+import { Page } from "../components/page/Page";
+import { useToast } from "../components/page/useToast";
 import type { Server } from "../useServer";
 
 /** How another box gets here. */

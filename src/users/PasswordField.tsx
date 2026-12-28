@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { copyText } from "../clipboard";
-import { Button } from "../components/Button";
-import { Icon } from "../components/Icon";
-import { PLAIN, TextField } from "../components/TextField";
+import { Button } from "../components/form/Button";
+import { Icon } from "../components/icons/Icon";
+import { PLAIN, TextField } from "../components/form/TextField";
 
 /** What a username and a password have in common as fields. */
 export const LOGIN_FIELD = { ...PLAIN, maxLength: 255 };
