@@ -167,10 +167,12 @@ the control center as [above](#on-separate-machines).
 Run these on the control center's machine, in the folder `socks4myboxes`. A proxy has scripts with the
 same names in its own folder.
 
-**Update it,** and the boxes after it. If the new version does not start, the old one comes back:
+**Update it,** and the boxes after it. If the new version does not start, the old one comes back. If it
+does not work for you, `rollback.sh` goes back:
 
 ```sh
 ./deploy/update.sh
+./deploy/rollback.sh
 ```
 
 A new installation also [installs new releases by itself](docs/server.md#update-by-itself).

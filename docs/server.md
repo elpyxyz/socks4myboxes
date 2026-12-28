@@ -65,18 +65,21 @@ script asks for `sudo` once; elsewhere, its last lines show the command. The pro
 ./deploy/update.sh
 ```
 
-This gets the newest version and builds it while the old one keeps running. Then it copies the
-database and starts the new version. It keeps `.env`, the password, the boxes and the rest of the data.
-You have to log in again, and the boxes connect again by themselves.
+This gets the newest version, if there is one, and builds it while the old one keeps running. Then it
+copies the database and starts the new version. If nothing is new, it builds and starts what is here. It
+keeps `.env`, the password, the boxes and the rest of the data. You have to log in again, and the boxes
+connect again by themselves.
 
 | If this fails | Then |
 | --- | --- |
 | getting or building the new version | the old one keeps running, without a restart |
-| the start of the new version | the old one is started again |
+| the start of the new version | the old one is built and started again |
 
-Either way the script ends with a status other than 0. To get a release instead of the newest
-version, name it: `./deploy/update.sh v0.2.0`. `install.sh` updates too, but cannot go back. A version
-from before December 27, 2026 has no `update.sh` yet, so use `install.sh` once.
+Either way it ends with a status other than 0 if it fails. To get a release instead of the newest version,
+name it: `./deploy/update.sh v0.2.0`. `install.sh` updates too, but cannot go back.
+
+**If `update.sh` itself fails** in a version from before December 29, 2026, for example with "the images
+that are running are gone", get the new script first: `git pull && ./deploy/update.sh`.
 
 **Update the control center first, and the boxes after it, within a few days.** On a box, run
 `./deploy/update.sh` in the folder of the proxy.
@@ -102,7 +105,7 @@ flowchart TD
     T --> R["You publish a release, such as v0.2.0"]
     R -.->|"the server asks, every night"| N{"New here, and<br>all tests passed?"}
     N -->|no| K["Nothing changes"]
-    N -->|yes| U["update.sh builds it, keeps the old version<br>and a copy of the database, and starts it"]
+    N -->|yes| U["update.sh builds it, copies<br>the database, and starts it"]
     U --> S{"Does it start?"}
     S -->|yes| D["Done"]
     S -->|no| B["The old version comes back,<br>and this release is not tried again"]
@@ -127,8 +130,8 @@ If the new version starts but does not work for you:
 ./deploy/rollback.sh
 ```
 
-It goes back one update, not more, and only one made with `update.sh`. It needs no internet, unless
-you removed the old images, for example with `docker image prune -a`.
+It goes back one update, not more, and only one made with `update.sh`. It builds the old version again,
+which needs the internet.
 
 The boxes and the rest of the data stay as they are now, with one exception: if the update changed the
 format of the database, the old version cannot read it. The script then brings back the copy from

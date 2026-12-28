@@ -114,11 +114,12 @@ key=$(docker compose exec -T authority sha256sum /authority/ca.key)
 
 case $1 in
 works)
-    # An installation from before common.sh switched off attestations: every build made new
-    # images, and the next one deleted those that are running.
+    # From an installation whose images are gone, and that is stopped halfway.
     docker compose build
-    docker compose up -d --wait --force-recreate
-    ./deploy/run.sh
+    docker compose stop gate records
+    # At a release, not on a branch.
+    git checkout -q --detach
+    git branch -q -D main
     release 2
     ./deploy/update.sh
     expect_version 2
@@ -181,9 +182,19 @@ broken)
     [ "$before" = "$(docker compose ps -q)" ] || fail "a build that failed restarted something"
     docker compose exec -T api python -c '
 import sqlite3
-(text,), = sqlite3.connect("/data/center.db").execute(
-    "SELECT text FROM logs WHERE event = \"Update failed\"")
-assert text.startswith("v3.0.0 "), text' || fail "the dashboard does not say that the update failed"
+texts = [text for text, in sqlite3.connect("/data/center.db").execute(
+    "SELECT text FROM logs WHERE event = \"Update failed\" ORDER BY number")]
+assert [text[:7] for text in texts] == ["v3.0.0 "], texts' ||
+        fail "the dashboard does not say that the update failed"
+
+    expect_version 1
+
+    # Once it is solved, the way back is still to what ran.
+    git -C "$origin" checkout -q v1.0.0 -- center
+    release 4
+    ./deploy/update.sh
+    expect_version 4
+    ./deploy/rollback.sh
     expect_version 1
     ;;
 esac
