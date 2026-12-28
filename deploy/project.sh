@@ -6,8 +6,6 @@ project=socks4myboxes
 title="The control center"
 database_service=api
 database=/data/center.db
-# Services that the rest works without. Here none.
-optional_services=
 # When it looks for new releases. The boxes do an hour later, as this has to know what newer
 # boxes send.
 updates_at=03:00
