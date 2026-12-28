@@ -95,9 +95,12 @@ sudo ./deploy/auto-update.sh on
 sudo ./deploy/auto-update.sh off
 ```
 
-It needs `git`, `curl`, systemd and a git checkout that follows a branch on GitHub. If something is
-missing, `install.sh` works all the same and its last lines say what to do. To never have it, install
-with `./deploy/install.sh --without-auto-update`.
+It needs `git`, `curl`, systemd and a git checkout from GitHub without commits of your own. If
+something is missing, `install.sh` works all the same and its last lines say what to do. To never
+have it, install with `./deploy/install.sh --without-auto-update`.
+
+A folder that is at a release, as after `git checkout v0.3.0`, gets newer releases too: it follows
+`main` again from then on. To stay at that version, switch automatic updates off.
 
 ```mermaid
 flowchart TD
@@ -194,6 +197,6 @@ CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
   setting that is not at its default each time.
 - `UI_PASSWORD` sets the first password. Without it there is none, and nobody can log in until you
   set one on the server, with the command in the table. It does not go into `.env` or the log.
-- As root, a job in a checkout that follows a branch also switches on
+- As root, a job that installs a version from the main branch also switches on
   [automatic updates](#update-by-itself). Add `--without-auto-update` if it should not.
 - Let only one job at a time install on the same server.
