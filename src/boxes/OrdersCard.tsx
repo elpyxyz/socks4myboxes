@@ -33,7 +33,7 @@ export function OrdersCard({ orders, now }: { orders: Order[]; now: number }) {
 
 /** What was to be done: after "You", and after "You tried to". */
 function action({ action, user }: Order): [did: string, todo: string] {
-  const whom = user === null ? "a user whose history you deleted since" : nameOf(user);
+  const whom = nameOf(user);
   const theUser = user === null ? whom : `the user ${user}`;
   switch (action) {
     case "add_user":

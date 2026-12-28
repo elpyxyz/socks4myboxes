@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
-import { logOut, messageOf } from "../api";
+import type { ReactNode } from "react";
+import { logOut } from "../api";
 import { openOf, usersOf } from "../boxes/status";
 import { duration } from "../format";
+import { useBusy } from "../useBusy";
 import type { Server } from "../useServer";
 import { useTitle } from "../useTitle";
 import { Brand } from "./Brand";
@@ -27,24 +28,15 @@ interface Props {
 /** What all pages after the login share: the menu, the top of the page, and what is wrong, if
     anything is. */
 export function Page({ server, title, page, head, cards, toast = "", children }: Props) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useBusy();
   const { state, problem } = server;
   useTitle(title);
 
-  async function leave() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
+  const leave = () =>
+    run(async () => {
       await logOut();
       await server.check(); // which shows the login page
-    } catch (error) {
-      setError(`Still logged in. ${messageOf(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   return (
     <div className="mx-auto flex max-w-[104rem] phone:flex-col">
@@ -72,7 +64,9 @@ export function Page({ server, title, page, head, cards, toast = "", children }:
           className="mb-6 rounded-new-control bg-surface-2 px-[0.9rem] py-[0.6rem] text-warn empty:hidden"
           role="alert"
         >
-          {problem ? `${problem} Below is what it said last.` : error}
+          {problem
+            ? `${problem} Below is what it said last.`
+            : error && `Still logged in. ${error}`}
         </p>
         <PageHead {...head} />
         {children}

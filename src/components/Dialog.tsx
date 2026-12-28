@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { messageOf } from "../api";
+import { useEffect, useId, useRef, type FormEvent, type ReactNode } from "react";
+import { useBusy } from "../useBusy";
 import { Button } from "./Button";
+import { ErrorLine } from "./ErrorLine";
 
 interface Props {
   title: string;
@@ -26,26 +27,19 @@ export const valueOf = (form: HTMLFormElement, name: string) =>
 export function Dialog({ title, action, onSubmit, onClose, danger, tall, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useBusy();
 
   useEffect(() => {
     if (!dialog.current!.open) dialog.current!.showModal();
   }, []);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onSubmit?.(event.currentTarget);
+    const form = event.currentTarget;
+    void run(async () => {
+      await onSubmit?.(form);
       dialog.current?.close(); // which also gives the focus back
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -62,9 +56,7 @@ export function Dialog({ title, action, onSubmit, onClose, danger, tall, childre
           {title}
         </h2>
         {children}
-        <p className="text-bad empty:hidden" role="alert">
-          {error}
-        </p>
+        <ErrorLine text={error} />
         <div className="mt-auto flex justify-end gap-2">
           {onSubmit && (
             <Button

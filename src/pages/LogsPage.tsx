@@ -28,8 +28,7 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
     >
       <Tray>
         <Sheet name="Logs">
-          <Problem text={problem} onRetry={retry} />
-          {!answer && !problem && <p>Loading</p>}
+          <Problem text={problem} loading={!answer} onRetry={retry} />
           {answer && !entries.length && (
             <p>Nothing has happened yet. Logins, changes and problems show up here.</p>
           )}

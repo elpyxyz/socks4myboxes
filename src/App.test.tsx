@@ -181,6 +181,7 @@ async function fakeCenter(path: string, options: RequestInit = {}) {
       };
       return answer(200, { id: 5 });
     case "/api/commands/stop":
+      if (refusal) return answer(200, { id: 6 }); // which says so once the box has answered
       details = {
         ...details,
         commands: [command({ state: "failed", error: "Stopped.", has_output: true })],
@@ -866,6 +867,18 @@ test("a box runs a command after a code, and shows what it printed", async () =>
   await history.findByText(printed);
   fireEvent.click(history.getByRole("button", { name: "Hide output" }));
   expect(history.queryByText(printed)).toBeNull();
+});
+
+test("a command that the box could not stop says why", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  details.unlocked_until = NOW + 900;
+  details.commands = [command({ state: "running" })];
+  refusal = "The machine could not stop the command.";
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Stop command" }));
+  await screen.findByText("The machine could not stop the command.");
+  screen.getByRole("button", { name: "Stop command" });
 });
 
 test("the console runs a command on Enter, and is the second card", async () => {

@@ -1,37 +1,35 @@
 import { useState, type FormEvent } from "react";
-import { logIn, messageOf } from "../api";
+import { logIn } from "../api";
 import { Button } from "../components/Button";
+import { ErrorLine } from "../components/ErrorLine";
 import { Panel } from "../components/Panel";
 import { CodeField, TextField } from "../components/TextField";
+import { useBusy } from "../useBusy";
 import type { Server } from "../useServer";
 import { useTitle } from "../useTitle";
 
 export function LogInPage({ server }: { server: Server }) {
   useTitle("Log in");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useBusy();
   /** It asks for a code too, if there is a second factor. */
   const [needsCode, setNeedsCode] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
     // Read from the fields when needed, so that the password is not kept anywhere else.
     const fields = event.currentTarget.elements;
     const password = fields.namedItem("password") as HTMLInputElement;
     const code = fields.namedItem("code") as HTMLInputElement | null;
-    setBusy(true);
-    setError("");
-    try {
-      if (await logIn(password.value, code?.value))
-        await server.check(); // which shows the next page
-      else setNeedsCode(true);
-    } catch (error) {
-      setError(messageOf(error));
-      (code ?? password).select();
-    } finally {
-      setBusy(false);
-    }
+    void run(async () => {
+      try {
+        if (await logIn(password.value, code?.value))
+          await server.check(); // which shows the next page
+        else setNeedsCode(true);
+      } catch (error) {
+        (code ?? password).select();
+        throw error;
+      }
+    });
   }
 
   return (
@@ -56,9 +54,7 @@ export function LogInPage({ server }: { server: Server }) {
             </p>
           </div>
         )}
-        <p className="text-bad empty:hidden" role="alert">
-          {server.problem || error}
-        </p>
+        <ErrorLine text={server.problem || error} />
         <Button type="submit" busy={busy}>
           Log in
         </Button>

@@ -117,8 +117,7 @@ export function BoxPage({ server, center, box }: Props) {
                   <ul className="text-text-muted">
                     {details.looks.map(({ time, user }) => (
                       <li key={time} className="wrap-anywhere">
-                        {clock(time, now)}, those of{" "}
-                        {user === null ? "a user whose history you deleted since" : nameOf(user)}
+                        {clock(time, now)}, those of {nameOf(user)}
                       </li>
                     ))}
                   </ul>

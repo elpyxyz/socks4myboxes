@@ -6,7 +6,7 @@ import { Card, Sheet, Tray } from "../components/Card";
 import { Page } from "../components/Page";
 import { Problem } from "../components/Problem";
 import { ago, bytes, counted } from "../format";
-import { placeOf } from "../places";
+import { nameOf, placeOf } from "../places";
 import { useDetails } from "../useDetails";
 import type { Server } from "../useServer";
 import { UserRow } from "../users/UserRow";
@@ -64,8 +64,7 @@ function ConnectionsOfBox({ center: { now, second_factor }, box }: { center: Cen
           : `${counted(report!.open, "connection")} open when it last reported, ${ago(now - seen!)}.`
       }
     >
-      <Problem text={problem} onRetry={() => void reload()} />
-      {!details && !problem && <p>Loading</p>}
+      <Problem text={problem} loading={!details} onRetry={() => void reload()} />
       {details && connected.length === 0 && (
         <p className="text-text-muted">
           {report!.detailed
@@ -83,7 +82,7 @@ function ConnectionsOfBox({ center: { now, second_factor }, box }: { center: Cen
           >
             <ButtonLink
               look="small"
-              aria-label={`Visited sites of ${user.name || "programs without a user"} on ${name}`}
+              aria-label={`Visited sites of ${nameOf(user.name)} on ${name}`}
               href={placeOf(id, user.name)}
             >
               Visited sites

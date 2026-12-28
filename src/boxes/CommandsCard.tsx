@@ -1,9 +1,11 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { messageOf, runCommand, stopCommand, type Box, type Details } from "../api";
+import { useRef, type FormEvent, type KeyboardEvent } from "react";
+import { runCommand, stopCommand, type Box, type Details } from "../api";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { valueOf } from "../components/Dialog";
+import { ErrorLine } from "../components/ErrorLine";
 import { CODE, PLAIN } from "../components/TextField";
+import { useBusy } from "../useBusy";
 import { CARDS } from "./cards";
 import { CommandHistory } from "./CommandHistory";
 import { isActive } from "./commands";
@@ -41,34 +43,29 @@ const ROW = "flex px-4 py-2 first:pt-3 focus-within:bg-surface-1";
 const INPUT = "min-w-0 grow bg-transparent text-text caret-accent outline-none";
 
 function Run({ box, details, now, reload }: Props) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useBusy();
   const screen = useRef<HTMLDivElement>(null);
   const running = details.commands.some(isActive);
   const locked = details.unlocked_until <= now;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
     const form = event.currentTarget;
     const code = locked ? valueOf(form, "code") : undefined;
-    setBusy(true);
-    setError("");
-    try {
-      if (running) await stopCommand(box.id, code);
-      else {
-        await runCommand(box.id, valueOf(form, "command"), code);
-        form.reset();
-        // The prompt goes away while a command runs. Not to the button, where a second Enter would
-        // stop the command.
-        if (document.activeElement?.matches("textarea, input")) screen.current?.focus();
+    void run(async () => {
+      try {
+        if (running) await stopCommand(box.id, code);
+        else {
+          await runCommand(box.id, valueOf(form, "command"), code);
+          form.reset();
+          // The prompt goes away while a command runs. Not to the button, where a second Enter
+          // would stop the command.
+          if (document.activeElement?.matches("textarea, input")) screen.current?.focus();
+        }
+      } finally {
+        await reload();
       }
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      await reload();
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -99,9 +96,7 @@ function Run({ box, details, now, reload }: Props) {
           ? "A command is running. What it printed shows up here once it has ended, after 30 minutes at the latest."
           : "Enter runs the command, Shift and Enter start a new line. You cannot answer questions that a command asks, so use options such as apt-get -y. Do not put passwords in it, as it is stored for 30 days with what it printed."}
       </p>
-      <p className="text-bad empty:hidden" role="alert">
-        {error}
-      </p>
+      <ErrorLine text={error} />
       <Button type="submit" look="danger" className="self-start phone:self-stretch" busy={busy}>
         {running ? "Stop command" : "Run command"}
       </Button>
