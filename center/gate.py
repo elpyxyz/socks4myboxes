@@ -137,9 +137,8 @@ class Gate:
                     )
                     accepted.close()
                     self._places.release()
-                    await asyncio.sleep(
-                        0
-                    )  # or many of them keep everybody else waiting
+                    # Or many of them keep everybody else waiting.
+                    await asyncio.sleep(0)
                     continue
                 answering = asyncio.create_task(self._answer(accepted, address))
                 self._strangers[answering] = address
