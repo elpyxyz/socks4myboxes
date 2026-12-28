@@ -31,6 +31,10 @@
   --text-new-title--line-height: 2.625rem;
   --text-new-title--font-weight: 700;
   --text-new-title--letter-spacing: -0.01em;
+  --text-new-title-phone: 1.625rem;
+  --text-new-title-phone--line-height: 2rem;
+  --text-new-title-phone--font-weight: 700;
+  --text-new-title-phone--letter-spacing: -0.01em;
   --text-new-heading: 1.375rem;
   --text-new-heading--line-height: 1.75rem;
   --text-new-heading--font-weight: 600;
@@ -87,13 +91,9 @@
     font-size: clamp(100%, 0.55rem + 0.5vw, 125%);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
-    /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
-    --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
-  }
-  @media (max-width: 639px) {
-    html {
-      --edge: clamp(1rem, 5.2vw, 1.5rem);
-    }
+    /* The padding of the page, and the height of the bar at the bottom of a phone. */
+    --edge: clamp(1.5rem, 3vw, 2.5rem);
+    --tabs: 4rem;
   }
   body {
     background: var(--color-bg);

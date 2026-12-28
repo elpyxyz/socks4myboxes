@@ -67,38 +67,36 @@ export function BoxesPage({ server, center, gone }: Props) {
       server={server}
       title="Overview"
       page=""
-      lead={summaryOf(center.boxes, center.now)}
+      head={{
+        ...summaryOf(center.boxes, center.now),
+        actions: center.boxes.length > 0 && addButton,
+      }}
       toast={toast}
     >
       {gone && (
-        <p className="text-warn">
+        <p className="mb-6 text-warn">
           The box of this address is not here any more. You may have removed it.
         </p>
       )}
       {center.boxes.length === 0 ? (
         <FirstVisit addButton={addButton} />
       ) : (
-        <>
-          <Tray>
-            <Card
-              title="Your boxes"
-              icon="connect"
-              about="Every machine that runs your proxy, and how it is doing. Open one to see its users and to change things on it."
-              action={addButton}
-            >
-              <BoxList
-                center={center}
-                onNewCode={(box) => setOpen({ what: "new code", box })}
-                onRemove={(box) => setOpen({ what: "remove", box })}
-              />
-            </Card>
-          </Tray>
-          <Tray>
-            <Card title="What the words mean">
-              <Meanings of={WORDS} />
-            </Card>
-          </Tray>
-        </>
+        <Tray>
+          <Card
+            title="Your boxes"
+            icon="connect"
+            about="Every machine that runs your proxy, and how it is doing. Open one to see its users and to change things on it."
+          >
+            <BoxList
+              center={center}
+              onNewCode={(box) => setOpen({ what: "new code", box })}
+              onRemove={(box) => setOpen({ what: "remove", box })}
+            />
+          </Card>
+          <Card title="What the words mean">
+            <Meanings of={WORDS} />
+          </Card>
+        </Tray>
       )}
       {open?.what === "add" && <AddDialog onCode={showCode} onClose={onClose} />}
       {open?.what === "new code" && (

@@ -1,5 +1,5 @@
 import { getLogs, type Center } from "../api";
-import { Card, Tray } from "../components/Card";
+import { Sheet, Tray } from "../components/Card";
 import { LogTable } from "../components/LogTable";
 import { Page } from "../components/Page";
 import { Pager } from "../components/Pager";
@@ -16,13 +16,18 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
   );
   const { entries = [] } = answer ?? {};
   return (
-    <Page server={server} title="Logs" page="logs">
+    <Page
+      server={server}
+      title="Logs"
+      page="logs"
+      head={{
+        title: "Logs",
+        about:
+          "What you and your boxes did, and what went wrong, for up to a year, latest first. A warning is worth a look, and an error means that something failed in this server itself. User names and visited sites are never in here.",
+      }}
+    >
       <Tray>
-        <Card
-          title="Logs"
-          icon="logs"
-          about="What you and your boxes did, and what went wrong, for up to a year, latest first. A warning is worth a look, and an error means that something failed in this server itself. User names and visited sites are never in here."
-        >
+        <Sheet name="Logs">
           <Problem text={problem} onRetry={retry} />
           {!answer && !problem && <p>Loading</p>}
           {answer && !entries.length && (
@@ -38,7 +43,7 @@ export function LogsPage({ server, center }: { server: Server; center: Center })
             />
           )}
           <Pager {...pager} />
-        </Card>
+        </Sheet>
       </Tray>
     </Page>
   );

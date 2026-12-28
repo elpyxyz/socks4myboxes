@@ -1,4 +1,4 @@
-import { Header } from "./components/Header";
+import { Connecting } from "./components/Panel";
 import { BoxesPage } from "./pages/BoxesPage";
 import { BoxPage } from "./pages/BoxPage";
 import { LogInPage } from "./pages/LogInPage";
@@ -17,7 +17,7 @@ export function App() {
   const page = useHash();
   if (!center) {
     // Before the first answer there is nothing to show but whether one comes.
-    if (center === undefined && !server.problem) return <Header running={undefined} />;
+    if (center === undefined && !server.problem) return <Connecting />;
     return <LogInPage server={server} />;
   }
 

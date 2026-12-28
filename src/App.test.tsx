@@ -5,7 +5,7 @@ import { App } from "./App";
 import { Boundary } from "./components/Boundary";
 import { summaryOf } from "./boxes/status";
 import { ago } from "./format";
-import { monogram } from "./users/UserRow";
+import { monogram } from "./components/Monogram";
 
 // Stands in for center/api.py.
 const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
@@ -840,10 +840,34 @@ test("on a phone, a box has a tab for each card that it shows", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Commands" }));
   expect(scrolled.mock.contexts).toEqual([screen.getByRole("region", { name: "Commands" })]);
   scrolled.mockRestore();
-  // The other pages have the tabs for the pages.
-  expect(screen.queryByRole("navigation", { name: "Tabs" })).toBeNull();
+  // The other pages have the pages there.
   location.hash = "#logs";
-  await screen.findByRole("navigation", { name: "Tabs" });
+  await screen.findByRole("heading", { name: "Logs" });
+  expect(screen.queryByRole("navigation", { name: "Cards" })).toBeNull();
+});
+
+test("the menu is on every page, and marks where you are", async () => {
+  center = { ...center, second_factor: true, boxes: [reporting()] };
+  render(<App />);
+  const current = () =>
+    screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("aria-current") === "page")
+      .map((link) => link.textContent);
+  await screen.findByText("Your boxes");
+  for (const [hash, name] of [
+    ["", "Overview1"], // with how many boxes there are
+    ["#box-1", "Overview1"], // where it was opened
+    ["#box-1/alice", "Overview1"],
+    ["#logs", "Logs"],
+    ["#settings", "Settings"],
+    ["#sitemap", "Site map"],
+  ] as const) {
+    location.hash = hash;
+    await waitFor(() => expect(current()).toEqual([name]));
+    screen.getByRole("button", { name: "Log out" });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  }
 });
 
 test("commands say how they ended", async () => {

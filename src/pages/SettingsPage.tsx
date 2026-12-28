@@ -1,6 +1,6 @@
 import type { Center } from "../api";
 import { DeleteAllCard } from "../boxes/DeleteDetails";
-import { Tray } from "../components/Card";
+import { Beside, Column, Tray } from "../components/Card";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
 import { PasswordCard } from "../settings/PasswordCard";
@@ -15,30 +15,30 @@ export function SettingsPage({ server, center }: { server: Server; center: Cente
       server={server}
       title="Settings"
       page="settings"
-      lead={{
+      head={{
         title: "Settings",
         about:
           "How you log in to this control center, and what it keeps. The settings of a box are not here, but in its own web UI.",
       }}
       toast={toast}
     >
-      <div className="grid max-w-[40rem] gap-5 phone:max-w-none">
-        <Tray>
-          <PasswordCard say={say} />
-        </Tray>
-        <Tray>
-          <SecondFactorCard
-            on={center.second_factor}
-            onDone={async (text) => {
-              say(text);
-              await server.check();
-            }}
-          />
-        </Tray>
-        <Tray>
-          <DeleteAllCard say={say} />
-        </Tray>
-      </div>
+      <Tray>
+        <Beside>
+          <Column>
+            <PasswordCard say={say} />
+          </Column>
+          <Column>
+            <SecondFactorCard
+              on={center.second_factor}
+              onDone={async (text) => {
+                say(text);
+                await server.check();
+              }}
+            />
+            <DeleteAllCard say={say} />
+          </Column>
+        </Beside>
+      </Tray>
     </Page>
   );
 }

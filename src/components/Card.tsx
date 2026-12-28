@@ -1,12 +1,44 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
-/** The frame around one card or several side by side; on a phone they stand alone. */
-export function Tray({ children }: { children: ReactNode }) {
+const GAP = "gap-10 sm:gap-2";
+/** On a phone it loses its card, as there is no room for the padding. */
+const CARD =
+  "flex min-w-0 flex-col gap-4 rounded-new-panel bg-surface-1 p-6 last:grow phone:rounded-none phone:bg-transparent phone:p-0";
+
+/** What the cards of a page lie on. It fills the screen unless it is told not to. */
+export function Tray({ grows = true, children }: { grows?: boolean; children: ReactNode }) {
   return (
-    <div className="flex gap-2 rounded-new-tray bg-surface-2 p-2 mobile:flex-col phone:gap-10 phone:rounded-none phone:bg-transparent phone:p-0">
+    <div
+      className={`flex min-w-0 flex-col ${grows ? "grow" : ""} sm:rounded-new-tray sm:bg-surface-2 sm:p-2 ${GAP}`}
+    >
       {children}
     </div>
+  );
+}
+
+/** Two columns beside each other, or below each other where there is no room. With `aside`,
+    the second is narrower. */
+export function Beside({ aside = false, children }: { aside?: boolean; children: ReactNode }) {
+  return (
+    <div
+      className={`grid grid-cols-[minmax(0,1fr)] last:grow ${GAP} ${aside ? "xl:grid-cols-[minmax(0,1fr)_22rem]" : "xl:grid-cols-2"}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Column({ children }: { children: ReactNode }) {
+  return <div className={`flex min-w-0 flex-col ${GAP}`}>{children}</div>;
+}
+
+/** A card without a heading, where the top of the page says what it is. */
+export function Sheet({ name, children }: { name?: string; children: ReactNode }) {
+  return (
+    <section className={CARD} aria-label={name}>
+      {children}
+    </section>
   );
 }
 
@@ -24,11 +56,7 @@ interface Props {
 
 export function Card({ id, title, icon, about, action, children }: Props) {
   return (
-    <section
-      id={id}
-      className="flex scroll-mt-5 min-w-0 flex-1 flex-col gap-4 rounded-new-panel bg-surface-1 p-6 phone:rounded-none phone:bg-transparent phone:p-0"
-      aria-label={title}
-    >
+    <section id={id} className={`scroll-mt-5 ${CARD}`} aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-3 text-new-heading">
           {icon && (

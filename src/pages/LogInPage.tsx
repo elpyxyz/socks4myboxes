@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { logIn, messageOf } from "../api";
 import { Button } from "../components/Button";
-import { Header } from "../components/Header";
 import { Panel } from "../components/Panel";
 import { CodeField, TextField } from "../components/TextField";
 import type { Server } from "../useServer";
@@ -36,41 +35,38 @@ export function LogInPage({ server }: { server: Server }) {
   }
 
   return (
-    <>
-      <Header running={!server.problem} />
-      <Panel title="Log in">
-        <p className="text-text-muted">
-          From here you watch and manage your boxes, the machines that run your SOCKS4MyBOX proxy.
+    <Panel running={!server.problem} title="Log in">
+      <p className="text-text-muted">
+        From here you watch and manage your boxes, the machines that run your SOCKS4MyBOX proxy.
+      </p>
+      <form className="grid gap-5" onSubmit={submit}>
+        <TextField
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          autoFocus
+        />
+        {needsCode && (
+          <div className="grid gap-1.5">
+            <CodeField label="Code" autoFocus />
+            <p className="text-new-small text-text-muted">
+              The 6 digits that the app on your phone shows now.
+            </p>
+          </div>
+        )}
+        <p className="text-bad empty:hidden" role="alert">
+          {server.problem || error}
         </p>
-        <form className="grid gap-5" onSubmit={submit}>
-          <TextField
-            label="Password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            autoFocus
-          />
-          {needsCode && (
-            <div className="grid gap-1.5">
-              <CodeField label="Code" autoFocus />
-              <p className="text-new-small text-text-muted">
-                The 6 digits that the app on your phone shows now.
-              </p>
-            </div>
-          )}
-          <p className="text-bad empty:hidden" role="alert">
-            {server.problem || error}
-          </p>
-          <Button type="submit" busy={busy}>
-            Log in
-          </Button>
-          <p className="text-new-small text-text-muted">
-            You got the password when you installed the control center. If you no longer have it,
-            you can set another one on the server, as the README says.
-          </p>
-        </form>
-      </Panel>
-    </>
+        <Button type="submit" busy={busy}>
+          Log in
+        </Button>
+        <p className="text-new-small text-text-muted">
+          You got the password when you installed the control center. If you no longer have it, you
+          can set another one on the server, as the README says.
+        </p>
+      </form>
+    </Panel>
   );
 }
