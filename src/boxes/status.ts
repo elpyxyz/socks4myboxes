@@ -1,4 +1,4 @@
-import type { Box, Report, System } from "../api";
+import type { Box, Report, System } from "../types";
 import { ago, bytes, counted, duration } from "../format";
 import { WAYS } from "./ways";
 

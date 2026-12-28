@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getDetails, messageOf, type Box, type Details } from "./api";
+import { getDetails, messageOf } from "./api";
+import type { Box, Details } from "./types";
 
 export interface LoadedDetails {
   /** Undefined until they are here. */

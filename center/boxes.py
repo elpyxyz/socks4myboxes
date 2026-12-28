@@ -131,7 +131,7 @@ def check_move(said: dict, now: float) -> tuple[str, float]:
     return check_key("wireguard", key), asked
 
 
-# What we keep of a report. A new entry here also goes into ``Report`` in src/api.ts.
+# What we keep of a report. A new entry here also goes into ``Report`` in src/types.ts.
 _REPORT = {
     "version": str,
     "started": int,
@@ -182,7 +182,7 @@ def check_report(data: dict) -> dict:
     return report | {"system": _check_system(data.get("system"))}
 
 
-# What a box can say about the machine it runs on. As ``System`` in src/api.ts. The
+# What a box can say about the machine it runs on. As ``System`` in src/types.ts. The
 # ``machine`` in a report is something else: whether it runs commands from here.
 _SYSTEM = {
     "os": clean,  # such as "Debian GNU/Linux 13 (trixie)"

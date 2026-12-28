@@ -1,9 +1,9 @@
-import type { Box, Center } from "../api";
+import type { Box, Center } from "../types";
 import { NoBoxes, NoNames } from "../boxes/Missing";
 import { usersOf } from "../boxes/status";
-import { Tray } from "../components/Card";
-import { Page } from "../components/Page";
-import { useToast } from "../components/useToast";
+import { Tray } from "../components/page/Card";
+import { Page } from "../components/page/Page";
+import { useToast } from "../components/page/useToast";
 import { counted } from "../format";
 import { useDetails } from "../useDetails";
 import type { Server } from "../useServer";

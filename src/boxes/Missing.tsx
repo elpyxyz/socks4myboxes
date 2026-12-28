@@ -1,5 +1,5 @@
-import { ButtonLink } from "../components/Button";
-import { Sheet } from "../components/Card";
+import { ButtonLink } from "../components/form/Button";
+import { Sheet } from "../components/page/Card";
 
 // Why a page about all boxes has nothing to show, and where to change that.
 

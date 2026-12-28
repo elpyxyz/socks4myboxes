@@ -1,7 +1,7 @@
-import type { Box, Center } from "../api";
-import { Button, ButtonLink } from "../components/Button";
-import { Detail } from "../components/Detail";
-import { SystemIcon } from "../components/SystemIcon";
+import type { Box, Center } from "../types";
+import { Button, ButtonLink } from "../components/form/Button";
+import { Detail } from "../components/text/Detail";
+import { SystemIcon } from "../components/icons/SystemIcon";
 import { placeOf } from "../places";
 import { Checks } from "./Checks";
 import { FIGURES, SYSTEM_FACTS, statusOf } from "./status";

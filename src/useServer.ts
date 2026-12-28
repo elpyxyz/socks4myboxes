@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getState, messageOf, type Center } from "./api";
+import { getState, messageOf } from "./api";
+import type { Center } from "./types";
 
 const ASK_EVERY = 1000;
 const ASK_EVERY_LOGGED_OUT = 5000;

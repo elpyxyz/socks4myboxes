@@ -1,4 +1,4 @@
-import type { Way } from "../api";
+import type { Way } from "../types";
 
 /** The port where the control center waits for boxes. See compose.yaml. */
 export const PORT = 7443;

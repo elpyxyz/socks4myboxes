@@ -8,7 +8,7 @@ from http.cookies import CookieError, SimpleCookie
 
 from . import qr, second_factor
 from .boxes import hash_secret, new_secret
-from .logs import INFO, WARNING
+from .logs import WARNING
 from .passwords import check_new_password, hash_password, matches
 from .sparing import Sparing
 from .store import Store
@@ -54,12 +54,16 @@ class Login:
         return session
 
     def log_out(self, session: str, headers: dict[str, str]) -> None:
-        self._record("Logged out", f"From {visitor(headers)}.")
+        self._store.logs.note("Logged out", f"From {visitor(headers)}.")
         self._sessions.pop(session, None)
 
-    def _record(self, event: str, what: str, severity: str = INFO) -> None:
-        """In the log of the dashboard, as in api.py."""
-        self._store.logs.record(severity, event, what, time.time())
+    def need_second_factor(self, why: str) -> None:
+        """Raise HTTPError if it is off. ``why`` says what is not possible then."""
+        if not self._store.has_second_factor():
+            raise HTTPError(
+                HTTPStatus.FORBIDDEN,
+                f"Turn on the second factor in Settings first. {why}",
+            )
 
     def _takes(self) -> tuple[str, str]:
         """What a login takes: the password's hash, and the second factor's secret."""
@@ -88,7 +92,7 @@ class Login:
             for token, secret in self._offered.items()
             if token in self._sessions
         }
-        self._record("Logged in", f"From {visitor(headers)}.")
+        self._store.logs.note("Logged in", f"From {visitor(headers)}.")
         log.info("login from %s", visitor(headers))
         token = new_secret()
         self._sessions[hash_secret(token)] = (now + SESSION_SECONDS, takes)
@@ -133,7 +137,7 @@ class Login:
         if step is None:
             log.warning("wrong code, after the right password")
             self._wrong_codes.failed("")
-            self._record(
+            self._store.logs.note(
                 "Wrong code",
                 f"From {visitor(headers)}, who knows the password. If that was not "
                 "you, change the password.",
@@ -165,7 +169,7 @@ class Login:
         step = self._step_of(secret, text(data, "code"), 0, headers)
         with self._store.transaction():
             self._store.save_second_factor(secret, step)
-            self._record("Second factor on", f"By {visitor(headers)}.")
+            self._store.logs.note("Second factor on", f"By {visitor(headers)}.")
         del self._offered[session]
         self._keep(session)
         log.info("second factor turned on")
@@ -176,7 +180,7 @@ class Login:
         self._check_code(text(data, "code"), headers)
         with self._store.transaction():
             self._store.save_second_factor("", 0)
-            self._record(
+            self._store.logs.note(
                 "Second factor off",
                 f"By {visitor(headers)}. The password is enough to log in now, "
                 "and names and visited sites are neither stored nor shown.",
@@ -213,7 +217,7 @@ class Login:
                 log.warning("wrong password from %s", whom)
                 self._wrong.failed(whom)
                 self._wrong_in_total.failed("")
-                self._record("Wrong password", f"From {whom}.", WARNING)
+                self._store.logs.note("Wrong password", f"From {whom}.", WARNING)
                 raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
 
     async def change_password(
@@ -228,7 +232,7 @@ class Login:
         await self._check_password(text(data, "current"), headers)
         with self._store.transaction():
             self._store.save_password(hashed)
-            self._record(
+            self._store.logs.note(
                 "Password changed", f"By {visitor(headers)}. Others are logged out."
             )
         self._keep(session)

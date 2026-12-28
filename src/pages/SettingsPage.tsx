@@ -1,8 +1,8 @@
-import type { Center } from "../api";
+import type { Center } from "../types";
 import { DeleteAllCard } from "../boxes/DeleteDetails";
-import { Beside, Column, Tray } from "../components/Card";
-import { Page } from "../components/Page";
-import { useToast } from "../components/useToast";
+import { Beside, Column, Tray } from "../components/page/Card";
+import { Page } from "../components/page/Page";
+import { useToast } from "../components/page/useToast";
 import { PasswordCard } from "../settings/PasswordCard";
 import { SecondFactorCard } from "../settings/SecondFactorCard";
 import type { Server } from "../useServer";

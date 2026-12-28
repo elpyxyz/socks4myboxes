@@ -72,6 +72,9 @@ Where things are:
 | | |
 | --- | --- |
 | `center/` | the server, with one file for each container, such as `gate.py`, `records.py` and `authority.py` |
+| `center/api.py` | the calls that the page makes: which path does what, and what the pages show |
+| `center/control.py` | what you have a box do from the page: who may, signing it, and leaving it for the box |
+| `center/joining.py` | adding and removing boxes, their join codes, and letting them in |
 | `center/login.py` | who may use the dashboard: the password, the second factor and the logins |
 | `center/store.py`, `center/database.py` | the boxes, devices and settings in the database, and its tables. Logs, orders and details have files of their own |
 | `center/orders.py`, `center/commands.py` | what a box can be told to do: changes to its users, and commands that it runs as root |
@@ -79,7 +82,8 @@ Where things are:
 | `center/logs.py` | the logs that the dashboard shows: what goes in, and what must not |
 | `center/sparing.py` | warnings that others can cause as often as they like, which a container writes once an hour |
 | `deploy/` | the scripts that install, update, start and stop it |
-| `src/api.ts` | the calls to the control center, and what it answers |
+| `src/api.ts`, `src/types.ts` | the calls to the control center, and what it answers |
+| `src/orders.ts` | has a box do something, and waits for what comes of it |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/useDetails.ts` | asks for the users and the rest of one box, again after each report |
 | `src/usePages.ts` | loads a long list page by page, for the logs and the visited sites |
@@ -88,20 +92,22 @@ Where things are:
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
 | `src/pages/` | the pages |
 | `src/sitemap.ts` | the list of pages and what is on them, which the site map page shows |
-| `src/boxes/` | the list of boxes, the cards on the page of one, and the dialogs |
+| `src/boxes/` | the list of boxes, and what pages share about them |
+| `src/boxes/cards/` | the cards on the page of a box |
+| `src/boxes/commands/` | the card that runs commands on a box, with its console and history |
+| `src/boxes/joining/` | the dialogs that add and remove a box, and what to run on it |
 | `src/boxes/status.ts` | says in words how a box is doing, and all of them together |
-| `src/boxes/cards.ts` | the icon of each of those cards, which on a phone is also its tab at the bottom |
-| `src/components/SystemIcon.tsx`, `public/systems.svg` | the logos of operating systems, from [simple-icons](https://simpleicons.org), and which one belongs to a box |
+| `src/boxes/cards/cards.ts` | the icon of each of those cards, which on a phone is also its tab at the bottom |
 | `src/users/` | a user of a box, and the dialogs that change one |
 | `src/settings/` | the control center's own settings: its password and the second factor |
-| `src/components/` | parts that pages share, such as the button |
-| `src/components/Page.tsx`, `Menu.tsx`, `PageHead.tsx` | what is around every page: the menu, and the sentence at the top |
-| `src/components/Card.tsx` | the cards, and how they lie beside each other, as in the web UI of a box |
-| `src/components/Boundary.tsx` | what you see if the page cannot show an answer, instead of nothing |
-| `src/components/Problem.tsx`, `ErrorLine.tsx` | that something is loading or why it did not come, with Try again; and why something that you asked for did not happen |
-| `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |
-| `src/components/LogTable.tsx` | logs in that table, those of the control center and those of a box |
-| `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |
+| `src/components/` | parts that pages share, in folders by what they are for |
+| `src/components/page/` | what is around every page: the menu, the sentence at the top, the cards and how they lie beside each other. `Boundary.tsx` is what you see if the page cannot show an answer, instead of nothing |
+| `src/components/form/` | buttons, fields and dialogs |
+| `src/components/table/` | the table, from the web UI of a box, with its `table.css`, the logs in it, and the way to older pages |
+| `src/components/text/` | small pieces of text: a fact, an event, a command to copy. `Problem.tsx` says that something is loading or why it did not come, `ErrorLine.tsx` why something that you asked for did not happen |
+| `src/components/chart/` | the knitted chart, as in the web UI of a box |
+| `src/components/icons/`, `public/systems.svg` | the icons, and the logos of operating systems, from [simple-icons](https://simpleicons.org), and which one belongs to a box |
+| `src/tests/` | the tests of the pages, by topic. `fakeCenter.ts` stands in for the server, with what is in `samples.ts` |
 
 Colors, text sizes and corners in `src/theme.css` have the names they have in Subframe, so code
 exported from there fits in. The colors differ on purpose: the dashboard is red and a box's own web

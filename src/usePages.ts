@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf } from "./api";
-import type { PagerProps } from "./components/Pager";
+import type { PagerProps } from "./components/table/Pager";
 
 /** A place in a long list. */
 interface Place {

@@ -1,6 +1,6 @@
-import { giveOrder } from "../api";
-import { Dialog, valueOf } from "../components/Dialog";
-import { TextField } from "../components/TextField";
+import { giveOrder } from "../orders";
+import { Dialog, valueOf } from "../components/form/Dialog";
+import { TextField } from "../components/form/TextField";
 import { LOGIN_FIELD, PasswordField } from "./PasswordField";
 
 interface Props {

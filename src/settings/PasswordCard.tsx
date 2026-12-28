@@ -1,9 +1,9 @@
 import type { FormEvent } from "react";
 import { changeOwnPassword } from "../api";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { ErrorLine } from "../components/ErrorLine";
-import { TextField } from "../components/TextField";
+import { Button } from "../components/form/Button";
+import { Card } from "../components/page/Card";
+import { ErrorLine } from "../components/text/ErrorLine";
+import { TextField } from "../components/form/TextField";
 import { useBusy } from "../useBusy";
 
 const NEW = { type: "password", autoComplete: "new-password", required: true };

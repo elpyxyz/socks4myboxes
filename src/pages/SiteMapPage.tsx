@@ -1,5 +1,5 @@
-import { Tray } from "../components/Card";
-import { Page } from "../components/Page";
+import { Tray } from "../components/page/Card";
+import { Page } from "../components/page/Page";
 import { SITE, type SitePage } from "../sitemap";
 import type { Server } from "../useServer";
 

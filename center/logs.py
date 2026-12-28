@@ -102,6 +102,11 @@ class Logs:
                 text = f"No report from “{name}” for {QUIET_SECONDS // 60} minutes."
                 self.record(WARNING, "Box silent", text, now)
 
+    def note(self, event: str, text: str, severity: str = INFO) -> None:
+        """Record what somebody does right now on the dashboard. See above for what must not
+        be in there."""
+        self.record(severity, event, text, time.time())
+
     def note_report(
         self, name: str, quiet: bool, before: dict | None, report: dict, now: float
     ) -> None:

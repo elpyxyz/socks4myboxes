@@ -19,6 +19,7 @@ from center.api import Api
 from center.authority import Authority, AuthorityClient
 from center.boxes import CODE_SECONDS, hash_secret
 from center.database import VERSIONS
+from center.joining import Joining
 from center.network import Network, replace_file
 from center.passwords import hash_password, matches
 from center.signing import Signer
@@ -75,7 +76,9 @@ class CenterCase(unittest.IsolatedAsyncioTestCase):
         await self.authority.start(signing)
         self.addCleanup(self.authority.close)
         signer = Signer(AuthorityClient(signing))
-        self.api = Api(self.store, dict(HOSTS), self.network, self.ssh, signer)
+        self.hosts = dict(HOSTS)
+        self.joining = Joining(self.store, self.hosts, self.network, self.ssh)
+        self.api = Api(self.store, self.hosts, self.joining, signer)
         await self.api.start(self.socket)
         self.addCleanup(self.api.close)
         self.cookie = ""
@@ -354,7 +357,7 @@ class CenterTest(CenterCase):
 
     async def test_https_needs_to_know_where_boxes_find_it(self):
         await self.log_in()
-        self.api._hosts["https"] = ""
+        self.hosts["https"] = ""
         status, answer = await self.add("office", "https", "")
         self.assertEqual(status, 409)
         self.assertIn("CONTROL_CENTER_HOST", answer["error"])
@@ -389,11 +392,11 @@ class CenterTest(CenterCase):
         full = OSError("disk full")
         with mock.patch.object(self.network, "save_peers", side_effect=full):
             with self.assertRaises(OSError):
-                self.api.let_in_moved()
-        self.api.let_in_moved()
+                self.joining.let_in_moved()
+        self.joining.let_in_moved()
         self.assertEqual(self.network.peers(), {WIREGUARD_KEY: 16})
         with mock.patch.object(self.network, "save_peers") as save:
-            self.api.let_in_moved()
+            self.joining.let_in_moved()
         save.assert_not_called()
         self.assertEqual((await self.boxes())[0]["way"], "ssh")
         self.store.allow_only_tunnel(1)
@@ -413,9 +416,9 @@ class CenterTest(CenterCase):
 
     async def test_wireguard_needs_its_key_and_the_servers_name(self):
         await self.log_in()
-        self.api._hosts["https"] = ""
+        self.hosts["https"] = ""
         self.assertEqual((await self.add())[0], 409)
-        self.api._hosts["https"] = self.network.server = "2001:db8::1"
+        self.hosts["https"] = self.network.server = "2001:db8::1"
         os.remove(self.network._public_key)
         self.assertEqual((await self.add())[0], 503)
         self.assertEqual(await self.boxes(), [])
@@ -474,7 +477,7 @@ class CenterTest(CenterCase):
         self.ssh.save_host_key("")
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 503)
         self.ssh.save_host_key(HOST_KEY)
-        self.api._hosts["https"] = ""
+        self.hosts["https"] = ""
         self.assertEqual((await self.add(way="ssh", key=SSH_KEY))[0], 409)
         self.assertEqual(await self.boxes(), [])
 

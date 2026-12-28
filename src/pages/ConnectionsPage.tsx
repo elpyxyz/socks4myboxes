@@ -1,10 +1,10 @@
-import type { Box, Center } from "../api";
+import type { Box, Center } from "../types";
 import { NoBoxes, NoNames } from "../boxes/Missing";
 import { openOf, stateOf } from "../boxes/status";
-import { ButtonLink } from "../components/Button";
-import { Card, Sheet, Tray } from "../components/Card";
-import { Page } from "../components/Page";
-import { Problem } from "../components/Problem";
+import { ButtonLink } from "../components/form/Button";
+import { Card, Sheet, Tray } from "../components/page/Card";
+import { Page } from "../components/page/Page";
+import { Problem } from "../components/text/Problem";
 import { ago, bytes, counted } from "../format";
 import { nameOf, placeOf } from "../places";
 import { useDetails } from "../useDetails";

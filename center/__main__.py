@@ -30,6 +30,7 @@ from .api import Api
 from .authority import Authority, AuthorityClient
 from .boxes import check_key, check_name
 from .gate import Gate
+from .joining import Joining
 from .logs import INFO, WARNING, LogHandler
 from .network import PORT, Network
 from .passwords import check_new_password, hash_password
@@ -79,8 +80,9 @@ async def stopped() -> None:
 
 async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     signer = Signer(AuthorityClient(SIGNING))
-    api = Api(store, HOSTS, wireguard, ssh, signer)
-    api.let_in()
+    joining = Joining(store, HOSTS, wireguard, ssh)
+    joining.let_in()
+    api = Api(store, HOSTS, joining, signer)
     await api.start(SOCKET)
     logging.info("ready")
     if not store.password():
@@ -89,7 +91,7 @@ async def serve(store: Store, wireguard: Network, ssh: Ssh) -> None:
     tasks = [
         asyncio.create_task(delete_old(store)),
         asyncio.create_task(watch_boxes(store)),
-        asyncio.create_task(let_in_moved(api)),
+        asyncio.create_task(let_in_moved(joining)),
     ]
     await stopped()
     for task in tasks:
@@ -119,12 +121,12 @@ async def watch_boxes(store: Store) -> None:
             logging.error("cannot look for silent boxes: %s", error)
 
 
-async def let_in_moved(api: Api) -> None:
+async def let_in_moved(joining: Joining) -> None:
     """Soon after the records gave a box its place in the WireGuard network."""
     while True:
         await asyncio.sleep(MOVED_SECONDS)
         try:
-            api.let_in_moved()
+            joining.let_in_moved()
         except (sqlite3.Error, OSError, ValueError) as error:
             logging.error("cannot let boxes into the WireGuard network: %s", error)
 

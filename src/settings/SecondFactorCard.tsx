@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { offerSecondFactor, turnOffSecondFactor, turnOnSecondFactor, type Offer } from "../api";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
-import { Dialog, valueOf } from "../components/Dialog";
-import { CodeField, TextField } from "../components/TextField";
+import { offerSecondFactor, turnOffSecondFactor, turnOnSecondFactor } from "../api";
+import type { Offer } from "../types";
+import { Button } from "../components/form/Button";
+import { Card } from "../components/page/Card";
+import { Dialog, valueOf } from "../components/form/Dialog";
+import { CodeField, TextField } from "../components/form/TextField";
 
 interface Props {
   on: boolean;

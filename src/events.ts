@@ -1,4 +1,4 @@
-import type { Visit } from "./api";
+import type { Visit } from "./types";
 import { duration } from "./format";
 
 const LOGIN_PROBLEMS: Record<string, string> = {

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { logIn } from "../api";
-import { Button } from "../components/Button";
-import { ErrorLine } from "../components/ErrorLine";
-import { Panel } from "../components/Panel";
-import { CodeField, TextField } from "../components/TextField";
+import { Button } from "../components/form/Button";
+import { ErrorLine } from "../components/text/ErrorLine";
+import { Panel } from "../components/page/Panel";
+import { CodeField, TextField } from "../components/form/TextField";
 import { useBusy } from "../useBusy";
 import type { Server } from "../useServer";
 import { useTitle } from "../useTitle";
