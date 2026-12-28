@@ -767,12 +767,12 @@ test("a box runs a command after a code, and shows what it printed", async () =>
   center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
   render(<App />);
   type(await screen.findByLabelText("Command"), "echo a\nid");
-  type(screen.getByLabelText("Code that your app shows"), "000000");
+  type(screen.getByLabelText("Code that your app shows:"), "000000");
   fireEvent.click(screen.getByRole("button", { name: "Run command" }));
   await screen.findByText("That code is not right.");
   // What you typed is still there.
   expect(screen.getByLabelText<HTMLTextAreaElement>("Command").value).toBe("echo a\nid");
-  type(screen.getByLabelText("Code that your app shows"), "123456");
+  type(screen.getByLabelText("Code that your app shows:"), "123456");
   fireEvent.click(screen.getByRole("button", { name: "Run command" }));
   await screen.findByRole("button", { name: "Stop command" });
   expect(posted.filter(({ path }) => path === "/api/commands/run").at(-1)!.body).toEqual({
@@ -781,14 +781,49 @@ test("a box runs a command after a code, and shows what it printed", async () =>
     code: "123456",
   });
   // The box remembers the code for a while.
-  expect(screen.queryByLabelText("Code that your app shows")).toBeNull();
+  expect(screen.queryByLabelText("Code that your app shows:")).toBeNull();
   expect(screen.queryByLabelText("Command")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Stop command" }));
-  await screen.findByText("Stopped.");
-  fireEvent.click(screen.getByRole("button", { name: "Show output" }));
-  await screen.findByText(/\[Only the end of it\]\s<b>root<\/b>/);
-  fireEvent.click(screen.getByRole("button", { name: "Hide output" }));
-  expect(screen.queryByText(/<b>root/)).toBeNull();
+  const printed = /\[Only the end of it\]\s<b>root<\/b>/;
+  // The console prints it by itself, the history once you ask.
+  const terminal = within(screen.getByRole("group", { name: "Console" }));
+  await terminal.findByText(printed);
+  terminal.getByText("Stopped.");
+  const history = within(screen.getByRole("list", { name: "History of commands" }));
+  history.getByText("Stopped.");
+  expect(history.queryByText(printed)).toBeNull();
+  fireEvent.click(history.getByRole("button", { name: "Show output" }));
+  await history.findByText(printed);
+  fireEvent.click(history.getByRole("button", { name: "Hide output" }));
+  expect(history.queryByText(printed)).toBeNull();
+});
+
+test("the console runs a command on Enter, and is the second card", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  details.unlocked_until = NOW + 900;
+  details.commands = [command({ id: 2, command: "before", has_output: true })];
+  render(<App />);
+  const field = await screen.findByLabelText("Command");
+  const cards = screen.getAllByRole("region").map((card) => card.getAttribute("aria-label"));
+  expect(cards.slice(0, 3)).toEqual(["What you can do from here", "Commands", "Users"]);
+  // It starts empty, and nothing asks for the output of what ran before.
+  const terminal = within(screen.getByRole("group", { name: "Console" }));
+  expect(terminal.queryByText("before")).toBeNull();
+  within(screen.getByRole("list", { name: "History of commands" })).getByText("before");
+  expect(posted.some(({ path }) => path === "/api/commands/output")).toBe(false);
+  const runs = () => posted.filter(({ path }) => path === "/api/commands/run");
+  type(field, "uptime");
+  fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  expect(runs()).toEqual([]);
+  field.focus();
+  fireEvent.keyDown(field, { key: "Enter" });
+  await screen.findByRole("button", { name: "Stop command" });
+  terminal.getByText("uptime");
+  expect(runs().map(({ body }) => body)).toEqual([{ box: 1, command: "uptime" }]);
+  // Not on the button, where a second Enter would stop it.
+  expect(document.activeElement).toBe(screen.getByRole("group", { name: "Console" }));
 });
 
 test("commands say how they ended", async () => {
