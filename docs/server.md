@@ -4,7 +4,7 @@ Run these in the folder of the control center. If Docker needs `sudo`, put `sudo
 
 | To | Run |
 | --- | --- |
-| [get a fresh server ready](#a-fresh-server) | `sudo ./deploy/setup.sh` |
+| [install it](#install), also on a fresh server | `sudo ./deploy/install.sh` |
 | update it | `./deploy/update.sh` |
 | have it [update itself](#update-by-itself), or not | `sudo ./deploy/auto-update.sh on`, or `off` |
 | go back to the version before the last update | `./deploy/rollback.sh` |
@@ -26,13 +26,9 @@ If the start fails with "address already in use", something else on that machine
 
 ## A fresh server
 
-```sh
-sudo ./deploy/setup.sh
-```
-
-Run this once, before the first `install.sh`. It installs only what is missing: `git`, `curl` and
-Docker with Compose. Then it checks whether the server can do WireGuard, which the control center
-runs in a container, so the server itself needs no WireGuard tools.
+The first time, `sudo ./deploy/install.sh` also installs what is missing: `git`, `curl` and Docker with
+Compose. Then it checks whether the server can do WireGuard. The control center runs that in a
+container, so the server itself needs no WireGuard tools. Updates change nothing else on the server.
 
 - It works on **Debian, Ubuntu, Fedora, RHEL** and systems made from them.
 - Docker comes from Docker's own packages, and only if their key is the one written in the script.
@@ -42,21 +38,19 @@ runs in a container, so the server itself needs no WireGuard tools.
 - It changes no firewall. Your provider's has to let in
   [UDP 51820](connectivity.md#ports-and-firewalls), or no box gets through with WireGuard.
 
-A box has the same script in the folder of the proxy, which also installs the WireGuard tools.
-
 ## Install
 
 ```sh
-./deploy/install.sh
+sudo ./deploy/install.sh
 ```
 
-In a terminal, this asks for the server's address, makes a random password and shows it once. The
+If your user may use Docker already, leave out `sudo`. In a terminal, this asks for the server's address, makes a random password and shows it once. The
 control center keeps only a hash of it, and it is not in `.env`. Change it in **Settings**. To choose
-the first one yourself, put `UI_PASSWORD=...` in front of the command, with at least 12 characters. It
+the first one yourself, put `UI_PASSWORD=...` between `sudo` and the command, with at least 12 characters. It
 never replaces a password that is set.
 
-A new installation also [updates itself](#update-by-itself). That takes root: in a terminal, the
-script asks for `sudo` once; elsewhere, its last lines show the command. The proxy,
+A new installation also [updates itself](#update-by-itself). That takes root: without `sudo`, the
+script asks for it once in a terminal; elsewhere, its last lines show the command. The proxy,
 [SOCKS4MyBOX](https://github.com/elpyxyz/socks4mybox), has the same scripts, which work the same way.
 
 ## Update

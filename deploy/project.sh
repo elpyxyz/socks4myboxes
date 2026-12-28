@@ -10,12 +10,6 @@ database=/data/center.db
 # boxes send.
 updates_at=03:00
 
-# For setup.sh: what the machine needs besides git, curl and Docker, as program:package, and
-# what it says at the end. The tools for WireGuard are in the container of the tunnel.
-more_programs=
-without_wireguard="The control center does not run without it."
-setup_note="If your provider has a firewall, let in UDP port 51820 there, for WireGuard."
-
 # For rollback.sh, if an older database comes back.
 restored_note="Check the lists of boxes and devices: those that you removed since are back, and
 those that you added since have to be added again. Your password is the old one."
@@ -154,6 +148,14 @@ before_install() {
     [ -z "${CONTROL_CENTER_JOIN_CODE:-}" ] ||
         fail "this is the folder of the control center, and that command is for a box. Run it on
 the box, in the folder of the proxy. Nothing has changed here."
+}
+
+# If this machine cannot do WireGuard. The tools for it are in the container of the tunnel.
+no_wireguard() {
+    fail "this machine cannot do WireGuard, and the control center does not run without it. Its
+kernel has to be 5.6 or newer. If the system was just updated, reboot and run this again. On a
+rented server that is a container and not a machine of its own, only the provider can switch
+WireGuard on."
 }
 
 # Once .env is there with the settings from the environment.

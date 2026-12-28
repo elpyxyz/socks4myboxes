@@ -309,7 +309,7 @@ flowchart LR
 ```
 
 ```sh
-CONTROL_CENTER_HOST=172.17.0.1 BOXES_BIND=172.17.0.1 ./deploy/install.sh
+sudo CONTROL_CENTER_HOST=172.17.0.1 BOXES_BIND=172.17.0.1 ./deploy/install.sh
 ```
 
 Then add the box with **HTTPS**. Never use `network_mode: host`: the firewall rules of the
