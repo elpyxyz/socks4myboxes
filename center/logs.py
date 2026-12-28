@@ -67,6 +67,10 @@ class Logs:
                 (event, MOST_LOGS),
             )
 
+    def note(self, event: str, text: str, severity: str = INFO) -> None:
+        """Record what somebody did on the dashboard just now."""
+        self.record(severity, event, text, time.time())
+
     def page(self, before: int, most: int) -> dict:
         """Latest first. ``before`` is the number of the last one you have, or 0."""
         (total,) = self._db.execute("SELECT count(*) FROM logs").fetchone()
