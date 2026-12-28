@@ -350,32 +350,38 @@ export async function giveOrder(
   user: string,
   more: { password?: string; connection?: number } = {},
 ): Promise<void> {
-  const { id } = (await call("orders/give", { box, action, user, ...more })) as { id: number };
-  for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const { state, error } = (await call("orders/state", { id })) as Pick<Order, "state" | "error">;
-    if (state === "done") return;
-    if (state === "failed") throw new ApiError(409, error);
-    if (state !== "waiting") throw new ApiError(504, ORDER_PROBLEMS[state]);
-  }
+  needDone(await answerTo("orders/give", { box, action, user, ...more }));
 }
 
 /** Have a box run something as root. `code` is one of the second factor, or undefined if it
-    still remembers the last. */
-export const runCommand = (box: number, command: string, code?: string) =>
-  sendToBox("run", { box, command, code });
+    still remembers the last. Returns once the box has it. What comes of it is in the details
+    after a later report. */
+export async function runCommand(box: number, command: string, code?: string): Promise<void> {
+  await answerTo("commands/run", { box, command, code });
+}
 
-/** End the one that runs now. */
-export const stopCommand = (box: number, code?: string) => sendToBox("stop", { box, code });
+/** End the one that runs now. Fails if the box cannot, which no list of commands says. */
+export async function stopCommand(box: number, code?: string): Promise<void> {
+  needDone(await answerTo("commands/stop", { box, code }));
+}
 
-/** Returns once the box has it. What comes of it is in the details after a later report. */
-async function sendToBox(what: "run" | "stop", data: object): Promise<void> {
-  const { id } = (await call(`commands/${what}`, data)) as { id: number };
-  let state;
+type OrderAnswer = Pick<Command, "state" | "error">;
+
+/** Post something that is for a box, and wait until the box has answered or is given up on. */
+async function answerTo(path: string, data: object): Promise<OrderAnswer> {
+  const { id } = (await call(path, data)) as { id: number };
+  let answer;
   do {
     await new Promise((resolve) => setTimeout(resolve, 500));
-    ({ state } = (await call("orders/state", { id })) as Pick<Command, "state">);
-  } while (state === "waiting");
+    answer = (await call("orders/state", { id })) as OrderAnswer;
+  } while (answer.state === "waiting");
+  return answer;
+}
+
+function needDone({ state, error }: OrderAnswer) {
+  if (state === "failed") throw new ApiError(409, error);
+  if (state === "missed") throw new ApiError(504, ORDER_PROBLEMS.missed);
+  if (state !== "done") throw new ApiError(504, ORDER_PROBLEMS.unknown);
 }
 
 export const getOutput = async (id: number) =>

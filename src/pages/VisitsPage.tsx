@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
-import { getVisits, giveOrder, messageOf, type Box, type Center, type Connection } from "../api";
+import { useCallback } from "react";
+import { getVisits, giveOrder, type Box, type Center, type Connection } from "../api";
 import { Button, ButtonLink } from "../components/Button";
 import { Sheet, Tray } from "../components/Card";
+import { ErrorLine } from "../components/ErrorLine";
 import { Line } from "../components/Line";
 import { Monogram } from "../components/Monogram";
 import { Page } from "../components/Page";
@@ -11,6 +12,7 @@ import { useToast } from "../components/useToast";
 import { describe } from "../events";
 import { bytes, clock, duration, withoutPort } from "../format";
 import { nameOf, placeOf } from "../places";
+import { useBusy } from "../useBusy";
 import { usePages } from "../usePages";
 import type { Server } from "../useServer";
 
@@ -30,24 +32,15 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
     [id, user],
   );
   const { answer, isFirst, problem, retry, reload, pager } = usePages(load, ({ visits }) => visits);
-  const [refusal, setRefusal] = useState("");
-  const [closing, setClosing] = useState<number>();
+  const { busy, error, run } = useBusy();
   const [toast, say] = useToast();
 
-  async function disconnect({ id: connection, host }: Pick<Connection, "id" | "host">) {
-    if (closing !== undefined) return;
-    setClosing(connection);
-    setRefusal("");
-    try {
+  const disconnect = ({ id: connection, host }: Pick<Connection, "id" | "host">) =>
+    run(async () => {
       await giveOrder(id, "disconnect", user, { connection });
       say(`Disconnected ${host || "UDP"}`);
       await reload();
-    } catch (error) {
-      setRefusal(messageOf(error));
-    } finally {
-      setClosing(undefined);
-    }
-  }
+    });
 
   const { visits = [] } = answer ?? {};
   // What is open now is newer than the rest, so it comes first, on the first page only.
@@ -68,11 +61,8 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
     >
       <Tray>
         <Sheet name="Visited sites">
-          <p className="text-bad empty:hidden" role="alert">
-            {refusal}
-          </p>
-          <Problem text={problem} onRetry={retry} />
-          {!answer && !problem && <p>Loading</p>}
+          <ErrorLine text={error} />
+          <Problem text={problem} loading={!answer} onRetry={retry} />
           {answer && !connections.length && !visits.length && (
             <p>Nothing is stored about {nameOf(user)}.</p>
           )}
@@ -88,7 +78,7 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
                   <Button
                     look="smallDanger"
                     aria-label={`Disconnect ${host || "UDP"}`}
-                    busy={closing !== undefined}
+                    busy={busy}
                     onClick={() => disconnect({ id: connection, host })}
                   >
                     Disconnect

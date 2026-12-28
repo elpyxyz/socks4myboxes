@@ -1,38 +1,31 @@
-import { useState, type FormEvent } from "react";
-import { changeOwnPassword, messageOf } from "../api";
+import type { FormEvent } from "react";
+import { changeOwnPassword } from "../api";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { ErrorLine } from "../components/ErrorLine";
 import { TextField } from "../components/TextField";
+import { useBusy } from "../useBusy";
 
 const NEW = { type: "password", autoComplete: "new-password", required: true };
 
 /** The password of the control center. */
 export function PasswordCard({ say }: { say: (text: string) => void }) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useBusy();
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
     const form = event.currentTarget;
     // Read from the fields when needed, so that no password is kept anywhere else.
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
-    if (field("new").value !== field("again").value) {
-      setError("The two new passwords are not the same.");
-      field("again").select();
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
+    void run(async () => {
+      if (field("new").value !== field("again").value) {
+        field("again").select();
+        throw new Error("The two new passwords are not the same.");
+      }
       await changeOwnPassword(field("current").value, field("new").value);
       form.reset();
       say("Changed the password");
-    } catch (error) {
-      setError(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -55,9 +48,7 @@ export function PasswordCard({ say }: { say: (text: string) => void }) {
           Take at least 12 characters. All other browsers that are logged in now are logged out. If
           you ever forget it, you can set another one on the server, as the README says.
         </p>
-        <p className="text-bad empty:hidden" role="alert">
-          {error}
-        </p>
+        <ErrorLine text={error} />
         <Button type="submit" className="justify-self-start phone:justify-self-stretch" busy={busy}>
           Change password
         </Button>

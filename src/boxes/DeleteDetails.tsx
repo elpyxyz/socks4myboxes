@@ -71,7 +71,7 @@ export function DeleteAllCard({ say }: { say: (text: string) => void }) {
   );
 }
 
-/** What is kept for how long. The times are in center/stored_details.py. */
+/** What is kept for how long. The times are in center/details.py and commands.py. */
 export function Stored() {
   return (
     <>

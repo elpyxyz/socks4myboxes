@@ -83,6 +83,7 @@ Where things are:
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
 | `src/useDetails.ts` | asks for the users and the rest of one box, again after each report |
 | `src/usePages.ts` | loads a long list page by page, for the logs and the visited sites |
+| `src/useBusy.ts` | for a button that asks the server for something: that it is busy, and why it failed |
 | `src/useHash.ts`, `src/scrolling.ts` | the address of the page, and where you were on it when you go back |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |
 | `src/pages/` | the pages |
@@ -97,7 +98,7 @@ Where things are:
 | `src/components/Page.tsx`, `Menu.tsx`, `PageHead.tsx` | what is around every page: the menu, and the sentence at the top |
 | `src/components/Card.tsx` | the cards, and how they lie beside each other, as in the web UI of a box |
 | `src/components/Boundary.tsx` | what you see if the page cannot show an answer, instead of nothing |
-| `src/components/Problem.tsx` | why something did not load, with Try again |
+| `src/components/Problem.tsx`, `ErrorLine.tsx` | that something is loading or why it did not come, with Try again; and why something that you asked for did not happen |
 | `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |
 | `src/components/LogTable.tsx` | logs in that table, those of the control center and those of a box |
 | `src/cloth.ts` | draws the knitted chart, as the web UI of a box does |

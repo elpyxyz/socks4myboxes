@@ -1,25 +1,20 @@
+import { giveOrder } from "../api";
 import { Dialog, valueOf } from "../components/Dialog";
 import { TextField } from "../components/TextField";
 import { LOGIN_FIELD, PasswordField } from "./PasswordField";
 
-/** What has the box do it. */
-export interface UserActions {
-  add: (name: string, password: string) => Promise<void>;
-  change: (name: string, password: string) => Promise<void>;
-  remove: (name: string) => Promise<void>;
-}
-
 interface Props {
-  actions: UserActions;
+  /** The number of the box whose user it is. */
+  box: number;
   /** Something was changed; `text` says what. */
   onDone: (text: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function AddDialog({ actions, onDone, onClose }: Props) {
+export function AddDialog({ box, onDone, onClose }: Props) {
   async function add(form: HTMLFormElement) {
     const name = valueOf(form, "name");
-    await actions.add(name, valueOf(form, "password"));
+    await giveOrder(box, "add_user", name, { password: valueOf(form, "password") });
     await onDone(`Added ${name}`);
   }
   return (
@@ -34,9 +29,9 @@ export function AddDialog({ actions, onDone, onClose }: Props) {
   );
 }
 
-export function PasswordDialog({ actions, name, onDone, onClose }: Props & { name: string }) {
+export function PasswordDialog({ box, name, onDone, onClose }: Props & { name: string }) {
   async function change(form: HTMLFormElement) {
-    await actions.change(name, valueOf(form, "password"));
+    await giveOrder(box, "change_password", name, { password: valueOf(form, "password") });
     await onDone(`Changed the password of ${name}`);
   }
   return (
@@ -56,7 +51,7 @@ export function PasswordDialog({ actions, name, onDone, onClose }: Props & { nam
 }
 
 export function RemoveDialog({
-  actions,
+  box,
   name,
   last,
   onDone,
@@ -67,7 +62,7 @@ export function RemoveDialog({
   last: boolean;
 }) {
   async function remove() {
-    await actions.remove(name);
+    await giveOrder(box, "remove_user", name);
     await onDone(`Removed ${name}`);
   }
   return (

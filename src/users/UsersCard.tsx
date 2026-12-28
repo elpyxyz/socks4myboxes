@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { giveOrder, type Box, type BoxUser, type Center, type Details } from "../api";
+import type { Box, BoxUser, Center, Details } from "../api";
 import { CARDS } from "../boxes/cards";
 import { DeleteDialog } from "../boxes/DeleteDetails";
 import { Button, ButtonLink } from "../components/Button";
@@ -9,7 +9,7 @@ import { Meanings } from "../components/Meanings";
 import { Problem } from "../components/Problem";
 import { bytes, counted } from "../format";
 import { nameOf, placeOf } from "../places";
-import { AddDialog, PasswordDialog, RemoveDialog, type UserActions } from "./UserDialogs";
+import { AddDialog, PasswordDialog, RemoveDialog } from "./UserDialogs";
 import { UserRow } from "./UserRow";
 
 interface Props {
@@ -39,13 +39,8 @@ export function UsersCard({ id: place, title, center, box, details, problem, say
   const { second_factor } = center;
 
   const mayChange = second_factor && !!report?.allows_orders;
-  const actions: UserActions = {
-    add: (user, password) => giveOrder(id, "add_user", user, { password }),
-    change: (user, password) => giveOrder(id, "change_password", user, { password }),
-    remove: (user) => giveOrder(id, "remove_user", user),
-  };
   const dialog = {
-    actions,
+    box: id,
     onDone: async (text: string) => {
       say(text);
       await reload();
@@ -71,8 +66,7 @@ export function UsersCard({ id: place, title, center, box, details, problem, say
         )
       }
     >
-      <Problem text={problem} onRetry={() => void reload()} />
-      {!details && !problem && <p>Loading</p>}
+      <Problem text={problem} loading={!details} onRetry={() => void reload()} />
       <p className="text-text-muted empty:hidden">{details && note(center, box, details)}</p>
       {!second_factor && (
         <ButtonLink className="self-start" href="#settings">
