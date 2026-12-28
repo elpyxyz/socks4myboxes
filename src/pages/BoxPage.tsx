@@ -7,15 +7,16 @@ import { CommandsCard } from "../boxes/CommandsCard";
 import { ConnectionCard } from "../boxes/ConnectionCard";
 import { Days } from "../boxes/Days";
 import { DeleteDialog, Stored } from "../boxes/DeleteDetails";
+import { FiguresSheet } from "../boxes/FiguresSheet";
 import { OrdersCard } from "../boxes/OrdersCard";
 import { mayRunCommands, PermissionsCard } from "../boxes/PermissionsCard";
-import { FIGURES, statusOf } from "../boxes/status";
+import { statusOf } from "../boxes/status";
 import { Button } from "../components/Button";
 import { Beside, Card, Column, Sheet, Tray } from "../components/Card";
 import { Monogram } from "../components/Monogram";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
-import { clock, counted } from "../format";
+import { clock } from "../format";
 import { nameOf } from "../places";
 import type { Server } from "../useServer";
 import { UsersCard } from "../users/UsersCard";
@@ -93,21 +94,8 @@ export function BoxPage({ server, center, box }: Props) {
           </Sheet>
         )}
         {report && (
-          <Sheet>
-            <dl className="grid grid-cols-4 gap-x-6 gap-y-4 mobile:grid-cols-2">
-              {FIGURES.map(({ title, value, noun, about }) => {
-                const figure = value(report, now);
-                return (
-                  <div key={title}>
-                    <dt className="text-new-heading">
-                      {typeof figure === "number" && noun ? counted(figure, noun) : figure}
-                    </dt>
-                    <dd className="text-new-small text-text-muted">{about}</dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </Sheet>
+          // Nobody knows whether a silent box and its machine still run.
+          <FiguresSheet name={name} report={report} now={state === "silent" ? seen! : now} />
         )}
         <Beside aside>
           <Column>

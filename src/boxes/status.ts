@@ -1,4 +1,4 @@
-import type { Box, Report } from "../api";
+import type { Box, Report, System } from "../api";
 import { ago, bytes, counted, duration } from "../format";
 import { WAYS } from "./ways";
 
@@ -36,6 +36,23 @@ export const FIGURES: {
     title: "Traffic since it started",
     value: ({ sent, received }) => bytes(sent + received),
     about: "went through it since it started",
+  },
+];
+
+/** What a box says about the machine that it runs on. Null if it does not know. */
+export const SYSTEM_FACTS: {
+  title: string;
+  value: (system: System, now: number) => string | null;
+  about: string;
+  /** Whether the logo of the system goes with it. Its name is long, too. */
+  logo?: boolean;
+}[] = [
+  { title: "System", value: ({ os }) => os, about: "is the system of its machine", logo: true },
+  { title: "Architecture", value: ({ arch }) => arch, about: "is its architecture" },
+  {
+    title: "Machine running for",
+    value: ({ booted }, now) => (booted === null ? null : duration(now - booted)),
+    about: "since the machine itself started",
   },
 ];
 

@@ -1,9 +1,10 @@
 import type { Box, Center } from "../api";
 import { Button, ButtonLink } from "../components/Button";
 import { Detail } from "../components/Detail";
+import { SystemIcon } from "../components/SystemIcon";
 import { placeOf } from "../places";
 import { Checks } from "./Checks";
-import { FIGURES, statusOf } from "./status";
+import { FIGURES, SYSTEM_FACTS, statusOf } from "./status";
 
 interface Props {
   center: Center;
@@ -36,6 +37,7 @@ interface RowProps {
 
 function Row({ box, now, onNewCode, onRemove }: RowProps) {
   const { id, name, report } = box;
+  const system = report?.system;
   const { state, dot, color, is, about } = statusOf(box, now);
   return (
     <li className="flex items-start gap-6 border-t border-border py-5 last:pb-0 mobile:flex-col mobile:gap-4">
@@ -57,6 +59,19 @@ function Row({ box, now, onNewCode, onRemove }: RowProps) {
                 {value(report, now)}
               </Detail>
             ))}
+            {system &&
+              SYSTEM_FACTS.map(({ title, value, logo }) => (
+                <Detail key={title} name={title} className={logo ? "col-span-2" : ""}>
+                  {logo && (
+                    <SystemIcon
+                      id={system.os_id}
+                      like={system.os_like}
+                      className="mr-2 inline-block size-5 align-[-0.25rem]"
+                    />
+                  )}
+                  {value(system, now) ?? "Not known"}
+                </Detail>
+              ))}
           </dl>
         )}
         {state === "silent" && <Checks name={name} />}

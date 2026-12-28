@@ -31,7 +31,9 @@ REPORT = {
     "version": "0.1.0", "started": 1798223162, "open": 12, "opened": 340,
     "sent": 1048576, "received": 73400320, "users": 3, "needs_login": True, "local": False,
 }  # fmt: skip
-KEPT = REPORT | {"detailed": False, "allows_orders": False, "allows_commands": False}
+KEPT = REPORT | {
+    "detailed": False, "allows_orders": False, "allows_commands": False, "system": None,
+}  # fmt: skip
 
 
 class Box:
@@ -164,6 +166,12 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         (home,) = self.store.boxes()
         self.assertEqual(home["report"], KEPT)
         self.assertAlmostEqual(home["seen"], time.time(), delta=5)
+        system = {
+            "os": "Alpine Linux v3.24", "os_id": "alpine", "os_like": None,
+            "arch": "aarch64", "booted": 1798000000,
+        }  # fmt: skip
+        self.assertEqual(await self.report(self.box, system=system), 200)
+        self.assertEqual(self.store.boxes()[0]["report"], KEPT | {"system": system})
 
     async def test_it_knows_how_a_box_connects(self):
         await self.join(self.box)

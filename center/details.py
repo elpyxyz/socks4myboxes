@@ -56,7 +56,7 @@ def check_details(data: dict, now: float | None = None) -> dict | None:
     users = [_user(name) for name in names if name and isinstance(name, str)]
     known = set(users)
     return {
-        "started": _count(data.get("started")),
+        "started": check_count(data.get("started")),
         "users": users,
         "connections": _each(data, "connections", _MOST_CONNECTIONS, _connection),
         "visits": _each(
@@ -96,15 +96,15 @@ def _each(data: dict, name: str, most: int, check) -> list:
 
 def _connection(entry: dict) -> dict:
     return {
-        "id": _count(entry["id"]),
+        "id": check_count(entry["id"]),
         "user": _user(entry["user"]),
         "client": clean(entry["client"]),
         "host": clean(entry["host"], _LONGEST_TARGET),
-        "port": _count(entry["port"]),
+        "port": check_count(entry["port"]),
         "udp": entry["udp"] is True,
         "started": _seconds(entry["started"]),
-        "sent": _count(entry["sent"]),
-        "received": _count(entry["received"]),
+        "sent": check_count(entry["sent"]),
+        "received": check_count(entry["received"]),
     }
 
 
@@ -116,14 +116,14 @@ def _visit(entry: dict, known: set[str], now: float) -> tuple:
     if kind == "login" and user not in known:
         user = ""  # it may be a password, typed in the wrong field
     return (
-        _count(entry["id"]),
+        check_count(entry["id"]),
         user,
         kind,
         clean(entry["target"], _LONGEST_TARGET),
         clean(entry["client"]),
         clean(entry["detail"]),
-        _count(entry["sent"]),
-        _count(entry["received"]),
+        check_count(entry["sent"]),
+        check_count(entry["received"]),
         _seconds(entry["seconds"]),
         _recent(entry["time"], now),
     )
@@ -161,7 +161,7 @@ def _traffic(entry: dict, now: float) -> tuple:
     # The clock of the box can be a little ahead.
     if not day_before(now, TOTALS_DAYS) <= day <= day_before(now, -1):
         raise ValueError
-    counts = (_count(entry[name]) for name in ("opened", "sent", "received"))
+    counts = (check_count(entry[name]) for name in ("opened", "sent", "received"))
     return (day, _user(entry["user"]), *counts)
 
 
@@ -180,7 +180,7 @@ def clean(value: str, longest: int = _LONGEST_TEXT) -> str:
     return shown.encode()[:longest].decode(errors="ignore")
 
 
-def _count(value: int) -> int:
+def check_count(value: int) -> int:
     if type(value) is not int or not 0 <= value < 2**53:
         raise ValueError
     return value
