@@ -3,13 +3,14 @@ import { Card } from "../components/Card";
 import { Line } from "../components/Line";
 import { clock } from "../format";
 import { nameOf } from "../places";
+import { CARDS } from "./cards";
 
 /** What you had a box change, and what came of it. The box has the same in its log. */
 export function OrdersCard({ orders, now }: { orders: Order[]; now: number }) {
   return (
     <Card
       title="What you changed from here"
-      icon="activity"
+      {...CARDS.orders}
       about="The box picks up each change within seconds and says what came of it. Changes that it does not pick up in 30 seconds are dropped."
     >
       <ul className="divide-y divide-border border-t border-border">

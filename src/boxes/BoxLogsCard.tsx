@@ -1,6 +1,7 @@
 import type { BoxLogLine } from "../api";
 import { Card } from "../components/Card";
 import { LogTable } from "../components/LogTable";
+import { CARDS } from "./cards";
 
 /** Its text, and how many of the older ones are the same, as a box can log a thing twice. */
 function keyOf(line: BoxLogLine, older: BoxLogLine[]): string {
@@ -15,7 +16,7 @@ export function BoxLogsCard({ box, logs }: { box: string; logs: BoxLogLine[] }) 
   return (
     <Card
       title={`Latest logs received from: ${box}`}
-      icon="logs"
+      {...CARDS.logs}
       about="What the box itself wrote down, up to 20 entries, as of its last report. Its own web UI has more."
     >
       <LogTable

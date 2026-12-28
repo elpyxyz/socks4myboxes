@@ -5,6 +5,7 @@ import { Card } from "../components/Card";
 import { Chart, Key, useCanvas } from "../components/Chart";
 import { DAYS, dayName, lastDays } from "../days";
 import { bytes, counted } from "../format";
+import { CARDS } from "./cards";
 
 interface Props {
   /** Of the box. */
@@ -48,7 +49,7 @@ export function Days({ name, now, known }: Props) {
   return (
     <Card
       title="The last 30 days"
-      icon="days"
+      {...CARDS.days}
       about={`How much went through ${name} each day. Above the line is what its users received, below it what they sent.`}
     >
       <Chart

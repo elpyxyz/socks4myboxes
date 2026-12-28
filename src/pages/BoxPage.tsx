@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDetails, messageOf, type Box, type Center, type Details } from "../api";
 import { BoxLogsCard } from "../boxes/BoxLogsCard";
+import { CARDS } from "../boxes/cards";
 import { Checks } from "../boxes/Checks";
 import { CommandsCard } from "../boxes/CommandsCard";
 import { ConnectionCard } from "../boxes/ConnectionCard";
@@ -50,6 +51,24 @@ export function BoxPage({ server, center, box }: Props) {
   // Again after each report.
   useEffect(() => void load(), [load, seen, second_factor]);
 
+  const showsCommands =
+    details && (mayRunCommands(box, second_factor) || details.commands.length > 0);
+  const showsOrders = details && details.orders.length > 0;
+  const showsLogs = details && details.logs.length > 0;
+  // Not for a box that does not send them, or it would look as if there was no traffic.
+  const showsDays = details && (details.days.length > 0 || (second_factor && report?.detailed));
+  // In the order that they have below.
+  const cards = [
+    report && CARDS.permissions,
+    showsCommands && CARDS.commands,
+    CARDS.users,
+    showsOrders && CARDS.orders,
+    showsLogs && CARDS.logs,
+    showsDays && CARDS.days,
+    CARDS.stored,
+    details && CARDS.connection,
+  ].filter((card) => !!card);
+
   return (
     <Page
       server={server}
@@ -62,11 +81,12 @@ export function BoxPage({ server, center, box }: Props) {
             ? `${about} It does so every minute. If it stays silent for 3 minutes, this page tells you.`
             : about,
       }}
+      cards={cards}
       toast={toast}
     >
       {state === "silent" && <Checks name={name} />}
       {report && (
-        <dl className="grid grid-cols-4 gap-x-6 gap-y-4 rounded-new-panel bg-surface-1 px-6 py-4 mobile:grid-cols-2">
+        <dl className="grid grid-cols-4 gap-x-6 gap-y-4 rounded-new-panel bg-surface-1 px-6 py-4 mobile:grid-cols-2 phone:gap-x-4 phone:p-4">
           {FIGURES.map(({ title, value, noun, about }) => {
             const figure = value(report, now);
             return (
@@ -90,7 +110,7 @@ export function BoxPage({ server, center, box }: Props) {
           />
         </Tray>
       )}
-      {details && (mayRunCommands(box, second_factor) || details.commands.length > 0) && (
+      {showsCommands && (
         <Tray>
           <CommandsCard box={box} details={details} now={now} reload={load} />
         </Tray>
@@ -105,22 +125,21 @@ export function BoxPage({ server, center, box }: Props) {
           reload={load}
         />
       </Tray>
-      {!!details?.orders.length && (
+      {showsOrders && (
         <Tray>
           <OrdersCard orders={details.orders} now={now} />
         </Tray>
       )}
-      {!!details?.logs.length && (
+      {showsLogs && (
         <Tray>
           <BoxLogsCard box={name} logs={details.logs} />
         </Tray>
       )}
       <Tray>
-        {/* Not for a box that does not send them, or it would look as if there was no traffic. */}
-        {details && (details.days.length > 0 || (second_factor && report?.detailed)) && (
+        {showsDays && (
           <Days name={name} now={now} known={details.days} />
         )}
-        <Card title={`What is stored about ${name}`} icon="activity">
+        <Card title={`What is stored about ${name}`} {...CARDS.stored}>
           <Stored />
           {!!details?.looks.length && (
             <div>

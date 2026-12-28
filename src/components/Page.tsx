@@ -4,6 +4,7 @@ import { duration } from "../format";
 import type { Server } from "../useServer";
 import { useTitle } from "../useTitle";
 import { Button, ButtonLink } from "./Button";
+import { CardTabs, type CardPlace } from "./CardTabs";
 import { Header } from "./Header";
 import { Icon, type IconName } from "./Icon";
 
@@ -24,6 +25,9 @@ interface Props {
   page: string;
   /** How things are, in a few words, and more about that. */
   lead?: { title: string; about: string };
+  /** On a phone, tabs for these cards take the place of those for the pages, which are in the
+      header then. */
+  cards?: CardPlace[];
   /** A short message at the bottom, or "". */
   toast?: string;
   children: ReactNode;
@@ -31,7 +35,7 @@ interface Props {
 
 /** What all pages after the login share: the header with the way to the other pages, and
     what is wrong, if anything is. On a phone the way is a row of tabs at the bottom. */
-export function Page({ server, title, page, lead, toast = "", children }: Props) {
+export function Page({ server, title, page, lead, cards, toast = "", children }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { state, problem } = server;
@@ -58,14 +62,15 @@ export function Page({ server, title, page, lead, toast = "", children }: Props)
     <div className="flex min-h-dvh flex-col">
       <Header
         running={!problem}
+        tall={!!cards}
         more={state && !problem ? `for ${duration(state.now - state.started)}` : ""}
       >
-        <div className="flex flex-none gap-1">
+        <div className={`flex flex-none gap-1 ${cards ? "phone:justify-between" : ""}`}>
           <nav className="flex gap-1" aria-label="Pages">
             {[...PAGES, SITE_MAP].map(({ hash, title, icon }) => (
               <ButtonLink
                 key={hash}
-                className={`${square} aria-[current]:bg-surface-2 ${hash === SITE_MAP.hash ? "" : "phone:hidden"}`}
+                className={`${square} aria-[current]:bg-surface-2 ${cards || hash === SITE_MAP.hash ? "" : "phone:hidden"}`}
                 href={`#${hash}`}
                 aria-current={hash === page ? "page" : undefined}
               >
@@ -107,22 +112,29 @@ export function Page({ server, title, page, lead, toast = "", children }: Props)
       >
         {toast}
       </p>
-      <nav
-        className="sticky bottom-0 hidden auto-cols-fr grid-flow-col border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
-        aria-label="Tabs"
-      >
-        {PAGES.map(({ hash, title, icon }) => (
-          <a
-            key={hash}
-            className="group grid min-h-16 place-content-center justify-items-center gap-0.5 border-t-3 border-transparent text-[0.8125rem] text-text-muted -outline-offset-4 aria-[current]:border-accent aria-[current]:font-semibold aria-[current]:text-text"
-            href={`#${hash}`}
-            aria-current={hash === page ? "page" : undefined}
-          >
-            <Icon name={icon} className="size-6 group-aria-[current]:text-accent" />
-            {title}
-          </a>
-        ))}
-      </nav>
+      {cards ? <CardTabs cards={cards} /> : <PageTabs page={page} />}
     </div>
+  );
+}
+
+/** On a phone, the way to the other pages. */
+function PageTabs({ page }: { page: string }) {
+  return (
+    <nav
+      className="sticky bottom-0 hidden auto-cols-fr grid-flow-col border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
+      aria-label="Tabs"
+    >
+      {PAGES.map(({ hash, title, icon }) => (
+        <a
+          key={hash}
+          className="group grid min-h-16 place-content-center justify-items-center gap-0.5 border-t-3 border-transparent text-[0.8125rem] text-text-muted -outline-offset-4 aria-[current]:border-accent aria-[current]:font-semibold aria-[current]:text-text"
+          href={`#${hash}`}
+          aria-current={hash === page ? "page" : undefined}
+        >
+          <Icon name={icon} className="size-6 group-aria-[current]:text-accent" />
+          {title}
+        </a>
+      ))}
+    </nav>
   );
 }
