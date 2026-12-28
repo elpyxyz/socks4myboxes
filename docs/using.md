@@ -22,10 +22,13 @@
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
 | **Site map** | every page, and which calls it makes | |
 
-The menu is the same as in a box's own web UI. On a phone, **Connections** leads to the logs.
-Open a box on the overview to get to its page. Its settings are not here but in its own web UI.
-Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
-This dashboard is red and a box's web UI is purple, so that you always see where you are.
+- **The menu** is the same as in a box's own web UI. Open a box on the overview to get to its page.
+- **On a phone,** the menu is at the bottom, and **Connections** leads to the logs. On the page of a box,
+  the icons at the bottom lead to its cards, and the menu is above the page.
+- **Connections, Users and Visited sites** stay empty until your second factor is on.
+- **Buttons that change a box** only show up if [the box allows it](#change-things-on-a-box).
+- **The settings of a box** are not here but in its own web UI. That one is purple and this dashboard
+  is red, so that you always see where you are.
 
 ## Change things on a box
 
@@ -34,8 +37,8 @@ for you:
 
 1. Turn on the second factor in **Settings**, if you have not yet.
 2. In the box's own web UI, open **Settings**, and under **Control center** set **What it may do**
-   to **Make changes**. If that is not there, update the box first: run `git pull` and
-   `./deploy/run.sh` in the folder of the proxy.
+   to **Make changes**. If that is not there, update the box first: run `./deploy/update.sh` in
+   the folder of the proxy.
 
 Without the web UI, set `CONTROL_CENTER_ORDERS=allow` in the box's `.env` and run
 `./deploy/run.sh` there.
@@ -60,8 +63,8 @@ sites have **Disconnect**. Those four are all that a box takes. Its settings sta
 
 ## Run commands on a box
 
-**Commands** on a box's page is a console that runs anything as root on its machine: updates, restarts, a look at a
-file. This is off until you switch it on **on the box**. Allowing changes, as above, does not switch
+**Commands** on a box's page is a console that runs anything as root on its machine: updates,
+restarts, a look at a file. This is off until you switch it on **on the box**. Allowing changes, as above, does not switch
 it on, and neither does an update.
 
 ```mermaid
@@ -81,8 +84,9 @@ sequenceDiagram
 1. Turn on the second factor in **Settings**, if you have not yet.
 2. Update the box. It has to use [WireGuard](connectivity.md#a-box-moves-to-wireguard), and needs
    Docker and systemd.
-3. Copy the command from **What you can do from here** on the box's page, and run it on the box. It names the box and
-   this control center, so that the box takes commands from no other.
+3. Copy the command from **What you can do from here** on the box's page, and run it on the box, in the
+   folder of the proxy. It names the box and this control center, so that the box takes commands from
+   no other.
 
 The page notices within a minute or so. `sudo ./deploy/machine-control.sh off` on the box switches it
 off again, and so does a new join code.
@@ -132,8 +136,8 @@ The page of a box and the overview show the operating system of its machine, the
 long the machine has been running, next to how long the proxy has. A box says so itself in each
 report, also if it sends only totals.
 
-- **Boxes on an older version** do not send it. Their page says so. [Update](server.md#update) the
-  control center and the boxes in any order.
+- **Boxes before v0.4.0-alpha** do not send it. Their page says so, until you
+  [update](server.md#update) them.
 - **"Not known"** is what the box could not find out.
 - The logo is that of the system, or of the one it is based on. A penguin is another Linux, and a
   plain computer means that the box does not know its system.
@@ -148,12 +152,11 @@ your second factor is on, and otherwise throws them away on arrival.
   goes for the copies that an [update](server.md#go-back) keeps, too.
 - What you changed from here is kept for a year, and [commands](#run-commands-on-a-box) with their
   output for 30 days.
-- **Latest logs received from** a box, on its page, are up to 20 entries of the box's own log. Each report
-  replaces them. **User** is whom an entry is about, if anybody. Boxes
-  on an older version do not say. An entry without a message has a dark red background. They can name users and sites, so they are stored and shown only while your second
-  factor is on, and deleted after 30 days. Looking at them is not noted, unlike looking at visited
-  sites. Boxes need [the version that sends them](https://github.com/elpyxyz/socks4mybox/pull/60),
-  and those that send only totals send none.
+- **Latest logs received from** a box, on its page, are up to 20 entries of the box's own log. Each
+  report replaces them. **User** is whom an entry is about, if anybody. An entry without a message has
+  a dark red background. They can name users and sites, so they are stored and shown only while your
+  second factor is on, and deleted after 30 days. Looking at them is not noted, unlike looking at
+  visited sites. Boxes that send only totals send none.
 - You can delete what is stored about one user, one box or all boxes at any time. The box keeps its
   own records. What it reports after that is stored again, but not the older daily totals. Deleting
   one user also deletes the box's latest logs, which come back with its next report.

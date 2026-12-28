@@ -151,7 +151,7 @@ To get rid of them:
 1. Run `docker compose stop gate`. The proxies go on working.
 2. Wait 2 days. Until then they could pose as the control center and read reports, if they sit
    between a box and your server. If you cannot wait, make a new key as below.
-3. Update to a version without the flaw that let them in: `./deploy/install.sh`. That also starts
+3. Update to a version without the flaw that let them in: `./deploy/update.sh`. That also starts
    the gate again.
 4. If a box cannot get in any more, choose **New join code** and let it join again. Do that for every box
    if the gate was from before boxes proved who they are (December 2026). It ends all certificates
@@ -225,8 +225,8 @@ However a box joined, WireGuard becomes its only way as soon as that works:
 
 Until step 3 nothing changes. So a box that cannot do this stays on the way it joined: an older
 version, one without Docker, as setting up WireGuard takes root, or one behind a firewall that drops
-UDP. Boxes that you added with
-WireGuard have no other way either, from their first report on.
+UDP. Boxes that you added
+with WireGuard have no other way either, from their first report on.
 
 **What has to be open:** UDP 51820, as for any WireGuard box, and `CONTROL_CENTER_HOST` has to be
 set. Once all your boxes show **WireGuard**, you can close the other ports until you add the next box
@@ -450,7 +450,7 @@ docker compose logs proxy | grep "control center"
 | `WireGuard does not work, so not using it yet: …` | the box reports the way it joined, but could not move. It tries again every hour | open UDP 51820, set `CONTROL_CENTER_HOST`, and [update the control center](server.md#update). To try at once, run `docker compose restart proxy` on the box |
 | `it hung up, …`, after the box moved | the tunnel is down, or the certificate is not accepted | `docker compose logs tunnel` on the box says if the control center does not answer. Then check UDP 51820, or [choose **New join code**](#a-box-moves-to-wireguard) |
 | `refused /v1/join with status 403` | the code is wrong, used or older than 15 minutes | **New join code** |
-| `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/install.sh` |
+| `that is not a join code` | part of it is missing, or the box is too old for it | copy it again, or update the box with `./deploy/update.sh` |
 | `refused /v1/renew with status 400` | one of the two is too old | update the control center first, then the box. [Do not wait too long](server.md#update) |
 | `this join code is from an older control center` | the box is newer than the control center | update the control center, then **New join code** |
 | `this is not the control center the join code is from` | the code is from another control center, or somebody is in between | check the address, then **New join code** |

@@ -75,11 +75,20 @@ connect again by themselves.
 | getting or building the new version, or copying the database | the old one keeps running, without a restart |
 | the start of the new version | the old one is built and started again |
 
-Either way it ends with a status other than 0 if it fails. To get a release instead of the newest version,
-name it: `./deploy/update.sh v0.2.0`. `install.sh` updates too, but cannot go back.
+Either way it ends with a status other than 0 if it fails. If you changed a file that the update changes
+too, put your changes aside with `git stash` and run it again.
 
-**If `update.sh` itself fails** in a version from before December 29, 2026, for example with "the images
-that are running are gone", get the new script first: `git pull && ./deploy/update.sh`.
+To get a release instead of the newest version, name it: `./deploy/update.sh v0.5.0-alpha`. It cannot be
+older than what is installed. `install.sh` updates too, but cannot go back.
+
+**In v0.3.0-alpha and before, `update.sh` itself can fail,** for example with "the images that are running
+are gone". Then get the new script first:
+
+```sh
+git fetch origin
+git checkout main
+git pull && ./deploy/update.sh
+```
 
 **Update the control center first, and the boxes after it, within a few days.** On a box, run
 `./deploy/update.sh` in the folder of the proxy.
@@ -87,8 +96,8 @@ that are running are gone", get the new script first: `git pull && ./deploy/upda
 ### Update by itself
 
 Every night after 3:00, this server looks for a new release, an hour before the boxes do.
-`install.sh` switches this on for new installations. For one from before December 28, 2026, and to
-switch it off:
+`install.sh` switches this on for new installations, from v0.2.0-alpha on. To switch it on for an older
+one, or off:
 
 ```sh
 sudo ./deploy/auto-update.sh on
@@ -99,13 +108,14 @@ It needs `git`, `curl`, systemd and a git checkout from GitHub without commits o
 something is missing, `install.sh` works all the same and its last lines say what to do. To never
 have it, install with `./deploy/install.sh --without-auto-update`.
 
-A folder that is at a release, as after `git checkout v0.3.0`, gets newer releases too: it follows
-`main` again from then on. To stay at that version, switch automatic updates off.
+A folder that is at a release, as after `git checkout v0.5.0-alpha`, gets newer releases too: it follows
+`main` again from then on. One that is at v0.4.0-alpha or before needs `./deploy/update.sh` once by hand
+for that. To stay at a version, switch automatic updates off.
 
 ```mermaid
 flowchart TD
     M["Merge into main"] --> T["GitHub runs all tests"]
-    T --> R["You publish a release, such as v0.2.0"]
+    T --> R["A new release is published"]
     R -.->|"the server asks, every night"| N{"New here, and<br>all tests passed?"}
     N -->|no| K["Nothing changes"]
     N -->|yes| U["update.sh builds it, copies<br>the database, and starts it"]
@@ -114,8 +124,8 @@ flowchart TD
     S -->|no| B["The old version comes back,<br>and this release is not tried again"]
 ```
 
-If something goes wrong, [**Logs**](using.md#logs) on the dashboard has **Update failed**, and
-`journalctl -u socks4myboxes-update` says why.
+If something goes wrong, [**Logs**](using.md#logs) on the dashboard has **Update failed**. Nobody gets a
+message about it.
 
 - **Only releases count:** tags such as `v0.2.0` or `v0.2.0-alpha`, on the main branch. What is merged
   but not released waits.
@@ -123,7 +133,7 @@ If something goes wrong, [**Logs**](using.md#logs) on the dashboard has **Update
 - **Nothing connects to this server,** and GitHub has no key to it.
   [Security](security.md#automatic-updates) says whom you trust instead.
 - **To look now:** `./deploy/auto-update.sh now`. Without systemd, run that from cron.
-- **To see what it did:** `journalctl -u socks4myboxes-update`. Nobody is told if an update failed.
+- **To see what it did,** or why it failed: `journalctl -u socks4myboxes-update`.
 
 ### Go back
 
