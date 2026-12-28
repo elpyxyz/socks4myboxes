@@ -157,6 +157,7 @@ forget_update() {
 
 # Start everything, and note which version that is. If the last update led to another one,
 # there is nothing left that rollback.sh could undo.
+# shellcheck disable=SC2120 # restart.sh passes options
 start_version() {
     start_all "$@" || return
     command -v git >/dev/null && started=$(commit_at HEAD 2>/dev/null) || return 0
