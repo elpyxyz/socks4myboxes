@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Box, Report } from "../api";
 import { Card } from "../components/Card";
 import { ToCopy } from "../components/ToCopy";
+import { CARDS } from "./cards";
 
 interface Props {
   box: Box;
@@ -18,7 +19,7 @@ export function PermissionsCard({ box, report, secondFactor, authority }: Props)
   return (
     <Card
       title="What you can do from here"
-      icon="settings"
+      {...CARDS.permissions}
       about="The box decides this, not the control center. You can only change it on the box itself."
     >
       <ul>

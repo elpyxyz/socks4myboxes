@@ -826,6 +826,26 @@ test("the console runs a command on Enter, and is the second card", async () => 
   expect(document.activeElement).toBe(screen.getByRole("group", { name: "Console" }));
 });
 
+test("on a phone, a box has a tab for each card that it shows", async () => {
+  location.hash = "#box-1";
+  center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };
+  render(<App />);
+  await screen.findByRole("region", { name: "Commands" });
+  const tabs = within(screen.getByRole("navigation", { name: "Cards" })).getAllByRole("button");
+  const icons = (within: Element) => within.querySelector("use")!.getAttribute("href");
+  // One for each, in the same order and with the same icon.
+  const cards = screen.getAllByRole("region");
+  expect(tabs.map(icons)).toEqual(cards.map(icons));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  fireEvent.click(screen.getByRole("button", { name: "Commands" }));
+  expect(scrolled.mock.contexts).toEqual([screen.getByRole("region", { name: "Commands" })]);
+  scrolled.mockRestore();
+  // The other pages have the tabs for the pages.
+  expect(screen.queryByRole("navigation", { name: "Tabs" })).toBeNull();
+  location.hash = "#logs";
+  await screen.findByRole("navigation", { name: "Tabs" });
+});
+
 test("commands say how they ended", async () => {
   location.hash = "#box-1";
   center = { ...center, second_factor: true, boxes: [reporting({ allows_commands: true })] };

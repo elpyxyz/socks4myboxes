@@ -11,6 +11,8 @@ export function Tray({ children }: { children: ReactNode }) {
 }
 
 interface Props {
+  /** For a tab that leads here. */
+  id?: string;
   title: string;
   icon?: IconName;
   /** A sentence under the title that says what this is. */
@@ -20,10 +22,11 @@ interface Props {
   children: ReactNode;
 }
 
-export function Card({ title, icon, about, action, children }: Props) {
+export function Card({ id, title, icon, about, action, children }: Props) {
   return (
     <section
-      className="flex min-w-0 flex-1 flex-col gap-4 rounded-new-panel bg-surface-1 p-6 phone:rounded-none phone:bg-transparent phone:p-0"
+      id={id}
+      className="flex scroll-mt-5 min-w-0 flex-1 flex-col gap-4 rounded-new-panel bg-surface-1 p-6 phone:rounded-none phone:bg-transparent phone:p-0"
       aria-label={title}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

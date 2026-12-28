@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { giveOrder, type Box, type BoxUser, type Center, type Details } from "../api";
+import { CARDS } from "../boxes/cards";
 import { DeleteDialog } from "../boxes/DeleteDetails";
 import { Button, ButtonLink } from "../components/Button";
 import { Card } from "../components/Card";
@@ -55,7 +56,7 @@ export function UsersCard({ center, box, details, problem, say, reload }: Props)
   return (
     <Card
       title="Users"
-      icon="users"
+      {...CARDS.users}
       about={`Everybody who can log in to the proxy on ${name}, and how much they used it.`}
       action={
         mayChange && (

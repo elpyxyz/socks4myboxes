@@ -13,6 +13,7 @@ export type IconName =
   | "lock"
   | "logs"
   | "settings"
+  | "stored"
   | "total"
   | "users"
   | "warning";

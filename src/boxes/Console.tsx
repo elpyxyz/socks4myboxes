@@ -21,7 +21,7 @@ export function Console({ name, commands, ref, children }: Props) {
   return (
     <div
       ref={ref}
-      className="flex min-h-44 flex-col overflow-hidden rounded-new-control border border-border bg-bg font-mono text-new-small"
+      className="flex min-h-44 flex-col phone:min-h-0 overflow-hidden rounded-new-control border border-border bg-bg font-mono text-new-small"
       role="group"
       aria-label="Console"
       tabIndex={-1}

@@ -4,6 +4,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { valueOf } from "../components/Dialog";
 import { CODE, PLAIN } from "../components/TextField";
+import { CARDS } from "./cards";
 import { CommandHistory } from "./CommandHistory";
 import { isActive } from "./commands";
 import { Console, Prompt } from "./Console";
@@ -23,7 +24,7 @@ export function CommandsCard({ box, details, now, reload }: Props) {
   return (
     <Card
       title="Commands"
-      icon="command"
+      {...CARDS.commands}
       about={`What you type here runs as root on the machine of ${box.name}. Nothing asks whether you are sure.`}
     >
       {mayRunCommands(box, true) ? (

@@ -1,6 +1,7 @@
 import type { Box, BoxConnection } from "../api";
 import { Card } from "../components/Card";
 import { clock } from "../format";
+import { CARDS } from "./cards";
 import { PORT, WAYS } from "./ways";
 
 interface Props {
@@ -37,7 +38,7 @@ export function ConnectionCard({ box: { name, way, seen }, connection, now }: Pr
   return (
     <Card
       title={`How ${name} connects`}
-      icon="lock"
+      {...CARDS.connection}
       about={`Through ${WAYS[way].through}. The box always opens the connection, and both sides prove who they are with a certificate.`}
     >
       <dl>

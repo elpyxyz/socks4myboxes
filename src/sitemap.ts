@@ -51,6 +51,7 @@ export const SITE: SitePage[] = [
       "What is stored about the box for how long, and when you last looked at whose visited sites",
       "Dialogs to delete the history of one user or of the whole box",
       "How the box reaches the control center: the way, the address, the key and the certificate",
+      "On a phone: the icons of the cards at the bottom, which lead to each",
     ],
     calls: [
       "GET /api/state",
