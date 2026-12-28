@@ -53,15 +53,15 @@ test("another page has a title of its own, and gets the keyboard", async () => {
   haveBoxes(reporting());
   render(<App />);
   await screen.findByText("Your boxes");
-  expect(document.title).toBe("Overview, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Overview, SOCKS4MyBOXES"));
   expect(document.activeElement).toBe(document.body);
   location.hash = "#box-1/alice";
   await screen.findByText("Sites visited by alice");
-  expect(document.title).toBe("Sites visited by alice, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Sites visited by alice, SOCKS4MyBOXES"));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByLabelText("Password");
-  expect(document.title).toBe("Log in, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Log in, SOCKS4MyBOXES"));
 });
 
 test("the pages for all boxes say what is missing", async () => {
