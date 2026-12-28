@@ -25,14 +25,14 @@ export function CardTabs({ cards }: { cards: CardPlace[] }) {
 
   return (
     <nav
-      className="sticky bottom-0 hidden auto-cols-fr grid-flow-col border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
+      className="fixed inset-x-0 bottom-0 z-1 hidden auto-cols-fr grid-flow-col border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] phone:grid"
       aria-label="Cards"
     >
       {cards.map(({ id, icon, tab }) => (
         <button
           key={id}
           type="button"
-          className="group grid min-h-14 cursor-pointer place-items-center border-t-3 border-transparent text-text-muted -outline-offset-4 aria-[current]:border-accent aria-[current]:text-accent"
+          className="group grid min-h-(--tabs) cursor-pointer place-items-center border-t-3 border-transparent text-text-muted -outline-offset-4 aria-[current]:border-accent aria-[current]:text-accent"
           aria-label={tab}
           aria-current={id === current || undefined}
           onClick={() => document.getElementById(id)?.scrollIntoView()}

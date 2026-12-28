@@ -149,7 +149,7 @@ country, the law may require it.
 
 ## Logs
 
-**Logs** at the top shows what the control center noticed, latest first. A text that does not fit
+**Logs** in the menu shows what the control center noticed, latest first. A text that does not fit
 on its line is cut, and **Expand** next to it shows all of it.
 
 | Severity | Events |

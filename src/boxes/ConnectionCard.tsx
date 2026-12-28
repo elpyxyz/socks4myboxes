@@ -43,11 +43,8 @@ export function ConnectionCard({ box: { name, way, seen }, connection, now }: Pr
     >
       <dl>
         {rows.map(([value, meaning]) => (
-          <div
-            key={meaning}
-            className="flex gap-x-8 gap-y-1 border-t border-border py-3 last:pb-0 mobile:flex-col"
-          >
-            <dt className="w-72 max-w-full flex-none text-new-body-bold wrap-anywhere">{value}</dt>
+          <div key={meaning} className="border-t border-border py-3 last:pb-0">
+            <dt className="text-new-body-bold wrap-anywhere">{value}</dt>
             <dd className="text-text-muted">{meaning}</dd>
           </div>
         ))}

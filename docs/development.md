@@ -92,6 +92,8 @@ Where things are:
 | `src/users/` | a user of a box, and the dialogs that change one |
 | `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
+| `src/components/Page.tsx`, `Menu.tsx`, `PageHead.tsx` | what is around every page: the menu, and the sentence at the top |
+| `src/components/Card.tsx` | the cards, and how they lie beside each other, as in the web UI of a box |
 | `src/components/Boundary.tsx` | what you see if the page cannot show an answer, instead of nothing |
 | `src/components/Problem.tsx` | why something did not load, with Try again |
 | `src/components/Table.tsx`, `src/table.css` | the table, from the web UI of a box |

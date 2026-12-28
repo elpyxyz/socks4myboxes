@@ -1,8 +1,9 @@
 import { useCallback, useState } from "react";
 import { getVisits, giveOrder, messageOf, type Box, type Center, type Connection } from "../api";
 import { Button, ButtonLink } from "../components/Button";
-import { Card, Tray } from "../components/Card";
+import { Sheet, Tray } from "../components/Card";
 import { Line } from "../components/Line";
+import { Monogram } from "../components/Monogram";
 import { Page } from "../components/Page";
 import { Pager } from "../components/Pager";
 import { Problem } from "../components/Problem";
@@ -53,14 +54,20 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
   const connections = isFirst ? (answer?.connections ?? []) : [];
   const title = `Sites visited by ${nameOf(user)}`;
   return (
-    <Page server={server} title={title} page="" toast={toast}>
+    <Page
+      server={server}
+      title={title}
+      page=""
+      head={{
+        title,
+        about: `What they connected to through ${name} in the last 30 days, latest first. This is private to them, so the page of ${name} shows when you last looked.`,
+        mark: <Monogram name={user} className="size-16 rounded-new-panel text-new-heading" />,
+        actions: <ButtonLink href={placeOf(id)}>Back to {name}</ButtonLink>,
+      }}
+      toast={toast}
+    >
       <Tray>
-        <Card
-          title={title}
-          icon="activity"
-          action={<ButtonLink href={placeOf(id)}>Back to {name}</ButtonLink>}
-          about={`What they connected to through ${name} in the last 30 days, latest first. This is private to them, so the page of ${name} shows when you last looked.`}
-        >
+        <Sheet name="Visited sites">
           <p className="text-bad empty:hidden" role="alert">
             {refusal}
           </p>
@@ -104,7 +111,7 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
             })}
           </ul>
           <Pager {...pager} />
-        </Card>
+        </Sheet>
       </Tray>
     </Page>
   );
