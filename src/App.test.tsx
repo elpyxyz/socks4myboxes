@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Box, Center, Command, Details, LogEntry } from "./api";
@@ -6,6 +7,7 @@ import { Boundary } from "./components/Boundary";
 import { summaryOf } from "./boxes/status";
 import { ago } from "./format";
 import { monogram } from "./components/Monogram";
+import { LOGOS, logoOf } from "./components/SystemIcon";
 
 // Stands in for center/api.py.
 const NOW = Date.UTC(2026, 11, 25, 12) / 1000;
@@ -286,6 +288,66 @@ test("the control center lists its boxes, and what is with each", async () => {
   ]);
   screen.getByRole("button", { name: "New join code for quiet" });
   expect(screen.queryByRole("button", { name: "New join code for well" })).toBeNull();
+});
+
+const SYSTEM = {
+  os: "Debian GNU/Linux 13 (trixie)",
+  os_id: "debian",
+  os_like: "",
+  arch: "x86_64",
+  booted: NOW - 12 * 86400,
+};
+const showBox = (path: string, changed: Partial<Box["report"] & object>, seen = NOW - 5) => {
+  const report = { ...REPORT, ...changed };
+  center = { ...center, boxes: [{ ...HOME, joined: true, seen, report }] };
+  location.hash = path;
+  render(<App />);
+};
+const logo = () => document.querySelector('use[href^="/systems.svg"]')?.getAttribute("href");
+
+test("a box shows the system of its machine and how long that has been running", async () => {
+  showBox("", { system: SYSTEM });
+  const fact = async (name: string) => (await screen.findByText(name)).nextElementSibling!;
+  expect((await fact("System")).textContent).toBe("Debian GNU/Linux 13 (trixie)");
+  expect((await fact("Architecture")).textContent).toBe("x86_64");
+  expect((await fact("Machine running for")).textContent).toBe("12 days");
+  expect((await fact("Proxy running for")).textContent).toBe("2 h 30 min");
+  expect(logo()).toBe("/systems.svg#debian");
+});
+
+test("a box says what it does not know about its machine", async () => {
+  showBox("#box-1", { system: { ...SYSTEM, os: null, os_id: null, os_like: null } });
+  const about = await screen.findByText("is the system of its machine");
+  expect(about.previousElementSibling!.textContent).toBe("Not known");
+  expect(logo()).toBe("/systems.svg#unknown");
+  expect(screen.queryByText(/does not say what machine/)).toBeNull();
+});
+
+test("an older box is to be updated to show its machine", async () => {
+  showBox("#box-1", {});
+  await screen.findByText(/^home does not say what machine it runs on/);
+  expect(logo()).toBeUndefined();
+});
+
+test("the time that a silent box has been running does not go on", async () => {
+  showBox("#box-1", { system: SYSTEM }, NOW - 2 * 86400);
+  const about = await screen.findByText("since the machine itself started");
+  expect(about.previousElementSibling!.textContent).toBe("10 days");
+});
+
+test("every system has a logo that is there", () => {
+  const drawings = readFileSync("public/systems.svg", "utf8");
+  for (const [id, like, logo] of [
+    ["ubuntu", "debian", "ubuntu"],
+    ["raspbian", "debian", "raspberrypi"],
+    ["pop", "ubuntu debian", "ubuntu"],
+    ["ol", "fedora", "fedora"],
+    ["constructor", null, "linux"],
+    [null, null, "unknown"],
+  ] as const)
+    expect(logoOf(id, like)).toBe(logo);
+  for (const logo of [...LOGOS.values(), "linux", "unknown"])
+    expect(drawings).toContain(`<symbol id="${logo}"`);
 });
 
 test("the overview says in one sentence how all boxes are", () => {

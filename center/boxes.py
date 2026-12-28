@@ -6,7 +6,7 @@ import hmac
 import secrets
 
 from .commands import allows_commands
-from .details import has_details
+from .details import check_count, clean, has_details
 from .orders import allows_orders
 
 LONGEST_NAME = 40
@@ -179,4 +179,30 @@ def check_report(data: dict) -> dict:
         if not right:
             raise ValueError(f"“{name}” is missing or wrong.")
         report[name] = value
-    return report
+    return report | {"system": _check_system(data.get("system"))}
+
+
+# What a box can say about the machine it runs on. As ``System`` in src/api.ts. The
+# ``machine`` in a report is something else: whether it runs commands from here.
+_SYSTEM = {
+    "os": clean,  # such as "Debian GNU/Linux 13 (trixie)"
+    "os_id": clean,  # such as "debian"
+    "os_like": clean,  # what it is based on, for systems that few know
+    "arch": clean,
+    "booted": check_count,
+}
+
+
+def _check_system(said: object) -> dict | None:
+    """What is right in it, or None if nothing is.
+
+    Older boxes do not send it, and it is only shown. So what is wrong is left out, and
+    the rest of the report still counts.
+    """
+    system = {}
+    for name, check in _SYSTEM.items():
+        try:
+            system[name] = check(said[name]) or None
+        except (ValueError, TypeError, KeyError):
+            system[name] = None
+    return system if any(system.values()) else None

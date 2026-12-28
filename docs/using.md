@@ -4,6 +4,7 @@
 - [Change things on a box](#change-things-on-a-box)
 - [Run commands on a box](#run-commands-on-a-box)
 - [Open it through WireGuard](#open-it-through-wireguard)
+- [The machine of a box](#the-machine-of-a-box)
 - [Who visited what](#who-visited-what)
 - [Logs](#logs)
 
@@ -11,8 +12,8 @@
 
 | Page | What you see | What you can do |
 | --- | --- | --- |
-| **Overview** | which boxes need you and why, and for each box how long it has been running, its connections, users and traffic | add a box, get a new join code, remove a box |
-| **One box** | what it lets you do, a console for commands, its users, what you changed, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
+| **Overview** | which boxes need you and why, and for each box how long it has been running, its connections, users and traffic, and [its machine](#the-machine-of-a-box) | add a box, get a new join code, remove a box |
+| **One box** | how it and [its machine](#the-machine-of-a-box) are doing, what it lets you do, a console for commands, its users, what you changed, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
@@ -120,6 +121,18 @@ where you need it.
 `python -m center devices` lists your devices, and `python -m center device remove laptop` keeps
 one out from then on. In this network, your devices reach only the dashboard.
 [Who can reach what](connectivity.md#the-network-at-a-glance) is in the guide.
+
+## The machine of a box
+
+The page of a box and the overview show the operating system of its machine, the architecture, and how
+long the machine has been running, next to how long the proxy has. A box says so itself in each
+report, also if it sends only totals.
+
+- **Boxes on an older version** do not send it. Their page says so. [Update](server.md#update) the
+  control center and the boxes in any order.
+- **"Not known"** is what the box could not find out.
+- The logo is that of the system, or of the one it is based on. A penguin is another Linux, and a
+  plain computer means that the box does not know its system.
 
 ## Who visited what
 

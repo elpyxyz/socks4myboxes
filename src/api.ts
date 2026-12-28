@@ -87,6 +87,21 @@ export interface Report {
   allows_orders?: boolean;
   /** Whether it runs commands from here as root. Missing in the same way. */
   allows_commands?: boolean;
+  /** Null or missing if the box is too old to say. */
+  system?: System | null;
+}
+/** The machine that a box runs on. What the box could not find out is null. */
+export interface System {
+  /** Such as "Debian GNU/Linux 13 (trixie)". */
+  os: string | null;
+  /** The short name of the system, such as "debian". */
+  os_id: string | null;
+  /** The short names of those it is based on, with spaces between them. */
+  os_like: string | null;
+  /** Of its processor, such as "x86_64". */
+  arch: string | null;
+  /** When the machine itself started. */
+  booted: number | null;
 }
 
 /** The users of a box, without the sites they visit. */

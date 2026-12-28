@@ -22,7 +22,7 @@ export const SITE: SitePage[] = [
     hash: "",
     about: "How your boxes are doing, and which of them need you.",
     holds: [
-      "Each box: how it is doing and what that means, with its connections, users and traffic",
+      "Each box: how it is doing and what that means, with its connections, users, traffic and the system of its machine",
       "What to check on a box that has stopped reporting, and how long a join code still works",
       "What the words box, report, user and connection mean",
       "Without any boxes: how to add the first one, and the ways it can connect",
@@ -41,6 +41,7 @@ export const SITE: SitePage[] = [
       "Its users, its traffic and what it lets you do. Open a box on the overview to get here.",
     holds: [
       "How the box is doing, and what to check if it has stopped reporting",
+      "The system and the architecture of its machine, and how long the machine and the proxy have been running",
       "What the box lets you do from here, and how to change that",
       "A console for commands that the box runs as root, if that is allowed on the box, and the ones that it ran before",
       "Each user, their open connections and their traffic",

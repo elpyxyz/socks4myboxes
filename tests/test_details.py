@@ -139,6 +139,24 @@ class CheckTest(unittest.TestCase):
         self.assertIsNone(check_details({"users": 3}))
         self.assertFalse(check_report(report(report="totals"))["detailed"])
 
+    def test_the_system_of_a_box(self):
+        def system(said):
+            return check_report(report(report="totals", system=said))["system"]
+
+        said = {
+            "os": "Debian GNU/Linux 13 (trixie)", "os_id": "debian", "os_like": None,
+            "arch": "x86_64", "booted": int(NOW) - 5000,
+        }  # fmt: skip
+        self.assertEqual(system(said | {"other": 1}), said)
+        # What is wrong is left out, but never the report with it.
+        odd = {"os": "a\u202eb" + "x" * 1000, "os_id": 5, "arch": [], "booted": True}
+        kept = system(odd)
+        self.assertEqual(kept.pop("os"), "a\ufffdb" + "x" * 95)
+        self.assertEqual(set(kept.values()), {None})
+        for nothing in (None, "x", 5, [], {}, {"booted": -1}, {"os": ""}):
+            self.assertIsNone(system(nothing), nothing)
+        self.assertIsNone(check_report(report())["system"])  # an older box
+
 
 class DetailsCase(CenterCase):
     async def asyncSetUp(self):

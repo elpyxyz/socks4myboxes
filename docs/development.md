@@ -89,6 +89,7 @@ Where things are:
 | `src/boxes/` | the list of boxes, the cards on the page of one, and the dialogs |
 | `src/boxes/status.ts` | says in words how a box is doing, and all of them together |
 | `src/boxes/cards.ts` | the icon of each of those cards, which on a phone is also its tab at the bottom |
+| `src/components/SystemIcon.tsx`, `public/systems.svg` | the logos of operating systems, from [simple-icons](https://simpleicons.org), and which one belongs to a box |
 | `src/users/` | a user of a box, and the dialogs that change one |
 | `src/settings/` | the control center's own settings: its password and the second factor |
 | `src/components/` | parts that pages share, such as the button |
