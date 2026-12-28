@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import type { Command } from "../../types";
+import { ErrorLine } from "../../components/text/ErrorLine";
 import { isActive, outcome, useOutput } from "./commands";
 
 interface Props {
@@ -74,11 +75,7 @@ function Printed({ name, command }: { name: string; command: Command }) {
       {output !== undefined && (
         <pre className="font-mono whitespace-pre-wrap wrap-anywhere">{output}</pre>
       )}
-      {problem && (
-        <p className="text-bad" role="alert">
-          {problem}
-        </p>
-      )}
+      <ErrorLine text={problem} />
       <p className={`wrap-anywhere ${color || "text-text-muted"}`}>{more}</p>
     </li>
   );

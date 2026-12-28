@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Box, BoxUser, Center, Details } from "../types";
 import { CARDS } from "../boxes/cards/cards";
 import { DeleteDialog } from "../boxes/DeleteDetails";
+import { mayChangeUsers } from "../boxes/status";
 import { Button, ButtonLink } from "../components/form/Button";
 import { Card } from "../components/page/Card";
 import { Icon } from "../components/icons/Icon";
@@ -38,7 +39,7 @@ export function UsersCard({ id: place, title, center, box, details, problem, say
   const { id, name, report } = box;
   const { second_factor } = center;
 
-  const mayChange = second_factor && !!report?.allows_orders;
+  const mayChange = mayChangeUsers(box, second_factor);
   const dialog = {
     box: id,
     onDone: async (text: string) => {

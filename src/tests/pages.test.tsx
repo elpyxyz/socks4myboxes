@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { expect, test, vi } from "vitest";
 import { App } from "../App";
 import { Boundary } from "../components/page/Boundary";
-import { fake } from "./fakeCenter";
+import { fake, haveBoxes } from "./fakeCenter";
 import { entry, reporting } from "./samples";
 
 test("the site map lists every page", async () => {
@@ -23,7 +23,7 @@ test("the site map lists every page", async () => {
 });
 
 test("the menu is on every page, and marks where you are", async () => {
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   const current = () =>
     screen
@@ -50,18 +50,18 @@ test("the menu is on every page, and marks where you are", async () => {
 });
 
 test("another page has a title of its own, and gets the keyboard", async () => {
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   await screen.findByText("Your boxes");
-  expect(document.title).toBe("Overview, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Overview, SOCKS4MyBOXES"));
   expect(document.activeElement).toBe(document.body);
   location.hash = "#box-1/alice";
   await screen.findByText("Sites visited by alice");
-  expect(document.title).toBe("Sites visited by alice, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Sites visited by alice, SOCKS4MyBOXES"));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByLabelText("Password");
-  expect(document.title).toBe("Log in, SOCKS4MyBOXES");
+  await waitFor(() => expect(document.title).toBe("Log in, SOCKS4MyBOXES"));
 });
 
 test("the pages for all boxes say what is missing", async () => {

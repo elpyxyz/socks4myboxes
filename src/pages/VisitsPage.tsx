@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { getVisits } from "../api";
 import { giveOrder } from "../orders";
 import type { Box, Center, Connection } from "../types";
+import { mayChangeUsers } from "../boxes/status";
 import { Button, ButtonLink } from "../components/form/Button";
 import { Sheet, Tray } from "../components/page/Card";
 import { ErrorLine } from "../components/text/ErrorLine";
@@ -28,7 +29,7 @@ interface Props {
 /** What one user of a box visited. Asked for once and not every second, as the server writes
     down every look. */
 export function VisitsPage({ server, center: { now, second_factor }, box, user }: Props) {
-  const { id, name, report } = box;
+  const { id, name } = box;
   const load = useCallback(
     (most: number, before: number) => getVisits(id, user, most, before),
     [id, user],
@@ -76,7 +77,7 @@ export function VisitsPage({ server, center: { now, second_factor }, box, user }
                 more={`From ${withoutPort(client)}, ${bytes(sent + received)} so far`}
                 when="Open now"
               >
-                {second_factor && report?.allows_orders && (
+                {mayChangeUsers(box, second_factor) && (
                   <Button
                     look="smallDanger"
                     aria-label={`Disconnect ${host || "UDP"}`}

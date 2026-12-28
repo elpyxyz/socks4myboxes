@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { expect, test, vi } from "vitest";
 import type { Box } from "../types";
 import { App } from "../App";
-import { answer, cells, fake, fakeCenter } from "./fakeCenter";
+import { answer, cells, fake, fakeCenter, haveBoxes } from "./fakeCenter";
 import { NOW, reporting } from "./samples";
 
 test("a box shows how it connects", async () => {
@@ -25,7 +25,7 @@ test("a box shows how it connects", async () => {
 
 test("a box shows its latest logs as text, in the table of the logs page", async () => {
   location.hash = "#box-1";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   const { unmount } = render(<App />);
   await screen.findByRole("link", { name: "Visited sites of alice" });
   expect(screen.queryByRole("table")).toBeNull(); // a box that sends none
@@ -80,11 +80,7 @@ test("a box says of each thing whether you can do it from here", async () => {
 
 test("on a phone, a box has a tab for each card that it shows", async () => {
   location.hash = "#box-1";
-  fake.center = {
-    ...fake.center,
-    second_factor: true,
-    boxes: [reporting({ allows_commands: true })],
-  };
+  haveBoxes(reporting({ allows_commands: true }));
   render(<App />);
   await screen.findByRole("region", { name: "Commands" });
   const tabs = within(screen.getByRole("navigation", { name: "Cards" })).getAllByRole("button");
@@ -104,7 +100,7 @@ test("on a phone, a box has a tab for each card that it shows", async () => {
 
 test("a box shows no traffic of 0 while its details are missing, and asks again", async () => {
   location.hash = "#box-1";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting({ detailed: true })] };
+  haveBoxes(reporting({ detailed: true }));
   let release = () => {};
   fake.held = { path: "/api/details", until: new Promise((resolve) => (release = resolve)) };
   const { unmount } = render(<App />);
@@ -129,7 +125,7 @@ test("a box shows no traffic of 0 while its details are missing, and asks again"
 
 test("an answer that comes late does not bring back what was deleted", async () => {
   location.hash = "#box-1";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   render(<App />);
   await screen.findByRole("heading", { name: "alice" });
   let release = () => {};
@@ -147,7 +143,7 @@ test("an answer that comes late does not bring back what was deleted", async () 
 
 test("log lines of a box that are the same go when they are gone", async () => {
   location.hash = "#box-1";
-  fake.center = { ...fake.center, second_factor: true, boxes: [reporting()] };
+  haveBoxes(reporting());
   const line = { time: NOW - 5, severity: "info" as const, event: "Same", user: null, text: "x" };
   fake.details.logs = [line, line, { ...line, event: "Other" }];
   render(<App />);

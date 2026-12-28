@@ -11,7 +11,7 @@ import { CARDS } from "../cards/cards";
 import { CommandHistory } from "./CommandHistory";
 import { isActive } from "./commands";
 import { Console, Prompt } from "./Console";
-import { mayRunCommands } from "../cards/PermissionsCard";
+import { mayRunCommands } from "../status";
 
 interface Props {
   box: Box;

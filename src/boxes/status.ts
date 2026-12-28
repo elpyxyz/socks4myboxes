@@ -61,6 +61,14 @@ export function stateOf({ seen, joined }: Box, now: number): State {
   return joined ? "joined" : "waiting";
 }
 
+/** Whether you can change its users and end its connections from here. */
+export const mayChangeUsers = ({ report }: Box, secondFactor: boolean) =>
+  secondFactor && !!report?.allows_orders;
+
+/** Whether the box runs commands from here. They go through WireGuard only. */
+export const mayRunCommands = ({ way, report }: Box, secondFactor: boolean) =>
+  secondFactor && !!report?.allows_commands && way === "wireguard";
+
 /** How many connections are open on all boxes. What a silent one said last is too old. */
 export const openOf = (boxes: Box[], now: number) =>
   sum(boxes.map((box) => (stateOf(box, now) === "working" ? box.report!.open : 0)));
