@@ -8,10 +8,9 @@ import { joinCommand } from "./join";
 import { MAKE_KEY } from "./ssh";
 import { FORWARD, PORT, WAYS } from "../ways";
 
-/** For a box that has no proxy yet. Also installs Docker and WireGuard, if they are missing. */
-const GET_PROXY =
-  "git clone https://github.com/elpyxyz/socks4mybox && cd socks4mybox && sudo ./deploy/setup.sh";
-/** Run on the box. Makes its key, or shows the one it has. */
+/** For a box that has no proxy yet. */
+const GET_PROXY = "git clone https://github.com/elpyxyz/socks4mybox && cd socks4mybox";
+/** Run on the box. Installs WireGuard if it is missing, and shows the box's key. */
 const WIREGUARD_KEY = "sudo ./deploy/wireguard.sh";
 
 interface Props {
@@ -126,6 +125,10 @@ export function JoinDialog({
       <p className="text-new-small text-text-muted">
         No proxy on it yet? Run this first, and then the command above:
         <code className="mt-1 block font-sans text-text wrap-anywhere">{GET_PROXY}</code>
+      </p>
+      <p className="text-new-small text-text-muted">
+        If Docker is missing there or needs sudo, put sudo in front of CONTROL_CENTER_HOST. That
+        installs Docker too.
       </p>
       <p className="text-new-small text-text-muted">
         The command works once, for 15 minutes, and is not shown again. If you need another, choose

@@ -30,12 +30,12 @@ This is an alpha version: it works and is tested, but settings and formats may s
 ```sh
 git clone https://github.com/elpyxyz/socks4myboxes.git
 cd socks4myboxes
-sudo ./deploy/setup.sh   # installs Docker, if it is missing
-./deploy/install.sh      # asks for the server's address, and shows your password once
+sudo ./deploy/install.sh
 ```
 
-If Docker needs `sudo`, run `sudo ./deploy/install.sh`. If your provider has a firewall, open **UDP port
-51820** there.
+This installs Docker too, if it is missing. Then it asks for the server's address, and shows your
+password once. If your user may use Docker already, leave out `sudo`. If your provider has a firewall,
+open **UDP port 51820** there.
 
 **On your own computer,** run this and leave it running. Then open <http://localhost:8090> and log in:
 
@@ -54,21 +54,20 @@ To try it without a server, install it and a proxy [on one computer](docs/connec
 ```sh
 git clone https://github.com/elpyxyz/socks4mybox.git
 cd socks4mybox
-sudo ./deploy/setup.sh   # installs Docker and WireGuard, if they are missing
 ```
 
 **2. On the page,** choose **Add box** and then **WireGuard**, or
 [another way](docs/connectivity.md#the-four-ways-to-join) if the box cannot use that.
 
-**3. On the box,** run the command that the page shows, in the folder `socks4mybox`. If Docker needs `sudo`
-there, put `sudo` in front of `CONTROL_CENTER_HOST`.
+**3. On the box,** run the command that the page shows, in the folder `socks4mybox`. If Docker is missing
+there or needs `sudo`, put `sudo` in front of `CONTROL_CENTER_HOST`.
 
 The box is on the page within a minute or so. If not, see
 [why](docs/connectivity.md#if-a-box-does-not-show-up).
 
 ## Look after it
 
-Run these on the server, in the folder `socks4myboxes`:
+Run these on the server, in the folder `socks4myboxes`, with `sudo` in front if you installed it that way:
 
 | To | Run |
 | --- | --- |

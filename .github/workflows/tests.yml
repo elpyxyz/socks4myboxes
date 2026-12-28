@@ -147,7 +147,7 @@ jobs:
         system: ["debian:13", "ubuntu:24.04", "fedora:43", "almalinux:9"]
     steps:
       - uses: actions/checkout@v7
-      - run: ./tests/setup.sh ${{ matrix.system }}
+      - run: ./tests/fresh.sh ${{ matrix.system }}
 
   update:
     name: Update and roll back
