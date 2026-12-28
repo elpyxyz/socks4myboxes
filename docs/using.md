@@ -15,10 +15,14 @@
 | **Overview** | which boxes need you and why, and for each box how long it has been running, its connections, users and traffic, and [its machine](#the-machine-of-a-box) | add a box, get a new join code, remove a box |
 | **One box** | how it and [its machine](#the-machine-of-a-box) are doing, what it lets you do, a console for commands, its users, what you changed, the latest logs of the box, the last 30 days, how it connects | add a user, change a password, remove a user, run a command as root, delete what is stored about a user or the box |
 | **Visited sites** | what one user of a box connected to | end an open connection |
+| **Connections** | who is connected through which box, for all boxes | |
+| **Users** | the users of all boxes, their open connections and traffic | add a user, change a password, remove a user, delete what is stored about a user |
+| **Connect a box** | the three steps, and the ways a box can connect | add a box |
 | **Logs** | what you and your boxes did, and what went wrong | |
 | **Settings** | | change the password, set up the second factor, delete what is stored about all boxes |
 | **Site map** | every page, and which calls it makes | |
 
+The menu is the same as in a box's own web UI. On a phone, **Connections** leads to the logs.
 Open a box on the overview to get to its page. Its settings are not here but in its own web UI.
 Buttons that change a box only show up if [the box allows it](#change-things-on-a-box).
 This dashboard is red and a box's web UI is purple, so that you always see where you are.

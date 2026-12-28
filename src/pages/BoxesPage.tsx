@@ -1,12 +1,10 @@
-import { useState } from "react";
-import type { Box, Center, Invitation } from "../api";
-import { AddDialog, JoinDialog, NewCodeDialog, RemoveDialog } from "../boxes/BoxDialogs";
+import type { Center } from "../api";
+import { AddButton } from "../boxes/AddButton";
 import { BoxList } from "../boxes/BoxList";
-import { FirstVisit } from "../boxes/FirstVisit";
+import { HowToConnect } from "../boxes/HowToConnect";
 import { summaryOf } from "../boxes/status";
-import { Button } from "../components/Button";
+import { useBoxDialogs } from "../boxes/useBoxDialogs";
 import { Card, Tray } from "../components/Card";
-import { Icon } from "../components/Icon";
 import { Meanings } from "../components/Meanings";
 import { Page } from "../components/Page";
 import { useToast } from "../components/useToast";
@@ -28,9 +26,6 @@ const WORDS: [string, string][] = [
   ],
 ];
 
-/** Which dialog is open, and for what. */
-type Open = { what: "add" } | { what: "new code" | "remove"; box: Box };
-
 interface Props {
   server: Server;
   center: Center;
@@ -40,28 +35,9 @@ interface Props {
 
 /** The first page of the control center: all boxes. */
 export function BoxesPage({ server, center, gone }: Props) {
-  const [open, setOpen] = useState<Open>();
-  /** The box that is to join. This takes the place of the dialog that asked for it. */
-  const [joining, setJoining] = useState<{ name: string; invitation: Invitation }>();
   const [toast, say] = useToast();
-  const onClose = () => setOpen(undefined);
-
-  async function showCode(name: string, invitation: Invitation) {
-    await server.check(); // so that the list has the new code, which is not used yet
-    setOpen(undefined);
-    setJoining({ name, invitation });
-  }
-  async function removed(name: string) {
-    say(`Removed ${name}`);
-    await server.check();
-  }
-
-  const addButton = (
-    <Button onClick={() => setOpen({ what: "add" })}>
-      <Icon name="add" />
-      Add box
-    </Button>
-  );
+  const [openDialog, dialog] = useBoxDialogs(server, center, say);
+  const addButton = <AddButton onClick={() => openDialog({ what: "add" })} />;
   return (
     <Page
       server={server}
@@ -79,7 +55,7 @@ export function BoxesPage({ server, center, gone }: Props) {
         </p>
       )}
       {center.boxes.length === 0 ? (
-        <FirstVisit addButton={addButton} />
+        <HowToConnect title="Add your first box" addButton={addButton} />
       ) : (
         <Tray>
           <Card
@@ -89,8 +65,8 @@ export function BoxesPage({ server, center, gone }: Props) {
           >
             <BoxList
               center={center}
-              onNewCode={(box) => setOpen({ what: "new code", box })}
-              onRemove={(box) => setOpen({ what: "remove", box })}
+              onNewCode={(box) => openDialog({ what: "new code", box })}
+              onRemove={(box) => openDialog({ what: "remove", box })}
             />
           </Card>
           <Card title="What the words mean">
@@ -98,22 +74,7 @@ export function BoxesPage({ server, center, gone }: Props) {
           </Card>
         </Tray>
       )}
-      {open?.what === "add" && <AddDialog onCode={showCode} onClose={onClose} />}
-      {open?.what === "new code" && (
-        <NewCodeDialog box={open.box} onCode={showCode} onClose={onClose} />
-      )}
-      {joining && (
-        <JoinDialog
-          {...joining}
-          joined={center.boxes.some(
-            ({ name, code_expires }) => name === joining.name && code_expires === 0,
-          )}
-          onClose={() => setJoining(undefined)}
-        />
-      )}
-      {open?.what === "remove" && (
-        <RemoveDialog box={open.box} onRemoved={removed} onClose={onClose} />
-      )}
+      {dialog}
     </Page>
   );
 }

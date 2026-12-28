@@ -21,12 +21,12 @@ const STEPS = [
   },
 ];
 
-/** In place of the list, as long as there are no boxes. */
-export function FirstVisit({ addButton }: { addButton: ReactNode }) {
+/** The steps to add a box, and the ways it can connect. */
+export function HowToConnect({ title, addButton }: { title: string; addButton: ReactNode }) {
   return (
     <Tray>
       <Card
-        title="Add your first box"
+        title={title}
         icon="connect"
         about="You need a Linux machine on which you can use sudo. The proxy need not be on it yet."
       >

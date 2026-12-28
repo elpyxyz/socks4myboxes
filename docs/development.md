@@ -81,6 +81,7 @@ Where things are:
 | `deploy/` | the scripts that install, update, start and stop it |
 | `src/api.ts` | the calls to the control center, and what it answers |
 | `src/useServer.ts` | asks it every second, and keeps the latest answer |
+| `src/useDetails.ts` | asks for the users and the rest of one box, again after each report |
 | `src/usePages.ts` | loads a long list page by page, for the logs and the visited sites |
 | `src/useHash.ts`, `src/scrolling.ts` | the address of the page, and where you were on it when you go back |
 | `src/App.tsx` | picks the page, by the login and the part of the address after `#` |

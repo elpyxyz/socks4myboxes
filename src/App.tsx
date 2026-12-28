@@ -1,10 +1,13 @@
 import { Connecting } from "./components/Panel";
 import { BoxesPage } from "./pages/BoxesPage";
 import { BoxPage } from "./pages/BoxPage";
+import { ConnectionsPage } from "./pages/ConnectionsPage";
+import { ConnectPage } from "./pages/ConnectPage";
 import { LogInPage } from "./pages/LogInPage";
 import { LogsPage } from "./pages/LogsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
+import { UsersPage } from "./pages/UsersPage";
 import { VisitsPage } from "./pages/VisitsPage";
 import { placeIn } from "./places";
 import { useHash } from "./useHash";
@@ -21,6 +24,9 @@ export function App() {
     return <LogInPage server={server} />;
   }
 
+  if (page === "connections") return <ConnectionsPage server={server} center={center} />;
+  if (page === "users") return <UsersPage server={server} center={center} />;
+  if (page === "connect") return <ConnectPage server={server} center={center} />;
   if (page === "logs") return <LogsPage server={server} center={center} />;
   if (page === "settings") return <SettingsPage server={server} center={center} />;
   if (page === "sitemap") return <SiteMapPage server={server} />;

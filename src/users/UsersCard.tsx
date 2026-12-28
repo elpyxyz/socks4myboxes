@@ -13,6 +13,9 @@ import { AddDialog, PasswordDialog, RemoveDialog, type UserActions } from "./Use
 import { UserRow } from "./UserRow";
 
 interface Props {
+  /** For a tab that leads here. */
+  id?: string;
+  title: string;
   center: Center;
   box: Box;
   /** Undefined until they are here. */
@@ -26,7 +29,7 @@ interface Props {
 }
 
 /** The users of a box, and what can be done about each. */
-export function UsersCard({ center, box, details, problem, say, reload }: Props) {
+export function UsersCard({ id: place, title, center, box, details, problem, say, reload }: Props) {
   /** Which dialog is open, and for whom. */
   const [open, setOpen] = useState<{
     what: "add" | "password" | "remove" | "delete history";
@@ -55,8 +58,9 @@ export function UsersCard({ center, box, details, problem, say, reload }: Props)
 
   return (
     <Card
-      title="Users"
-      {...CARDS.users}
+      id={place}
+      title={title}
+      icon={CARDS.users.icon}
       about={`Everybody who can log in to the proxy on ${name}, and how much they used it.`}
       action={
         mayChange && (

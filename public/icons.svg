@@ -9,10 +9,11 @@
   <symbol id="add" viewBox="0 0 24 24"><path d="M12 4.500v15M4.5 12h15" /></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="3.5" /><path d="M15.5 5A3 3 0 0 0 13 3.500H7A3.5 3.5 0 0 0 3.5 7v6A3 3 0 0 0 5 15.5" /></symbol>
   <symbol id="dashboard" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9.5" rx="2" /><rect x="13.5" y="11" width="7" height="9.5" rx="2" /><path d="M14.5 5h5M4.5 19h5" /></symbol>
+  <symbol id="now" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></symbol>
   <symbol id="settings" viewBox="0 0 24 24"><path d="M3 7.500h8M17 7.500h4M3 16.500h4M13 16.500h8" /><circle cx="14" cy="7.5" r="3" /><circle cx="10" cy="16.5" r="3" /></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10.5" rx="3.5" /><path d="M8 10.500V7a4 4 0 0 1 8 0v3.500M12 15v2" /></symbol>
   <!-- From here on, only in this dashboard. -->
-  <symbol id="logs" viewBox="0 0 24 24"><path d="M4 6h.01M4 12h.01M4 18h.01M8.5 6H20M8.5 12H20M8.5 18H20" /></symbol>
+  <symbol id="logs" viewBox="0 0 24 24"><path d="M8.5 6.500H20M8.5 12H20M8.5 17.500H15M4 6.500h.01M4 12h.01M4 17.500h.01" /></symbol>
   <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5.500M12 7.500h.01" /></symbol>
   <symbol id="warning" viewBox="0 0 24 24"><path d="M10.3 4.500 2.900 17.500a2 2 0 0 0 1.700 3h14.800a2 2 0 0 0 1.700-3L13.700 4.500a2 2 0 0 0-3.400 0zM12 9.500v4.500M12 17h.01" /></symbol>
   <symbol id="error" viewBox="0 0 24 24"><path d="M8.300 3h7.400L21 8.300v7.400L15.700 21H8.300L3 15.700V8.300zM9 9l6 6M15 9l-6 6" /></symbol>

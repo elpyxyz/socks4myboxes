@@ -23,8 +23,10 @@ export function Brand({ running, more = "", shrinks = false }: Props) {
           SOCKS4MyBOXES
         </p>
         <p className="text-new-small leading-[1.35] font-semibold text-accent">Control center</p>
-        <p className="text-new-small leading-[1.35] text-text-muted">
-          <span className={`mr-[0.45em] inline-block size-[0.55em] rounded-full ${color}`} />
+        <p className="text-new-small pl-[1em] leading-[1.35] text-text-muted">
+          <span
+            className={`mr-[0.45em] -ml-[1em] inline-block size-[0.55em] rounded-full ${color}`}
+          />
           {/* Without the time, which screen readers would say again and again. */}
           <span role="status">{words}</span>
           {more && ` ${more}`}
