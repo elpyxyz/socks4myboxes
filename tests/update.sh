@@ -189,9 +189,15 @@ assert [text[:7] for text in texts] == ["v3.0.0 "], texts' ||
 
     expect_version 1
 
-    # Once it is solved, the way back is still to what ran.
+    # Once it is solved, the way back is still to what ran. Without a copy of the database
+    # there would be none, so then it does not start the new version.
     git -C "$origin" checkout -q v1.0.0 -- center
     release 4
+    docker compose exec -T api mkdir -p /data/before-update.db.new/full
+    if ./deploy/update.sh; then fail "it updated without a way back"; fi
+    [ "$before" = "$(docker compose ps -q)" ] || fail "a copy that failed restarted something"
+    expect_version 1
+    docker compose exec -T api rm -r /data/before-update.db.new
     ./deploy/update.sh
     expect_version 4
     ./deploy/rollback.sh

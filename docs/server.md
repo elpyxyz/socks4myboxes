@@ -72,7 +72,7 @@ connect again by themselves.
 
 | If this fails | Then |
 | --- | --- |
-| getting or building the new version | the old one keeps running, without a restart |
+| getting or building the new version, or copying the database | the old one keeps running, without a restart |
 | the start of the new version | the old one is built and started again |
 
 Either way it ends with a status other than 0 if it fails. To get a release instead of the newest version,
