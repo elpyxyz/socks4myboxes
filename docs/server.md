@@ -164,7 +164,8 @@ dashboard, or that are too old, are deleted from both as well.
 - **Commands that you wrote down:** `docker compose exec center` is now `docker compose exec api`, and
   `-f compose.center.yaml` is not needed any more.
 - **Settings:** some have new names. The scripts in `deploy/` change them in your `.env` and keep the
-  values. Change them yourself in CI jobs and in Compose files of your own.
+  values. Change them yourself in CI jobs and in Compose files of your own. Docker Compose alone
+  ignores the old names.
 
 | Old name | Name now |
 | --- | --- |
