@@ -104,13 +104,21 @@ jobs:
           CONTROL_CENTER_HOST=control.example.com ./deploy/install.sh --without-pull
           openssl s_client -connect 127.0.0.1:7443 </dev/null 2>/dev/null |
             openssl x509 -noout -ext subjectAltName | grep DNS:control.example.com
-      - name: Settings with their old names stop Docker Compose, and count after install.sh
+      - name: An older Docker Compose, which reads compose.yaml a little differently, runs it too
         run: |
-          for name in HOST BOXES_BIND SSH_PORT WIREGUARD_ADDRESS WIREGUARD_PORT PORT; do
-            if env "CENTER_$name=1" docker compose config -q; then exit 1; fi
-          done
+          plugins=~/.docker/cli-plugins
+          mkdir -p "$plugins"
+          curl -sSfL -o "$plugins/docker-compose" https://github.com/docker/compose/releases/download/v2.20.3/docker-compose-linux-x86_64
+          echo "f45e4cb687df8b48a57f656097ce7175fa8e8bef70be407b011e29ff663f475f  $plugins/docker-compose" | sha256sum -c
+          chmod +x "$plugins/docker-compose"
+          docker compose version | grep v2.20.3
+          ./deploy/install.sh --without-pull
+          ./deploy/restart.sh
+          curl -sS --fail -o /dev/null http://127.0.0.1:8090/
+          rm "$plugins/docker-compose"
+      - name: Settings with their old names count after install.sh
+        run: |
           sed -i 's/^UI_PORT=.*/CENTER_PORT=8092/; s/^BOXES_BIND=/CENTER_BOXES_BIND=/' .env
-          if docker compose up -d; then exit 1; fi
           ./deploy/install.sh --without-pull
           grep -x UI_PORT=8092 .env
           curl -sS --fail -o /dev/null http://127.0.0.1:8092/
